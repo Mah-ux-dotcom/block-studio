@@ -1,37 +1,85 @@
 # BlockTales Studio
 
-Private, local-first creative production automation workspace.
+A private, zero-budget, AI-assisted Roblox filmmaking tool. Write a story, define characters and
+environments, break the story into scenes, generate Roblox Lua that plays the scenes in Roblox
+Studio, then assemble your recorded footage into a finished video with FFmpeg.
 
-## Imported source snapshot
+No paid APIs, no accounts, no cloud. Everything runs on your machine.
 
-The uploaded archive `blocktales-studio(1).zip` was inspected on 2026-11-22.
+## Status: MVP (Part 1)
 
-- Archive SHA-256: `74024dcbaefa3e0c4e3a9e6b4783a9dc0b7c2ab0673bb76ee748d3f233fad36a`
-- 47 ZIP entries (46 files plus directory metadata)
-- Project root in archive: `blocktales-studio/`
-- Next.js 14.2.15, React 18.3.1, TypeScript 5.5.4
-- No MPFB/character engine files are present in this archive.
-- This is the Part 1 Roblox filmmaking MVP, not the broader prompt-to-automation system described in the current project brief.
+**Not yet run end to end by its author.** The scene parser, Lua generator, SRT builder and ZIP
+writer were compiled and exercised with a test script. The Next.js app itself (UI, API routes,
+FFmpeg call) and the Roblox Lua were written without being able to run `npm install`, a browser,
+FFmpeg, or Roblox Studio. Expect to fix small things on first run. See "First-run checklist".
 
-## Current verified scope from source documentation
+## Requirements (Windows 11)
 
-The source README describes project/story/character/environment editing, heuristic scene breakdown, Roblox Luau export, subtitle generation, and FFmpeg video processing. It explicitly says the application has not been run end-to-end by its author; the UI, API routes, FFmpeg call, and Roblox Lua were not verified in a real environment.
+- Node.js 20 or newer (https://nodejs.org)
+- FFmpeg, a full build with subtitle support, on PATH (e.g. gyan.dev "release full"), or set `FFMPEG_PATH`
+- Roblox Studio (free)
+- Optional: Ollama (https://ollama.com) with any local model, for story drafts
 
-## Important gaps against the current brief
+## Install and run
 
-- No MPFB2 engine or CharacterSpec parser is included in this archive.
-- No persistent job queue/orchestrator.
-- No Roblox Studio MCP connection.
-- No Krita automation integration.
-- No Piper integration.
-- No integration test harness or real-app verification.
+```powershell
+npm install
+copy .env.example .env.local     # optional; every value has a default
+npm run dev
+```
 
-These are not represented as implemented.
+Open http://localhost:3000.
 
-## Source archive contents
+Optional check: `npm run typecheck`.
 
-The uploaded ZIP contains the project under `blocktales-studio/`. The source tree is being imported separately; this repository note records the audit baseline and must not be mistaken for a completed source import.
+## First-run checklist
 
-## Safety and local configuration
+1. Dashboard shows FFmpeg "Found" (and Ollama "Connected" if you use it).
+2. Projects: create a project, press Save project, reload the page: it should reopen.
+3. Story: paste a short story. Characters: create the names used in it.
+4. Scenes: "Break story into scenes", then "Generate Roblox Lua", then "Download ZIP".
+5. Follow `SETUP.txt` inside the ZIP to place scripts in Roblox Studio, press Play, record.
+6. Video production: add the recording, export 9:16 or 16:9.
 
-Do not commit `.env.local`, API keys, local user data, generated renders, or `node_modules`. Use `.env.example` for documented configuration placeholders.
+## Features
+
+Implemented in the source snapshot:
+- Projects: create, rename, save, load, delete, duplicate, export and import (JSON files in `data/projects`).
+- Story: title, premise, genre, scene count, script and narration editing, saved with the project.
+- Characters: descriptive fields, reusable JSON export/import, Lua export, rename updates scenes.
+- Environments: profiles with lighting/atmosphere/asset references, JSON and Lua export.
+- Scene breakdown: rule-based conversion of story text into actions, dialogue, camera shots, sound-effect hints and a duration estimate. All of it is editable.
+- Camera shots and animation actions are configurable.
+- Roblox Lua export: config, runner (server), camera and subtitles (client), one module per scene.
+- Video: join clips, add narration and effects audio, burn subtitles, 9:16 or 16:9, resolution and frame rate, H.264 MP4.
+- Optional Ollama story drafting (requires a local model; hidden otherwise).
+
+## Roblox behaviour to know
+
+- Characters are R15 rigs. With a Roblox user id the public avatar loads; otherwise a plain rig.
+- The app does not generate avatars or assets.
+- Environments require the user's own set model in `ServerStorage`; otherwise a flat floor is used.
+- Walking uses `Humanoid:MoveTo`. Animation playback requires user-supplied animation ids.
+- Camera shot vectors are subject-relative offsets when a subject is set, otherwise world positions.
+
+## Limitations (remaining work)
+
+- Scene breakdown is heuristic; unusual phrasing may need manual edits.
+- No Roblox Studio plugin or live link: scripts are copied in manually.
+- No persistent job queue or multi-studio orchestrator.
+- No MPFB2/Blender character engine in this source archive.
+- No Krita automation or Piper TTS integration.
+- No integration test suite for the UI and API routes.
+- Large uploads are held in memory by the Next.js route; keep clips to a few hundred MB.
+- Cloud rendering, accounts, credits, and paid integrations are intentionally not implemented.
+
+## Repository audit and status
+
+The repository also contains:
+- [Project brief](PROJECT_BRIEF.md): target system and integration requirements.
+- [Source manifest](SOURCE_MANIFEST.md): exact inventory of the uploaded ZIP.
+- [Source audit](SOURCE_AUDIT.md): findings and what has/has not been verified.
+
+The archive's MPFB2/CharacterSpec work described separately by the user was **not present** in this ZIP. It must not be treated as imported or tested. The source-tree import is currently partial; do not assume this repository is a complete runnable copy until the remaining files have been added and the baseline build has passed.
+
+Never commit `.env.local`, API keys, local user data, generated renders, or `node_modules`.

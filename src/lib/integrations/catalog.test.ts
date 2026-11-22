@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { enabledForMode, testIntegration } from "./catalog";
+import { allowedIntegrations, enabledForMode, testIntegration } from "./catalog";
 
 test("Manga and Manhwa modes exclude Roblox Studio and Piper",()=>{
  for(const mode of ["manga","manhwa"] as const){
@@ -22,4 +22,9 @@ test("MCP launcher test refuses to claim a connection when no path is configured
  const result=testIntegration("robloxStudio","");
  assert.equal(result.ok,false);
  assert.match(result.detail,/No executable or launcher path configured/);
+});
+
+test("planner receives only enabled studios compatible with the selected mode",()=>{
+ const allowed=allowedIntegrations(["blender","robloxStudio","piper","ffmpeg"],"manga");
+ assert.deepEqual(allowed,["blender","ffmpeg"]);
 });

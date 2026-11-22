@@ -5,13 +5,12 @@ import { readIntegrationSettings } from "../integrations/settings";
 import { enabledForMode } from "../integrations/catalog";
 import { getIntegrationDriver } from "./driverRegistry";
 import "../integrations/blenderDriver";
-import type { IntegrationId, PlanStep, JobRecord } from "../types";
+import type { PlanStep, JobRecord } from "../types";
 
 export interface DriverContext { job: JobRecord; step: PlanStep; log(message: string, level?: "info" | "warn" | "error"): Promise<void>; isCancelled(): Promise<boolean>; }
 export interface IntegrationDriver { execute(context: DriverContext): Promise<void>; }
 const ROOT=path.resolve(process.env.BLOCKTALES_DATA_DIR||path.join(process.cwd(),"data"));
 const LOCK=path.join(ROOT,"jobs",".heavy-worker.lock");
-
 
 async function appendLog(id:string,message:string,level:"info"|"warn"|"error"="info"){
  const current=await getJob(id);if(!current)return;
@@ -19,19 +18,28 @@ async function appendLog(id:string,message:string,level:"info"|"warn"|"error"="i
 }
 
 /** Persistent lock file prevents two local app processes from driving heavy studios simultaneously. */
-export async function runApprovedJob(id:string):Promise<JobRecord>{
+export async function runApprovedJob(id:string,approveCurrentStep=false):Promise<JobRecord>{
  await fs.mkdir(path.dirname(LOCK),{recursive:true});
  let handle: Awaited<ReturnType<typeof fs.open>> | undefined;
  try{handle=await fs.open(LOCK,"wx");await handle.writeFile(JSON.stringify({jobId:id,pid:process.pid,startedAt:new Date().toISOString()}));}
  catch(e){if((e as NodeJS.ErrnoException).code==="EEXIST")throw new Error("Another heavy production job is already running. Wait for it to finish or inspect data/jobs/.heavy-worker.lock after a crash.");throw e;}
  try{
   let job=await getJob(id);if(!job)throw new Error("Job not found.");
-  if(job.status!=="awaiting_approval")throw new Error("Only jobs awaiting approval can be started.");
-  job=await updateJob(id,{status:"running",progress:0,logs:[...job.logs,{at:new Date().toISOString(),level:"info",message:"User approved the plan. Starting the single-worker queue."}]});
-  for(let i=0;i<job.plan.steps.length;i++){
+  if(job.status==="awaiting_approval"){
+   job=await updateJob(id,{status:"running",progress:0,logs:[...job.logs,{at:new Date().toISOString(),level:"info",message:"User approved the production plan. Entering the single-worker queue."}]});
+  }else if(job.status==="awaiting_step_approval"&&approveCurrentStep){
+   const approvedSteps=Array.from(new Set([...(job.approvedSteps||[]),job.currentStep]));
+   job=await updateJob(id,{status:"running",approvedSteps,logs:[...job.logs,{at:new Date().toISOString(),level:"info",message:"User approved step "+(job.currentStep+1)+": "+job.plan.steps[job.currentStep]?.title}]});
+  }else{
+   throw new Error("Job is not waiting for the requested approval.");
+  }
+  for(let i=job.currentStep;i<job.plan.steps.length;i++){
    job=await getJob(id) as JobRecord;
    if(job.status==="cancelled")return job;
    const step=job.plan.steps[i];
+   if(step.requiresApproval&&!job.approvedSteps.includes(i)){
+    return updateJob(id,{status:"awaiting_step_approval",currentStep:i,progress:Math.round((i/job.plan.steps.length)*100),logs:[...job.logs,{at:new Date().toISOString(),level:"warn",message:"Approval required before step "+(i+1)+": "+step.title}]});
+   }
    const settings=await readIntegrationSettings();
    if(!settings[step.studio]?.enabled||!enabledForMode(step.studio,job.plan.mode))throw new Error("Studio "+step.studio+" is disabled or incompatible with this workspace mode.");
    const driver=getIntegrationDriver(step.studio);
@@ -55,4 +63,4 @@ export async function runApprovedJob(id:string):Promise<JobRecord>{
 }
 
 /** Oldest-first queue inspection; only one job may enter runApprovedJob at a time. */
-export async function pendingJobs(){return (await listJobs()).filter(x=>x.status==="awaiting_approval").sort((a,b)=>a.createdAt.localeCompare(b.createdAt));}
+export async function pendingJobs(){return (await listJobs()).filter(x=>x.status==="awaiting_approval"||x.status==="awaiting_step_approval").sort((a,b)=>a.createdAt.localeCompare(b.createdAt));}

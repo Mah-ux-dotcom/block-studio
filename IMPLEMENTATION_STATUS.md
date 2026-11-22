@@ -54,7 +54,7 @@ The original archive inventory remains in SOURCE_MANIFEST.md for traceability; i
 - Prompt planning: implemented through local Ollama; requires Ollama running and the selected model downloaded.
 - Mode filtering: implemented; disabled/incompatible integrations are not supplied to the planner and are rejected if returned by the model.
 - Integration settings: locally persisted; executable tests verify an executable responds, and file tests verify a configured launcher exists. Neither test proves a live studio session.
-- CharacterSpec: implemented as a rule-based parser with a regression test for “long red hair”; test is added to CI but has not yet been observed passing.
+- CharacterSpec: implemented as a rule-based parser for gender, age, race descriptors, body proportions, height/weight, skin tone, hair, facial hair and clothing. Tests cover “long red hair”, relative revisions, macro descriptors and workspace mode filtering; latest CI run is pending.
 - Job persistence: implemented with atomic JSON writes.
 - Queue: plan approval, per-step approval pauses, retry, cancel, progress/log display and a lock file enforcing one heavy worker at a time are implemented.
 - Blender: only an explicit MPFB2 installation probe is registered. It invokes Blender headlessly and requires a positive stage report.

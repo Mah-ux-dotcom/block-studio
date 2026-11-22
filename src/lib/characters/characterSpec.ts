@@ -16,7 +16,7 @@ export function parseCharacterSpec(description:string,base?:CharacterSpec):Chara
   facialHair:"none",clothing:[],details:[],revision:0,updatedAt:new Date().toISOString()
  };
  spec.description=text||spec.description;
- const age=s.match(/\b(\d{1,3})\s*(?:years? old|yo)\b/);if(age)spec.age=clamp(Number(age[1]),18,90);
+ const age=s.match(/\b(\d{1,3})\s*(?:years? old|yo)\b/);if(age)spec.age=clamp(Number(age[1]),1,90);
  if(has(s,/\b(female|woman|girl)\b/))spec.gender="female";
  else if(has(s,/\b(male|man|boy)\b/))spec.gender="male";
  else if(has(s,/\bandrogynous\b/))spec.gender="androgynous";
@@ -26,7 +26,22 @@ export function parseCharacterSpec(description:string,base?:CharacterSpec):Chara
  if(has(s,/\b(very tall|towering|giant)\b/))spec.height=1.95;
  else if(has(s,/\btall(?:er)?\b/))spec.height=1.85;
  else if(has(s,/\bshort(?:er)?\b/))spec.height=1.58;
- else if(has(s,/\baverage height\b/))spec.height=1.7;
+else if(has(s,/\baverage height\b/))spec.height=1.7;
+ const explicitHeight=s.match(/\b(\d+(?:\.\d+)?)\s*(m|cm|ft|feet)\b/);
+ if(explicitHeight){const n=Number(explicitHeight[1]);const unit=explicitHeight[2];spec.height=clamp(unit==="cm"?n/100:unit==="ft"||unit==="feet"?n*0.3048:n,0.8,2.5);}
+ const mass=s.match(/\b(\d{2,3})\s*kg\b/);if(mass)spec.weight=clamp((Number(mass[1])-35)/115,0,1);
+ if(has(s,/\b(broad shoulders|wide shoulders)\b/))spec.proportions.shoulderWidth=0.8;
+ else if(has(s,/\bnarrow shoulders\b/))spec.proportions.shoulderWidth=0.3;
+ if(has(s,/\bwide hips\b/))spec.proportions.hipWidth=0.8;
+ else if(has(s,/\bnarrow hips\b/))spec.proportions.hipWidth=0.3;
+ if(has(s,/\blong legs\b/))spec.proportions.legLength=0.8;
+ else if(has(s,/\bshort legs\b/))spec.proportions.legLength=0.3;
+ if(has(s,/\b(fair skin|pale skin)\b/))spec.skinTone="fair";
+ else if(has(s,/\blight skin\b/))spec.skinTone="light";
+ else if(has(s,/\bolive skin\b/))spec.skinTone="olive";
+ else if(has(s,/\bmedium skin\b/))spec.skinTone="medium";
+ else if(has(s,/\bdark skin\b/))spec.skinTone="dark";
+ else if(has(s,/\bdeep skin\b/))spec.skinTone="deep";
  if(has(s,/\b(long|waist[- ]length|shoulder[- ]length|flowing)\s+(?:red\s+|black\s+|blonde\s+|brown\s+)?hair\b/)||has(s,/\b(long hair|hair down to)\b/))spec.hair.length="long";
  else if(has(s,/\b(medium[- ]length|shoulder[- ]length) hair\b/))spec.hair.length="medium";
  else if(has(s,/\b(short hair|buzz cut|crew cut)\b/))spec.hair.length="short";

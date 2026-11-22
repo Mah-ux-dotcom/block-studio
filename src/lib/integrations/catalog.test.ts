@@ -1,0 +1,25 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { enabledForMode, testIntegration } from "./catalog";
+
+test("Manga and Manhwa modes exclude Roblox Studio and Piper",()=>{
+ for(const mode of ["manga","manhwa"] as const){
+  assert.equal(enabledForMode("robloxStudio",mode),false);
+  assert.equal(enabledForMode("piper",mode),false);
+  assert.equal(enabledForMode("blender",mode),true);
+  assert.equal(enabledForMode("krita",mode),true);
+ }
+});
+test("Roblox mode excludes manga-only Clip Studio and Krita",()=>{
+ assert.equal(enabledForMode("clipStudioPaint","roblox"),false);
+ assert.equal(enabledForMode("krita","roblox"),false);
+ assert.equal(enabledForMode("robloxStudio","roblox"),true);
+});
+test("Custom mode permits each studio to be individually selected",()=>{
+ for(const id of ["blender","robloxStudio","clipStudioPaint","krita","piper","ffmpeg"] as const)assert.equal(enabledForMode(id,"custom"),true);
+});
+test("MCP launcher test refuses to claim a connection when no path is configured",()=>{
+ const result=testIntegration("robloxStudio","");
+ assert.equal(result.ok,false);
+ assert.match(result.detail,/No executable or launcher path configured/);
+});

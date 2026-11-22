@@ -14,6 +14,7 @@ export const INTEGRATIONS: IntegrationDefinition[] = [
 const ENV_PATHS:Partial<Record<IntegrationId,string>>={blender:"BLENDER_PATH",robloxStudio:"ROBLOX_MCP_PATH",clipStudioPaint:"CLIP_STUDIO_PATH",krita:"KRITA_PATH",piper:"PIPER_PATH",ffmpeg:"FFMPEG_PATH"};
 export const DEFAULT_INTEGRATIONS = Object.fromEntries(INTEGRATIONS.map(x=>[x.id,{id:x.id,enabled:x.id==="blender"||x.id==="ffmpeg",executablePath:(ENV_PATHS[x.id]?process.env[ENV_PATHS[x.id]!]:"")||x.defaultCommand||""}])) as Record<IntegrationId,{id:IntegrationId;enabled:boolean;executablePath:string}>;
 export function enabledForMode(id:IntegrationId,mode:WorkspaceMode):boolean { return mode==="custom" || !!INTEGRATIONS.find(x=>x.id===id)?.modes.includes(mode); }
+export function allowedIntegrations(enabled:IntegrationId[],mode:WorkspaceMode):IntegrationId[]{return enabled.filter(id=>enabledForMode(id,mode));}
 export function testIntegration(id:IntegrationId,configuredPath:string):{ok:boolean;detail:string} {
  const def=INTEGRATIONS.find(x=>x.id===id); if(!def)return {ok:false,detail:"Unknown integration."};
  const candidate=configuredPath.trim()||def.defaultCommand||""; if(!candidate)return {ok:false,detail:"No executable or launcher path configured."};

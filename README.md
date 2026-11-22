@@ -1,85 +1,57 @@
 # BlockTales Studio
 
-A private, zero-budget, AI-assisted Roblox filmmaking tool. Write a story, define characters and
-environments, break the story into scenes, generate Roblox Lua that plays the scenes in Roblox
-Studio, then assemble your recorded footage into a finished video with FFmpeg.
+BlockTales Studio is a private, local-first prompt-to-automation creative production system. It is **not** an AI media generator. A local model interprets instructions and proposes production plans; real local creative applications perform the work through supported adapters.
 
-No paid APIs, no accounts, no cloud. Everything runs on your machine.
+Target machine: Windows 11, 16 GB RAM, integrated graphics. No paid APIs, subscriptions, or cloud dependency. Ollama is optional for local instruction understanding.
 
-## Status: MVP (Part 1)
+## Product direction
 
-**Not yet run end to end by its author.** The scene parser, Lua generator, SRT builder and ZIP
-writer were compiled and exercised with a test script. The Next.js app itself (UI, API routes,
-FFmpeg call) and the Roblox Lua were written without being able to run `npm install`, a browser,
-FFmpeg, or Roblox Studio. Expect to fix small things on first run. See "First-run checklist".
+The current implementation is being rebuilt around the supplied project brief. The previous Roblox story editor, heuristic scene parser, Luau exporter, and Roblox-only page structure are not the product direction and are not being carried forward.
 
-## Requirements (Windows 11)
+### Workspace modes
+- Roblox: Blender, Roblox Studio MCP, Piper and FFmpeg.
+- Manga: Blender, Clip Studio Paint/Krita and FFmpeg. Roblox Studio is excluded.
+- Manhwa: Manga workflow adapted to vertical page/strip layouts.
+- Custom: individually enabled integrations.
 
-- Node.js 20 or newer (https://nodejs.org)
-- FFmpeg, a full build with subtitle support, on PATH (e.g. gyan.dev "release full"), or set `FFMPEG_PATH`
-- Roblox Studio (free)
-- Optional: Ollama (https://ollama.com) with any local model, for story drafts
+### Current foundation committed
 
-## Install and run
+- Next.js local web application shell.
+- Prompt desk with workspace mode, quality selection and local Ollama model selection.
+- Integration catalog for Blender, Roblox Studio MCP, Clip Studio Paint, Krita, Piper and FFmpeg.
+- Per-integration enable switches, executable/launcher paths, setup notes and truthful connection tests.
+- Mode filtering so incompatible or disabled studios are excluded from planning.
+- Local Ollama prompt-to-plan adapter with strict validation against enabled integrations.
+- Persistent JSON production-plan records and a visible queue.
+- CharacterSpec parser and local character-spec persistence.
+- MPFB2 Blender probe script that inspects the installed Blender/MPFB2 environment without assuming unknown operator signatures.
+
+## Important implementation boundary
+
+**Planning is implemented; production execution is not yet enabled.** Jobs are saved in an approval-waiting state. The approval endpoint deliberately refuses execution until real integration drivers and the single-worker executor are implemented and verified. No application is launched by creating a plan.
+
+The MPFB2 script currently performs probe/discovery only. It does not yet create a character. The exact MPFB2 operator signatures, extension import path, target names, rig/asset calls, and Blender API calls must be mapped from a real installation before build operations are enabled.
+
+Clip Studio Paint has no public scripting API: only handoff preparation and optional launch are planned. Krita requires its Python companion plugin. Roblox Studio MCP requires a live server/session test. Piper and FFmpeg require local executables and real output tests.
+
+## Setup
+
+Requirements: Node.js 20+, optional Ollama, and the local applications you intend to use.
 
 ```powershell
 npm install
-copy .env.example .env.local     # optional; every value has a default
+Copy-Item .env.example .env.local
 npm run dev
 ```
 
 Open http://localhost:3000.
 
-Optional check: `npm run typecheck`.
+Optional local model check: ensure Ollama is running and the selected model is pulled locally (default model name in the prompt desk: `llama3.2`).
 
-## First-run checklist
+## Data and privacy
 
-1. Dashboard shows FFmpeg "Found" (and Ollama "Connected" if you use it).
-2. Projects: create a project, press Save project, reload the page: it should reopen.
-3. Story: paste a short story. Characters: create the names used in it.
-4. Scenes: "Break story into scenes", then "Generate Roblox Lua", then "Download ZIP".
-5. Follow `SETUP.txt` inside the ZIP to place scripts in Roblox Studio, press Play, record.
-6. Video production: add the recording, export 9:16 or 16:9.
+Settings, character specifications and production jobs are stored locally under `data/` by default. Set `BLOCKTALES_DATA_DIR` to move them elsewhere. Do not commit local data, credentials, generated media, `.env.local`, or `node_modules`.
 
-## Features
+## Verification status
 
-Implemented in the source snapshot:
-- Projects: create, rename, save, load, delete, duplicate, export and import (JSON files in `data/projects`).
-- Story: title, premise, genre, scene count, script and narration editing, saved with the project.
-- Characters: descriptive fields, reusable JSON export/import, Lua export, rename updates scenes.
-- Environments: profiles with lighting/atmosphere/asset references, JSON and Lua export.
-- Scene breakdown: rule-based conversion of story text into actions, dialogue, camera shots, sound-effect hints and a duration estimate. All of it is editable.
-- Camera shots and animation actions are configurable.
-- Roblox Lua export: config, runner (server), camera and subtitles (client), one module per scene.
-- Video: join clips, add narration and effects audio, burn subtitles, 9:16 or 16:9, resolution and frame rate, H.264 MP4.
-- Optional Ollama story drafting (requires a local model; hidden otherwise).
-
-## Roblox behaviour to know
-
-- Characters are R15 rigs. With a Roblox user id the public avatar loads; otherwise a plain rig.
-- The app does not generate avatars or assets.
-- Environments require the user's own set model in `ServerStorage`; otherwise a flat floor is used.
-- Walking uses `Humanoid:MoveTo`. Animation playback requires user-supplied animation ids.
-- Camera shot vectors are subject-relative offsets when a subject is set, otherwise world positions.
-
-## Limitations (remaining work)
-
-- Scene breakdown is heuristic; unusual phrasing may need manual edits.
-- No Roblox Studio plugin or live link: scripts are copied in manually.
-- No persistent job queue or multi-studio orchestrator.
-- No MPFB2/Blender character engine in this source archive.
-- No Krita automation or Piper TTS integration.
-- No integration test suite for the UI and API routes.
-- Large uploads are held in memory by the Next.js route; keep clips to a few hundred MB.
-- Cloud rendering, accounts, credits, and paid integrations are intentionally not implemented.
-
-## Repository audit and status
-
-The repository also contains:
-- [Project brief](PROJECT_BRIEF.md): target system and integration requirements.
-- [Source manifest](SOURCE_MANIFEST.md): exact inventory of the uploaded ZIP.
-- [Source audit](SOURCE_AUDIT.md): findings and what has/has not been verified.
-
-The archive's MPFB2/CharacterSpec work described separately by the user was **not present** in this ZIP. It must not be treated as imported or tested. The source-tree import is currently partial; do not assume this repository is a complete runnable copy until the remaining files have been added and the baseline build has passed.
-
-Never commit `.env.local`, API keys, local user data, generated renders, or `node_modules`.
+Repository changes have been committed, but no Windows machine, Blender/MPFB2 installation, Roblox Studio MCP session, Krita, Piper, or FFmpeg runtime has been tested in this environment. Run the first-run checklist after installing dependencies and local tools. Do not treat an executable presence test as proof of a complete studio integration.

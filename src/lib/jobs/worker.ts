@@ -22,7 +22,7 @@ async function appendLog(id:string,message:string,level:"info"|"warn"|"error"="i
 /** Persistent lock file prevents two local app processes from driving heavy studios simultaneously. */
 export async function runApprovedJob(id:string):Promise<JobRecord>{
  await fs.mkdir(path.dirname(LOCK),{recursive:true});
- let handle;
+ let handle: Awaited<ReturnType<typeof fs.open>> | undefined;
  try{handle=await fs.open(LOCK,"wx");await handle.writeFile(JSON.stringify({jobId:id,pid:process.pid,startedAt:new Date().toISOString()}));}
  catch(e){if((e as NodeJS.ErrnoException).code==="EEXIST")throw new Error("Another heavy production job is already running. Wait for it to finish or inspect data/jobs/.heavy-worker.lock after a crash.");throw e;}
  try{

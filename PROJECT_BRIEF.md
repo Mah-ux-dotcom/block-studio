@@ -40,3 +40,13 @@ Not implemented per the brief: character expressions, advanced action poses, Rob
 3. No fake controls or pretend integrations.
 4. Deliver complete files and exact paths, with new/modified/preserved manifest and first-run verification checklist.
 5. Do not commit secrets, local user data, generated media, or dependency/build folders.
+
+
+## Repository implementation note (2026-11-22)
+
+The uploaded ZIP did not contain the previously described MPFB2 engine or CharacterSpec parser. The repository now contains newly written replacements:
+- A rule-based CharacterSpec parser with explicit recognition for “long red hair”, relative revisions, and macro-like height/weight/proportion descriptors. Regression tests are included; current CI results are tracked separately.
+- blender/character_engine.py performs Blender/MPFB2 discovery and writes a stage report. It intentionally blocks character creation until the actual installed MPFB2 signatures, target names, rig API and asset APIs have been inspected.
+- A narrow Blender adapter can run that probe only. It is not a general character or scene build adapter.
+
+The current implementation also includes a prompt desk, integration catalog/settings, Ollama planning, persistent jobs, a single-heavy-worker lock and whole-plan/per-step approvals. Roblox MCP, Krita, Piper, Clip Studio handoff, general Blender scene creation and MPFB2 character generation still need real adapters and runtime verification. See IMPLEMENTATION_STATUS.md.

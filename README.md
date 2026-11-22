@@ -45,7 +45,9 @@ Copy-Item .env.example .env.local
 npm run dev
 ```
 
-Open http://localhost:3000.
+Open http://127.0.0.1:3000.
+
+Run the local test suite with `npm run test:unit` and the TypeScript check with `npm run typecheck`.
 
 Optional local model check: ensure Ollama is running and the selected model is pulled locally (default model name in the prompt desk: `llama3.2`).
 

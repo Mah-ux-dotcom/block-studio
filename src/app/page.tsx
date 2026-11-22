@@ -1,5 +1,2 @@
-import { StudioShell } from "@/components/StudioShell";
-
-export default function Home() {
-  return <StudioShell />;
-}
+import { StudioHome } from "@/components/StudioHome";
+export default function Home(){return <StudioHome/>;}

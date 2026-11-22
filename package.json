@@ -4,9 +4,9 @@
   "private": true,
   "description": "Private, local-first prompt-to-automation creative production system.",
   "scripts": {
-    "dev": "next dev",
+    "dev": "next dev --hostname 127.0.0.1",
     "build": "next build",
-    "start": "next start",
+    "start": "next start --hostname 127.0.0.1",
     "typecheck": "tsc --noEmit",
     "test:characters": "tsx --test src/lib/characters/characterSpec.test.ts"
   },

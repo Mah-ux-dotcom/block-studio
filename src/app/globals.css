@@ -1,0 +1,49 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+  color-scheme: dark;
+}
+
+html,
+body {
+  background: #0f1116;
+  color: #e8eaf0;
+}
+
+body {
+  font-family: "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
+}
+
+/* The one distinctive element: a clapperboard-style stripe under the project bar. */
+.slate-stripe {
+  height: 6px;
+  background: repeating-linear-gradient(
+    -45deg,
+    #e8eaf0 0 14px,
+    #14161c 14px 28px
+  );
+  opacity: 0.85;
+}
+
+::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
+}
+::-webkit-scrollbar-thumb {
+  background: #343b4b;
+  border-radius: 6px;
+}
+
+:focus-visible {
+  outline: 2px solid #5cc8d7;
+  outline-offset: 2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  * {
+    transition: none !important;
+    animation: none !important;
+  }
+}

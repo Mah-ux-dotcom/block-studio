@@ -11,7 +11,8 @@ export const INTEGRATIONS: IntegrationDefinition[] = [
 { id:"piper",name:"Piper TTS",purpose:"Local text-to-speech for dialogue and narration.",modes:["roblox","custom"],setup:["Install local Piper and a voice model.","Configure executable and voice model when Audio settings are implemented."],testKind:"executable",defaultCommand:"piper"},
 { id:"ffmpeg",name:"FFmpeg",purpose:"Video/audio assembly, subtitles, mixing and page/strip output.",modes:["roblox","manga","manhwa","custom"],setup:["Install a full FFmpeg build.","Set ffmpeg.exe path or add it to PATH."],testKind:"executable",defaultCommand:"ffmpeg"}
 ];
-export const DEFAULT_INTEGRATIONS = Object.fromEntries(INTEGRATIONS.map(x=>[x.id,{id:x.id,enabled:x.id==="blender"||x.id==="ffmpeg",executablePath:x.defaultCommand??""}])) as Record<IntegrationId,{id:IntegrationId;enabled:boolean;executablePath:string}>;
+const ENV_PATHS:Partial<Record<IntegrationId,string>>={blender:"BLENDER_PATH",robloxStudio:"ROBLOX_MCP_PATH",clipStudioPaint:"CLIP_STUDIO_PATH",krita:"KRITA_PATH",piper:"PIPER_PATH",ffmpeg:"FFMPEG_PATH"};
+export const DEFAULT_INTEGRATIONS = Object.fromEntries(INTEGRATIONS.map(x=>[x.id,{id:x.id,enabled:x.id==="blender"||x.id==="ffmpeg",executablePath:(ENV_PATHS[x.id]?process.env[ENV_PATHS[x.id]!]:"")||x.defaultCommand||""}])) as Record<IntegrationId,{id:IntegrationId;enabled:boolean;executablePath:string}>;
 export function enabledForMode(id:IntegrationId,mode:WorkspaceMode):boolean { return mode==="custom" || !!INTEGRATIONS.find(x=>x.id===id)?.modes.includes(mode); }
 export function testIntegration(id:IntegrationId,configuredPath:string):{ok:boolean;detail:string} {
  const def=INTEGRATIONS.find(x=>x.id===id); if(!def)return {ok:false,detail:"Unknown integration."};

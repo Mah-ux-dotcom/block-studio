@@ -2,7 +2,7 @@
 import { useEffect, useState } from "react";
 type Integration={id:string;name:string;purpose:string;modes:string[];setup:string[]};
 type Setting={id:string;enabled:boolean;executablePath:string};
-type Job={id:string;status:string;progress:number;plan:{summary:string;prompt:string;steps:{id:string;title:string;studio:string;description:string;requiresApproval:boolean;destructive:boolean}[]};logs:{at:string;level:string;message:string}[]};
+type Job={id:string;status:string;progress:number;error?:string;plan:{summary:string;prompt:string;steps:{id:string;title:string;studio:string;description:string;requiresApproval:boolean;destructive:boolean}[]};logs:{at:string;level:string;message:string}[]};
 const modes=[["roblox","Roblox"],["manga","Manga"],["manhwa","Manhwa"],["custom","Custom"]] as const;
 export function StudioHome(){
  const [mode,setMode]=useState("roblox"),[quality,setQuality]=useState("standard"),[prompt,setPrompt]=useState(""),[model,setModel]=useState("llama3.2");

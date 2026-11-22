@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 export type HairLength="bald"|"short"|"medium"|"long";
 export interface CharacterSpec {
  id:string; name:string; description:string; gender:"female"|"male"|"androgynous"|"unspecified";
- age:number; muscle:number; weight:number; height:number; proportions:{shoulderWidth:number;hipWidth:number;legLength:number};
+ age:number; muscle:number; weight:number; height:number; race:string; proportions:{shoulderWidth:number;hipWidth:number;legLength:number};
  skinTone:string; hair:{length:HairLength;style:string;color:string}; facialHair:string;
  clothing:string[]; details:string[]; revision:number; updatedAt:string;
 }
@@ -11,7 +11,7 @@ const has=(s:string,re:RegExp)=>re.test(s);
 export function parseCharacterSpec(description:string,base?:CharacterSpec):CharacterSpec {
  const text=description.trim();const s=text.toLowerCase();
  const spec:CharacterSpec=base?structuredClone(base):{
-  id:randomUUID(),name:"New Character",description:"",gender:"unspecified",age:25,muscle:0.45,weight:0.5,height:1.7,
+  id:randomUUID(),name:"New Character",description:"",gender:"unspecified",age:25,muscle:0.45,weight:0.5,height:1.7,race:"unspecified",
   proportions:{shoulderWidth:0.5,hipWidth:0.5,legLength:0.5},skinTone:"medium",hair:{length:"short",style:"straight",color:"black"},
   facialHair:"none",clothing:[],details:[],revision:0,updatedAt:new Date().toISOString()
  };
@@ -20,6 +20,12 @@ export function parseCharacterSpec(description:string,base?:CharacterSpec):Chara
  if(has(s,/\b(female|woman|girl)\b/))spec.gender="female";
  else if(has(s,/\b(male|man|boy)\b/))spec.gender="male";
  else if(has(s,/\bandrogynous\b/))spec.gender="androgynous";
+ if(has(s,/\b(east asian|chinese|japanese|korean)\b/))spec.race="East Asian";
+ else if(has(s,/\b(south asian|indian|pakistani|bangladeshi)\b/))spec.race="South Asian";
+ else if(has(s,/\b(middle eastern|arab)\b/))spec.race="Middle Eastern";
+ else if(has(s,/\b(african|black (?:man|woman|person|character))\b/))spec.race="African";
+ else if(has(s,/\b(european|white (?:man|woman|person|character))\b/))spec.race="European";
+ else if(has(s,/\b(latino|latina|hispanic)\b/))spec.race="Latino/Hispanic";
  if(has(s,/\b(muscular|muscle[- ]?bound|bodybuilder|very muscular)\b/))spec.muscle=0.9;
  else if(has(s,/\b(athletic|toned|fit)\b/))spec.muscle=0.7;
  else if(has(s,/\b(slim|lean|slender)\b/))spec.muscle=0.3;

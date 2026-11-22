@@ -21,7 +21,7 @@ The repository follows the supplied prompt-to-automation specification. The old 
 - src/lib/orchestrator/planner.ts — Ollama-based plan generation with validation against enabled/mode-compatible studios.
 - src/lib/ollama.ts — local Ollama health/model/generation client.
 - src/lib/characters/characterSpec.ts — persistent character specification parser; recognizes long red hair and relative revisions.
-- src/lib/characters/characterSpec.test.ts — regression tests for long red hair and revisions.
+- src/lib/characters/characterSpec.test.ts — regression tests for long red hair, revisions, and workspace-mode compatibility.
 - blender/character_engine.py — Blender/MPFB2 discovery probe and explicit blocked stage report.
 - API routes for integrations, jobs, characters and local status.
 - .github/workflows/ci.yml — CI validation for TypeScript, parser tests, Next.js build and Python syntax.
@@ -67,7 +67,7 @@ The original archive inventory remains in SOURCE_MANIFEST.md for traceability; i
 
 1. Install Node.js 20+ and run npm install.
 2. Run npm run typecheck.
-3. Run npm run test:characters; verify the “long red hair” test passes.
+3. Run npm run test:unit; verify the “long red hair” test passes.
 4. Run npm run build.
 5. Start with npm run dev; verify it listens on loopback at 127.0.0.1:3000.
 6. Start Ollama locally, pull a model, check /api/status, and create a sample plan.

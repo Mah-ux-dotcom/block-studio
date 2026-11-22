@@ -1,7 +1,7 @@
 import { spawn } from "node:child_process";
 import fs from "node:fs/promises";
 import path from "node:path";
-import { registerIntegrationDriver } from "../jobs/worker";
+import { registerIntegrationDriver } from "../jobs/driverRegistry";
 import { readIntegrationSettings } from "./settings";
 import type { DriverContext } from "../jobs/worker";
 

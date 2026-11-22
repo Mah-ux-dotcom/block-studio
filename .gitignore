@@ -6,3 +6,6 @@ data/projects
 data/exports
 data/jobs
 *.tsbuildinfo
+
+data/characters
+data/settings.json

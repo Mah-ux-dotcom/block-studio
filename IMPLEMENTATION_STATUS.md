@@ -56,11 +56,11 @@ The original archive inventory remains in SOURCE_MANIFEST.md for traceability; i
 - Integration settings: locally persisted; executable tests verify an executable responds, and file tests verify a configured launcher exists. Neither test proves a live studio session.
 - CharacterSpec: implemented as a rule-based parser with a regression test for “long red hair”; test is added to CI but has not yet been observed passing.
 - Job persistence: implemented with atomic JSON writes.
-- Queue: approval, retry, cancel, progress/log display and a lock file enforcing one heavy worker at a time are implemented.
+- Queue: plan approval, per-step approval pauses, retry, cancel, progress/log display and a lock file enforcing one heavy worker at a time are implemented.
 - Blender: only an explicit MPFB2 installation probe is registered. It invokes Blender headlessly and requires a positive stage report.
 - MPFB2 character build: not implemented. Probe discovery must be run on the user's installed Blender/MPFB2 build before mapping macro/target/rig/asset signatures.
 - Roblox Studio MCP, Krita, Piper, Clip Studio handoff, general Blender scenes/renders: catalogued but no execution adapters are registered yet. Unsupported work fails safely.
-- Approval checkpoints: whole-plan approval exists. Per-stage approval pauses are not yet implemented.
+- Approval checkpoints: whole-plan approval and per-step pauses for steps marked by the plan are implemented.
 - Retry: creates a fresh approval-waiting job from the original plan; it does not resume a partially completed external application state.
 
 ## First-run verification checklist

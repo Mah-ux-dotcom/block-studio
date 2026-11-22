@@ -1,0 +1,50 @@
+import { randomUUID } from "node:crypto";
+export type HairLength="bald"|"short"|"medium"|"long";
+export interface CharacterSpec {
+ id:string; name:string; description:string; gender:"female"|"male"|"androgynous"|"unspecified";
+ age:number; muscle:number; weight:number; height:number; proportions:{shoulderWidth:number;hipWidth:number;legLength:number};
+ skinTone:string; hair:{length:HairLength;style:string;color:string}; facialHair:string;
+ clothing:string[]; details:string[]; revision:number; updatedAt:string;
+}
+const clamp=(n:number,min:number,max:number)=>Math.max(min,Math.min(max,n));
+const has=(s:string,re:RegExp)=>re.test(s);
+export function parseCharacterSpec(description:string,base?:CharacterSpec):CharacterSpec {
+ const text=description.trim();const s=text.toLowerCase();
+ const spec:CharacterSpec=base?structuredClone(base):{
+  id:randomUUID(),name:"New Character",description:"",gender:"unspecified",age:25,muscle:0.45,weight:0.5,height:1.7,
+  proportions:{shoulderWidth:0.5,hipWidth:0.5,legLength:0.5},skinTone:"medium",hair:{length:"short",style:"straight",color:"black"},
+  facialHair:"none",clothing:[],details:[],revision:0,updatedAt:new Date().toISOString()
+ };
+ spec.description=text||spec.description;
+ const age=s.match(/\b(\d{1,3})\s*(?:years? old|yo)\b/);if(age)spec.age=clamp(Number(age[1]),18,90);
+ if(has(s,/\b(female|woman|girl)\b/))spec.gender="female";
+ else if(has(s,/\b(male|man|boy)\b/))spec.gender="male";
+ else if(has(s,/\bandrogynous\b/))spec.gender="androgynous";
+ if(has(s,/\b(muscular|muscle[- ]?bound|bodybuilder|very muscular)\b/))spec.muscle=0.9;
+ else if(has(s,/\b(athletic|toned|fit)\b/))spec.muscle=0.7;
+ else if(has(s,/\b(slim|lean|slender)\b/))spec.muscle=0.3;
+ if(has(s,/\b(very tall|towering|giant)\b/))spec.height=1.95;
+ else if(has(s,/\btall(?:er)?\b/))spec.height=1.85;
+ else if(has(s,/\bshort(?:er)?\b/))spec.height=1.58;
+ else if(has(s,/\baverage height\b/))spec.height=1.7;
+ if(has(s,/\b(long|waist[- ]length|shoulder[- ]length|flowing)\s+(?:red\s+|black\s+|blonde\s+|brown\s+)?hair\b/)||has(s,/\b(long hair|hair down to)\b/))spec.hair.length="long";
+ else if(has(s,/\b(medium[- ]length|shoulder[- ]length) hair\b/))spec.hair.length="medium";
+ else if(has(s,/\b(short hair|buzz cut|crew cut)\b/))spec.hair.length="short";
+ else if(has(s,/\b(bald|shaved head)\b/))spec.hair.length="bald";
+ const hairColor=s.match(/\b(black|brown|blonde|blond|red|ginger|white|silver|grey|gray|blue|pink|purple) hair\b/);if(hairColor)spec.hair.color=hairColor[1];
+ if(has(s,/\b(curly|curls)\b/))spec.hair.style="curly";
+ else if(has(s,/\b(wavy)\b/))spec.hair.style="wavy";
+ else if(has(s,/\b(braids|braided)\b/))spec.hair.style="braided";
+ else if(has(s,/\b(ponytail)\b/))spec.hair.style="ponytail";
+ else if(has(s,/\b(dreadlocks|locs)\b/))spec.hair.style="locs";
+ else if(has(s,/\b(straight)\b/))spec.hair.style="straight";
+ if(has(s,/\b(beard|bearded)\b/))spec.facialHair="beard";
+ else if(has(s,/\b(moustache|mustache)\b/))spec.facialHair="moustache";
+ else if(has(s,/\b(clean[- ]shaven)\b/))spec.facialHair="none";
+ const colors=["red","blue","black","white","green","yellow","brown","purple","grey","gray"];
+ for(const color of colors){const re=new RegExp("\\b"+color+"\\s+(?:leather\\s+)?(jacket|coat|hoodie|shirt|suit|dress|trousers|pants)\\b");const m=s.match(re);if(m){const item=color+" "+m[1];if(!spec.clothing.includes(item))spec.clothing.push(item);}}
+ if(has(s,/\b(glasses|spectacles)\b/)&&!spec.details.includes("glasses"))spec.details.push("glasses");
+ if(has(s,/\b(scar|scarred)\b/)&&!spec.details.includes("scar"))spec.details.push("scar");
+ spec.revision=(base?.revision??0)+1;spec.updatedAt=new Date().toISOString();return spec;
+}
+export function reviseCharacterSpec(base:CharacterSpec,revision:string):CharacterSpec{return parseCharacterSpec(revision,base);}

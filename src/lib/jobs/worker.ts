@@ -3,16 +3,15 @@ import path from "node:path";
 import { listJobs, getJob, updateJob } from "./store";
 import { readIntegrationSettings } from "../integrations/settings";
 import { enabledForMode } from "../integrations/catalog";
+import { getIntegrationDriver } from "./driverRegistry";
+import "../integrations/blenderDriver";
 import type { IntegrationId, PlanStep, JobRecord } from "../types";
 
 export interface DriverContext { job: JobRecord; step: PlanStep; log(message: string, level?: "info" | "warn" | "error"): Promise<void>; isCancelled(): Promise<boolean>; }
 export interface IntegrationDriver { execute(context: DriverContext): Promise<void>; }
-const drivers: Partial<Record<IntegrationId, IntegrationDriver>> = {};
 const ROOT=path.resolve(process.env.BLOCKTALES_DATA_DIR||path.join(process.cwd(),"data"));
 const LOCK=path.join(ROOT,"jobs",".heavy-worker.lock");
 
-export function registerIntegrationDriver(id:IntegrationId,driver:IntegrationDriver){drivers[id]=driver;}
-export function registeredDrivers(){return Object.keys(drivers) as IntegrationId[];}
 
 async function appendLog(id:string,message:string,level:"info"|"warn"|"error"="info"){
  const current=await getJob(id);if(!current)return;
@@ -35,7 +34,7 @@ export async function runApprovedJob(id:string):Promise<JobRecord>{
    const step=job.plan.steps[i];
    const settings=await readIntegrationSettings();
    if(!settings[step.studio]?.enabled||!enabledForMode(step.studio,job.plan.mode))throw new Error("Studio "+step.studio+" is disabled or incompatible with this workspace mode.");
-   const driver=drivers[step.studio];
+   const driver=getIntegrationDriver(step.studio);
    if(!driver)throw new Error("No verified execution adapter is registered for "+step.studio+". The job was not passed to an external application.");
    await updateJob(id,{currentStep:i,progress:Math.round((i/job.plan.steps.length)*100)});
    const context:DriverContext={job,step,log:(message,level="info")=>appendLog(id,message,level),isCancelled:async()=>((await getJob(id))?.status==="cancelled")};

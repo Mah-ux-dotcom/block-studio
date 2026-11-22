@@ -73,14 +73,14 @@ def probe_mpfb():
         pass
 
     return {
-        "ok": bool(operators or addon_modules),
+        "ok": bool(enabled),
         "stage": "mpfb_probe",
         "blender_version": bpy.app.version_string,
         "mpfb_modules": addon_modules,
         "enabled_modules": enabled,
         "operators": operators,
         "asset_roots": asset_roots,
-        "warnings": [] if enabled else ["No enabled MPFB2 module was detected."],
+        "warnings": ([] if enabled else ["No enabled MPFB2 module was detected."]) + ([] if asset_roots else ["No MakeHuman asset root was found in the common locations checked; verify the asset pack path manually."]),
         "note": "Operator and asset discovery only. No character was created and no MPFB2 signature was assumed.",
     }
 

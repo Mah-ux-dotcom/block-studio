@@ -2,9 +2,14 @@ import { registerIntegrationDriver } from "../jobs/driverRegistry";
 import { readIntegrationSettings } from "./settings";
 import { McpStdioClient, codeArgumentName, launcherCommand } from "./mcpClient";
 import type { DriverContext } from "../jobs/worker";
+import path from "node:path";
+import fs from "node:fs/promises";
+import { dataRoot, ensureDir, exists, readJson } from "../jobs/workspace";
+import { cutsceneLuau } from "./robloxCutscene";
+import { estimateTimeline, sliceTimeline, type Cue } from "./animationPlan";
 
-/** Luau string literal using a long bracket that cannot be closed by the content. */
-export function luauString(text:string){let eq="";while(text.includes("]"+eq+"]"))eq+="=";return "["+eq+"["+text+"]"+eq+"]";}
+import { luauString } from "./luau";
+export { luauString };
 const num=(v:unknown,d=0)=>{const n=Number(v);return Number.isFinite(n)?Math.round(n*1000)/1000:d;};
 const vec=(v:unknown,d:[number,number,number])=>Array.isArray(v)&&v.length===3?v.map((x,i)=>num(x,d[i])) as [number,number,number]:d;
 const safeName=(s:unknown,d:string)=>(String(s??d).replace(/[^\w \-]/g,"").trim().slice(0,50)||d);
@@ -72,6 +77,32 @@ async function runLuau(context:DriverContext,client:McpStdioClient,code:string){
  return result;
 }
 
+/** Write the scene's cutscene Luau to the job (always), then run it in Studio unless params.run is false. */
+async function buildCutscene(context:DriverContext){
+ const p=context.step.params||{};
+ const characters:{name:string;spec?:Record<string,unknown>}[]=[];
+ for(const c of (Array.isArray(p.characters)?p.characters:[]) as Record<string,unknown>[]){
+  const id=String(c.characterId||"");let spec:Record<string,unknown>|undefined;
+  if(/^[a-f0-9-]{36}$/i.test(id)){const f=path.join(dataRoot(),"characters",id+".json");if(await exists(f))spec=await readJson<Record<string,unknown>>(f);}
+  characters.push({name:String(c.name||spec?.name||"Character "+(characters.length+1)),spec});
+ }
+ if(!characters.length)throw new Error("roblox.buildCutscene needs at least one character.");
+ const timelinePath=path.join(context.workspace,"audio","timeline.json");
+ const all:Cue[]=await exists(timelinePath)?await readJson<Cue[]>(timelinePath):estimateTimeline(Array.isArray(p.lines)?(p.lines as {speaker:string;text:string}[]):[]);
+ const indices=Array.isArray(p.cues)?(p.cues as unknown[]).map(Number).filter(Number.isFinite):undefined;
+ const slice=sliceTimeline(all,indices);
+ const sceneName=String(p.sceneName||"Scene"+(context.stepIndex+1));
+ const code=cutsceneLuau({sceneName,location:String(p.location||"street"),timeOfDay:String(p.timeOfDay||"day"),characters,cues:slice?.cues||[],intro:Number(p.intro??3),outro:Number(p.outro??2)});
+ const dir=await ensureDir(path.join(context.workspace,"roblox"));
+ const file=path.join(dir,sceneName.replace(/[^\w-]/g,"_")+".luau");
+ await fs.writeFile(file,code,"utf8");
+ await context.addOutputs("roblox",[file]);
+ await context.log("Cutscene Luau written to "+file+" ("+code.length+" characters). Paste it into Studio's command bar if the MCP connection is not available.");
+ if(p.run===false)return;
+ await withStudio(context,async c=>{await runLuau(context,c,code);});
+ await context.log("Scene built in Roblox Studio. Press Play (F5) and record the screen; then add that recording with video.assemble params.video for the Roblox-rendered cut.");
+}
+
 registerIntegrationDriver("robloxStudio",{async execute(context){
  const a=context.step.action;const p=context.step.params||{};
  if(a==="roblox.listStudios")return withStudio(context,async c=>{
@@ -79,10 +110,11 @@ registerIntegrationDriver("robloxStudio",{async execute(context){
   if(!t)throw new Error("Tool list_roblox_studios not offered. Tools: "+tools.map(x=>x.name).join(", "));
   await context.log("Open Studio sessions: "+(await c.callTool(t.name,{})).slice(0,800));
  });
+ if(a==="roblox.buildCutscene")return buildCutscene(context);
  if(a==="roblox.stageScene")return withStudio(context,async c=>{await runLuau(context,c,stageSceneLuau(p as StageSceneParams));});
  if(a==="roblox.runLuau"){
   const code=String(p.code||"");if(!code.trim())throw new Error("roblox.runLuau needs params.code.");if(code.length>100000)throw new Error("Luau code is longer than 100 kB.");
   return withStudio(context,async c=>{await runLuau(context,c,code);});
  }
- throw new Error("Roblox Studio step has no supported action. Supported: roblox.listStudios, roblox.stageScene, roblox.runLuau.");
+ throw new Error("Roblox Studio step has no supported action. Supported: roblox.listStudios, roblox.buildCutscene, roblox.stageScene, roblox.runLuau.");
 }});

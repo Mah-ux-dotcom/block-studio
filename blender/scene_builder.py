@@ -136,7 +136,7 @@ def clear_spot(x, y, base_z=None):
     return x, y
 
 
-def stage_characters(loc, chars, cam_pos, staging):
+def stage_characters(loc, chars, cam_pos, staging, gap=1.0):
     """Positions and facings: one character faces the camera; two or more talk to each other,
     side by side across the camera's view and turned a little toward it."""
     n = len(chars)
@@ -153,7 +153,6 @@ def stage_characters(loc, chars, cam_pos, staging):
         return out
     view = Vector((sx - cam_pos.x, sy - cam_pos.y, 0)).normalized()
     across = Vector((-view.y, view.x, 0))  # left-right as the camera sees it
-    gap = 1.0
     centre = Vector((sx, sy, 0))
     out = []
     for i in range(n):

@@ -5,6 +5,7 @@ import { readIntegrationSettings } from "./settings";
 import { runProcess, tail } from "./proc";
 import { dataRoot, ensureDir, exists, readJson, writeJson } from "../jobs/workspace";
 import type { DriverContext } from "../jobs/worker";
+import { estimateTimeline, sliceTimeline, type ClipInfo, type Cue } from "./animationPlan";
 
 const script=(name:string)=>path.resolve(process.cwd(),"blender",name);
 const uuid=/^[a-f0-9-]{36}$/i;
@@ -139,6 +140,52 @@ async function renderScene(context:DriverContext){
  await context.log("Location built from "+(report.objects??"?")+" objects; "+report.renders.length+" background(s), "+(report.shots?.length||0)+" shot(s).");
 }
 
+/** One scene of a Roblox-style animation: blocky avatars dressed from the saved specs, acting the
+ * scene's slice of the dialogue timeline, rendered to PNG frames. video.assemble cuts the clips together. */
+async function renderAnimation(context:DriverContext){
+ const p=context.step.params||{};
+ const location=String(p.location||p.preset||"street");
+ if(!(LOCATIONS as readonly string[]).includes(location))throw new Error("animation.render: unknown location '"+location+"'. Use one of: "+LOCATIONS.join(", ")+".");
+ const characters:{name:string;spec:unknown}[]=[];
+ for(const c of (Array.isArray(p.characters)?p.characters:[]) as Record<string,unknown>[]){
+  const id=String(c.characterId||"");
+  if(!uuid.test(id))throw new Error("animation.render: each character needs a characterId.");
+  const specPath=path.join(charactersDir(),id+".json");
+  if(!await exists(specPath))throw new Error("animation.render: character "+String(c.name||id)+" has no saved specification.");
+  const spec=await readJson<Record<string,unknown>>(specPath);
+  characters.push({name:String(c.name||spec.name||"Character "+(characters.length+1)),spec});
+ }
+ if(!characters.length)throw new Error("animation.render needs at least one character.");
+ // the scene's dialogue: its cues from the voiced timeline, or estimated timing when nothing was voiced
+ const timelinePath=path.join(context.workspace,"audio","timeline.json");
+ const voiced=await exists(timelinePath);
+ const all:Cue[]=voiced?await readJson<Cue[]>(timelinePath):estimateTimeline(Array.isArray(p.lines)?(p.lines as {speaker:string;text:string}[]):[]);
+ const indices=Array.isArray(p.cues)?(p.cues as unknown[]).map(Number).filter(Number.isFinite):undefined;
+ const slice=sliceTimeline(all,indices);
+ if(!voiced&&slice)await context.log("No voiced dialogue in this job yet; timing the lines by their length. Run tts.lines and audio.assemble before this step to act to the real voices.","warn");
+ const vertical=context.job.plan.mode==="manhwa";
+ const fps=Math.min(60,Math.max(12,Number(p.fps)||(context.job.plan.quality==="draft"?24:30)));
+ const config={location,timeOfDay:p.timeOfDay||"day",quality:context.job.plan.quality,fps,
+  width:Number(p.width)||(vertical?1080:(context.job.plan.quality==="draft"?960:1920)),height:Number(p.height)||(vertical?1920:(context.job.plan.quality==="draft"?540:1080)),
+  engine:p.engine||"auto",seed:Number(p.seed)||7,characters,lines:slice?.cues||[],intro:Number(p.intro??3),outro:Number(p.outro??2)};
+ const out=await ensureDir(path.join(context.workspace,"animation",String(context.stepIndex+1).padStart(2,"0")+"-"+location));
+ const cfgPath=path.join(out,"anim.json");await writeJson(cfgPath,config);
+ await context.log("Animating "+characters.map(c=>c.name).join(" & ")+" in the "+location.replace("_"," ")+" ("+config.lines.length+" line(s), "+fps+" fps, "+config.width+"x"+config.height+").");
+ await runBlender(context,["--python",script("roblox_animation.py"),"--",cfgPath,out],"animation render",6*60*60*1000);
+ const report=await readJson<{status:string;errors:string[];warnings?:string[];engine?:string;fps:number;frames:number;duration:number;audioOffset:number;framesDir:string;blend?:string}>(path.join(out,"anim-report.json"));
+ if(report.status!=="succeeded")throw new Error("Animation render failed: "+report.errors.join("; "));
+ for(const w of report.warnings||[])await context.log(w,"warn");
+ const framesDir=path.isAbsolute(report.framesDir)?report.framesDir:path.join(out,"frames");
+ const clip:ClipInfo={framesDir,fps:report.fps,frames:report.frames,audioOffset:report.audioOffset,
+  audio:voiced&&slice?{from:slice.from,to:slice.to}:null,cues:slice?slice.cues.map(c=>c.index):[]};
+ const clipsPath=path.join(context.workspace,"animation","clips.json");
+ const clips=await exists(clipsPath)?await readJson<ClipInfo[]>(clipsPath):[];
+ clips.push(clip);await writeJson(clipsPath,clips);
+ await context.addOutputs("animation",[path.join(framesDir,"frame_0001.png"),path.join(out,"anim-report.json")]);
+ if(report.blend)await context.addOutputs("exports",[report.blend]);
+ await context.log("Rendered "+report.frames+" frames ("+report.duration.toFixed(1)+" s) with "+(report.engine||"Blender")+".");
+}
+
 registerIntegrationDriver("blender",{
  async execute(context){
   const action=context.step.action;
@@ -146,8 +193,9 @@ registerIntegrationDriver("blender",{
   if(action==="character.build")return buildCharacter(context);
   if(action==="panels.render")return renderPanels(context);
   if(action==="scene.render")return renderScene(context);
+  if(action==="animation.render")return renderAnimation(context);
   const text=(context.step.title+" "+context.step.description).toLowerCase();
   if(!action&&(text.includes("probe mpfb2")||text.includes("inspect mpfb2 installation")))return probe(context);
-  throw new Error("Blender step has no supported action. Supported: mpfb.probe, character.build, panels.render, scene.render.");
+  throw new Error("Blender step has no supported action. Supported: mpfb.probe, character.build, panels.render, scene.render, animation.render.");
  }
 });

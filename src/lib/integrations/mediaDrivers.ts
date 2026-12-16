@@ -5,6 +5,7 @@ import { readIntegrationSettings } from "./settings";
 import { runProcess, tail } from "./proc";
 import { ensureDir, exists, readJson, writeJson } from "../jobs/workspace";
 import type { DriverContext } from "../jobs/worker";
+import { editDecision, muxGraph, type ClipInfo, type Cue } from "./animationPlan";
 
 export interface DialogueLine { speaker: string; text: string; voice?: string; }
 interface LineFile { index:number; speaker:string; text:string; file:string; duration?:number; }
@@ -104,9 +105,33 @@ async function assembleAudio(context:DriverContext){
  await context.log("Dialogue track: "+lines.length+" lines, "+(cues.at(-1)?.end??0).toFixed(1)+" s.");
 }
 
+/** Rendered animation clips (animation.render) + the dialogue track -> one finished video. */
+async function assembleAnimation(context:DriverContext,clipsPath:string){
+ const p=context.step.params||{};
+ const clips=await readJson<ClipInfo[]>(clipsPath);
+ if(!clips.length)throw new Error("No animation clips were rendered in this job.");
+ const dir=await ensureDir(path.join(context.workspace,"audio"));
+ const wav=path.join(dir,"dialogue.wav");const hasDialogue=await exists(wav);
+ const timelinePath=path.join(dir,"timeline.json");
+ const cues=await exists(timelinePath)?await readJson<Cue[]>(timelinePath):[];
+ const edl=editDecision(clips,cues);
+ const burn=p.burnSubtitles!==false&&edl.subtitles.length>0;
+ if(edl.subtitles.length)await fs.writeFile(path.join(dir,"video.srt"),toSrt(edl.subtitles),"utf8");
+ const inputs=edl.clips.flatMap(c=>["-framerate",String(c.fps),"-start_number","1","-i",path.join(c.framesDir,"frame_%04d.png")]);
+ const graph=muxGraph(edl.clips,hasDialogue?edl.clips.length:null,burn?"video.srt":null);
+ const outDir=await ensureDir(path.join(context.workspace,"video"));const out=path.join(outDir,"final.mp4");
+ const fps=String(edl.clips[0].fps);
+ await ffmpeg(context,[...inputs,...(hasDialogue?["-i",wav]:[]),"-filter_complex",graph,"-map","[vout]","-map","[ac]","-r",fps,
+  "-c:v","libx264","-preset","medium","-crf","18","-pix_fmt","yuv420p","-c:a","aac","-b:a","160k","-movflags","+faststart",out],{cwd:dir,label:"animation assembly",timeoutMs:2*60*60*1000});
+ await context.addOutputs("video",[out,...(edl.subtitles.length?[path.join(dir,"video.srt")]:[])]);
+ await context.log("Finished video: "+edl.clips.length+" clip(s), "+edl.duration.toFixed(1)+" s"+(hasDialogue?", with dialogue":", silent (no dialogue.wav)")+(burn?" and burned-in subtitles":"")+".");
+}
+
 async function assembleVideo(context:DriverContext){
  const p=context.step.params||{};const video=String(p.video||"");
- if(!video||!path.isAbsolute(video))throw new Error("video.assemble needs params.video: the absolute path of a recorded clip (e.g. a Roblox Studio screen recording).");
+ const clipsPath=path.join(context.workspace,"animation","clips.json");
+ if(!video&&await exists(clipsPath))return assembleAnimation(context,clipsPath);
+ if(!video||!path.isAbsolute(video))throw new Error("video.assemble needs rendered animation clips (an animation.render step) or params.video: the absolute path of a recorded clip (e.g. a Roblox Studio screen recording).");
  if(!await exists(video))throw new Error("Recording not found: "+video);
  const dir=path.join(context.workspace,"audio");const wav=path.join(dir,"dialogue.wav");const hasDialogue=await exists(wav);
  const outDir=await ensureDir(path.join(context.workspace,"video"));const out=path.join(outDir,"final.mp4");

@@ -170,7 +170,7 @@ async function renderAnimation(context:DriverContext){
  const vertical=context.job.plan.mode==="manhwa";
  const fps=Math.min(60,Math.max(12,Number(p.fps)||(context.job.plan.quality==="draft"?24:30)));
  const config={location,timeOfDay:p.timeOfDay||"day",quality:context.job.plan.quality,fps,
-  width:Number(p.width)||(vertical?1080:(context.job.plan.quality==="draft"?960:1920)),height:Number(p.height)||(vertical?1920:(context.job.plan.quality==="draft"?540:1080)),
+  width:Number(p.width)||(vertical?1080:(context.job.plan.quality==="draft"?640:1920)),height:Number(p.height)||(vertical?1920:(context.job.plan.quality==="draft"?360:1080)),
   engine:p.engine||"auto",seed:Number(p.seed)||7,characters,lines:slice?.cues||[],intro:Number(p.intro??3),outro:Number(p.outro??2)};
  const out=await ensureDir(path.join(context.workspace,"animation",String(context.stepIndex+1).padStart(2,"0")+"-"+location));
  const cfgPath=path.join(out,"anim.json");await writeJson(cfgPath,config);

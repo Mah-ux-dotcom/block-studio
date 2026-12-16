@@ -231,6 +231,34 @@ def attach(obj, rig, bone_name):
     obj.matrix_parent_inverse = (rig.matrix_world @ bone.matrix_local @ Matrix.Translation((0, bone.length, 0))).inverted()
 
 
+# ---------------------------------------------------------------- staging
+def standable(x, y, bounds, radius=0.42):
+    """Room for a blocky avatar: inside the room and no wall, locker or furniture under 2.4 m."""
+    if bounds:
+        x0, x1, y0, y1 = bounds
+        if not (x0 + 0.1 <= x <= x1 - 0.1 and y0 + 0.1 <= y <= y1 - 0.1):
+            return False
+    for dx, dy in ((0, 0), (radius, 0), (-radius, 0), (0, radius), (0, -radius)):
+        if SB.floor_height(x + dx, y + dy, 2.4) > 0.3:
+            return False
+    return True
+
+
+def entrance(mark, cam_pos, side, bounds):
+    """Where a character walks in from: the side first, else from deeper in the room, with a clear path."""
+    view = Vector((mark.x - cam_pos.x, mark.y - cam_pos.y, 0))
+    view = view.normalized() if view.length > 1e-6 else Vector((0, 1, 0))
+    across = Vector((-view.y, view.x, 0))
+    candidates = [across * side * 2.6, across * side * 1.8 + view * 1.5, view * 3.5 + across * side * 0.4,
+                  view * 2.2, across * -side * 2.6, view * 1.2]
+    for off in candidates:
+        p = mark + off
+        path_ok = all(standable(mark.x + off.x * k / 6, mark.y + off.y * k / 6, bounds, 0.3) for k in range(1, 7))
+        if path_ok:
+            return Vector((p.x, p.y, mark.z))
+    return mark.copy()  # nowhere to walk from: already in place
+
+
 # ---------------------------------------------------------------- acting
 def ease(x):
     x = max(0.0, min(1.0, x))
@@ -413,24 +441,25 @@ def main():
         total = A.duration(beats)
         frames = max(1, int(round(total * fps)))
         scene.frame_start, scene.frame_end = 1, frames
-        # stage: marks where they talk, entrances from the side
+        # stage: marks where they talk, entrances from the side (or from deeper in the room when
+        # the sides are walls or furniture, e.g. a narrow hallway)
         cam_pos = Vector(loc.camera.get("pos", (0, -8, 1.7)))
-        layout = SB.stage_characters(loc, [{} for _ in chars], cam_pos, "conversation", gap=2.1)
+        bounds = SB.room_bounds() if loc.interior else None
+        layout = None
+        for gap in (2.1, 1.6, 1.25):
+            layout = SB.stage_characters(loc, [{} for _ in chars], cam_pos, "conversation", gap=gap)
+            if all(standable(x, y, bounds) for x, y, _ in layout):
+                break
         cast = []
         for i, c in enumerate(chars):
             look = A.avatar_look(c.get("spec") or {})
             rig, face = build_avatar(c["name"], look, i)
             x, y, facing = layout[i]
             mark = Vector((x, y, SB.floor_height(x, y)))
-            view = Vector((mark.x - cam_pos.x, mark.y - cam_pos.y, 0)).normalized()
-            across = Vector((-view.y, view.x, 0))
-            side = -1 if i % 2 == 0 else 1
-            sx, sy = SB.clear_spot(mark.x + across.x * side * 2.6, mark.y + across.y * side * 2.6)
-            start = Vector((sx, sy, mark.z))
+            start = entrance(mark, cam_pos, -1 if i % 2 == 0 else 1, bounds)
             cast.append({"rig": rig, "face": face, "mark": mark, "facing": facing, "look": look,
                          "walk": {"start": start, "t1": max(0.8, intro - 0.6 - 0.3 * i)}})
         heads = [c["mark"] + Vector((0, 0, (A.JOINTS["Head"][2] + 0.6) * U)) for c in cast]
-        bounds = SB.room_bounds() if loc.interior else None
         # acting, keyed per frame
         step = max(1, int(cfg.get("frameStep", 1)))
         for f in range(1, frames + 1, step):

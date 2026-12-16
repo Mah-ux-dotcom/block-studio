@@ -10,3 +10,6 @@ data/jobs
 data/characters
 data/settings.json
 __pycache__/
+data/workspace
+data/handoff
+data/krita-bridge

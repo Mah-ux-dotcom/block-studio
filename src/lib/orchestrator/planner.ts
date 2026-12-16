@@ -1,15 +1,47 @@
 import { randomUUID } from "node:crypto";
 import { generate } from "../ollama";
 import { allowedIntegrations, INTEGRATIONS } from "../integrations/catalog";
+import { ACTIONS, actionById, actionsForStudios } from "../integrations/actions";
 import type { IntegrationId, ProductionPlan, WorkspaceMode, QualityLevel, PlanStep } from "../types";
-const SYSTEM=`You are BlockTales Studio's local production planner, not a content generator. Return ONLY JSON: {"summary":"...","steps":[{"title":"...","studio":"blender|robloxStudio|clipStudioPaint|krita|piper|ffmpeg","description":"...","requiresApproval":true,"destructive":false}]}. Use only enabled studios supplied by the user. Never claim execution or invent installed tools/assets. Clip Studio Paint has no public scripting API: only prepare handoff files and import guides. Krita automation needs its Python companion plugin. Roblox work requires a live configured MCP server. MPFB2 requires Blender, enabled MPFB2 and MakeHuman system assets. For a request solely to inspect the local MPFB2 installation, create one Blender step with the exact phrase 'Probe MPFB2' in its title. Require approval before long or destructive work. Be concrete and ordered.`;
-export async function createProductionPlan(input:{prompt:string;mode:WorkspaceMode;quality:QualityLevel;model:string;enabled:IntegrationId[]}):Promise<ProductionPlan>{
- const allowed=allowedIntegrations(input.enabled,input.mode);if(!allowed.length)throw new Error("Enable at least one studio allowed in this workspace mode.");
- const studios=INTEGRATIONS.filter(x=>allowed.includes(x.id)).map(x=>({id:x.id,name:x.name,purpose:x.purpose}));
- const raw=await generate(input.model,JSON.stringify({instruction:input.prompt,workspaceMode:input.mode,quality:input.quality,enabledStudios:studios}),SYSTEM);
- let parsed:{summary?:string;steps?:Array<{title?:string;studio?:string;description?:string;requiresApproval?:boolean;destructive?:boolean}>};
- try{parsed=JSON.parse(raw);}catch{throw new Error("Local model did not return valid JSON.");}
- if(!Array.isArray(parsed.steps)||!parsed.steps.length)throw new Error("Local model returned an empty plan.");
- const steps:PlanStep[]=parsed.steps.map((s,i)=>{const studio=s.studio as IntegrationId;if(!allowed.includes(studio))throw new Error("Plan selected disabled/unavailable studio: "+String(s.studio));if(!s.title||!s.description)throw new Error("Plan step "+(i+1)+" is incomplete.");return {id:randomUUID(),title:s.title,studio,description:s.description,requiresApproval:s.requiresApproval!==false,destructive:s.destructive===true};});
- return {id:randomUUID(),prompt:input.prompt,mode:input.mode,quality:input.quality,summary:parsed.summary||"Local production plan",steps,createdAt:new Date().toISOString()};
+
+const SYSTEM=`You are BlockTales Studio's local production planner, not a content generator. Return ONLY JSON:
+{"summary":"...","steps":[{"title":"...","action":"<action id>","params":{...},"description":"...","requiresApproval":true}]}
+Rules: use ONLY the action ids listed in availableActions, with params shaped like each action's "params" example.
+Order steps so later steps can use earlier outputs (e.g. tts.lines before audio.assemble; character.build before panels.render; panels.render before pages.assemble, handoff.prepare or krita.compose).
+Never invent actions, files, characters or installed tools. If the instruction needs something no action can do, say so in "summary" and leave it out.
+Clip Studio Paint has no scripting API: only handoff.prepare. Roblox recording is manual: video.assemble needs a recording path from the user.`;
+
+export interface StepInput{title?:string;action?:string;params?:unknown;description?:string;requiresApproval?:boolean}
+
+/** Turn requested steps into validated PlanSteps; throws on any action outside the allowed studios. */
+export function validateSteps(input:StepInput[],allowed:IntegrationId[]):PlanStep[]{
+ if(!Array.isArray(input)||!input.length)throw new Error("The plan has no steps.");
+ if(input.length>40)throw new Error("A plan may have at most 40 steps.");
+ return input.map((s,i)=>{
+  const def=actionById(s.action);
+  if(!def)throw new Error("Step "+(i+1)+" uses unknown action: "+String(s.action));
+  if(!allowed.includes(def.studio))throw new Error("Step "+(i+1)+" needs "+def.studio+", which is disabled or not available in this workspace mode.");
+  const params=(s.params&&typeof s.params==="object"&&!Array.isArray(s.params)?s.params:{}) as Record<string,unknown>;
+  return {id:randomUUID(),title:String(s.title||def.title).slice(0,200),studio:def.studio,action:def.id,params,
+   description:String(s.description||def.summary).slice(0,2000),
+   // heavy or destructive work always pauses for approval, whatever the model said
+   requiresApproval:def.heavy||def.destructive||s.requiresApproval===true,destructive:def.destructive};
+ });
 }
+
+export function buildPlan(input:{prompt:string;mode:WorkspaceMode;quality:QualityLevel;summary:string;steps:PlanStep[]}):ProductionPlan{
+ return {id:randomUUID(),prompt:input.prompt,mode:input.mode,quality:input.quality,summary:input.summary,steps:input.steps,createdAt:new Date().toISOString()};
+}
+
+export async function createProductionPlan(input:{prompt:string;mode:WorkspaceMode;quality:QualityLevel;model:string;enabled:IntegrationId[];context?:Record<string,unknown>}):Promise<ProductionPlan>{
+ const allowed=allowedIntegrations(input.enabled,input.mode);if(!allowed.length)throw new Error("Enable at least one studio allowed in this workspace mode.");
+ const studios=INTEGRATIONS.filter(x=>allowed.includes(x.id)).map(x=>({id:x.id,name:x.name}));
+ const availableActions=actionsForStudios(allowed).map(a=>({id:a.id,studio:a.studio,does:a.summary,params:a.params}));
+ const raw=await generate(input.model,JSON.stringify({instruction:input.prompt,workspaceMode:input.mode,quality:input.quality,enabledStudios:studios,availableActions,context:input.context||{}}),SYSTEM);
+ let parsed:{summary?:string;steps?:StepInput[]};
+ try{parsed=JSON.parse(raw);}catch{throw new Error("Local model did not return valid JSON.");}
+ if(!Array.isArray(parsed.steps)||!parsed.steps.length)throw new Error("Local model returned an empty plan."+(parsed.summary?" It said: "+parsed.summary:""));
+ const steps=validateSteps(parsed.steps,allowed);
+ return buildPlan({prompt:input.prompt,mode:input.mode,quality:input.quality,summary:parsed.summary||"Local production plan",steps});
+}
+export { ACTIONS };

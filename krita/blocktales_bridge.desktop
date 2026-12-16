@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Service
+ServiceTypes=Krita/PythonPlugin
+X-KDE-Library=blocktales_bridge
+X-Python-2-Compatible=false
+X-Krita-Manual=README.md
+Name=BlockTales Bridge
+Comment=Builds layered documents for BlockTales Studio jobs

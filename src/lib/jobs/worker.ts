@@ -4,10 +4,20 @@ import { listJobs, getJob, updateJob } from "./store";
 import { readIntegrationSettings } from "../integrations/settings";
 import { enabledForMode } from "../integrations/catalog";
 import { getIntegrationDriver } from "./driverRegistry";
-import "../integrations/blenderDriver";
+import "../integrations/drivers";
+import { jobWorkspace, ensureDir } from "./workspace";
+import { actionById } from "../integrations/actions";
 import type { PlanStep, JobRecord } from "../types";
 
-export interface DriverContext { job: JobRecord; step: PlanStep; log(message: string, level?: "info" | "warn" | "error"): Promise<void>; isCancelled(): Promise<boolean>; }
+export interface DriverContext {
+ job: JobRecord; step: PlanStep; stepIndex: number;
+ /** Folder shared by all steps of this job: data/workspace/<jobId>. */
+ workspace: string;
+ log(message: string, level?: "info" | "warn" | "error"): Promise<void>;
+ isCancelled(): Promise<boolean>;
+ /** Record files a step produced; shown in the queue and used by later steps. */
+ addOutputs(kind: string, files: string[]): Promise<void>;
+}
 export interface IntegrationDriver { execute(context: DriverContext): Promise<void>; }
 const ROOT=path.resolve(process.env.BLOCKTALES_DATA_DIR||path.join(process.cwd(),"data"));
 const LOCK=path.join(ROOT,"jobs",".heavy-worker.lock");
@@ -43,10 +53,16 @@ export async function runApprovedJob(id:string,approveCurrentStep=false):Promise
    const settings=await readIntegrationSettings();
    if(!settings[step.studio]?.enabled||!enabledForMode(step.studio,job.plan.mode))throw new Error("Studio "+step.studio+" is disabled or incompatible with this workspace mode.");
    const driver=getIntegrationDriver(step.studio);
-   if(!driver)throw new Error("No verified execution adapter is registered for "+step.studio+". The job was not passed to an external application.");
+   if(!driver)throw new Error("No execution adapter is registered for "+step.studio+". The job was not passed to an external application.");
+   if(step.action){const def=actionById(step.action);if(!def||def.studio!==step.studio)throw new Error("Step "+(i+1)+" uses unknown action '"+step.action+"' for "+step.studio+".");}
    await updateJob(id,{currentStep:i,progress:Math.round((i/job.plan.steps.length)*100)});
-   const context:DriverContext={job,step,log:(message,level="info")=>appendLog(id,message,level),isCancelled:async()=>((await getJob(id))?.status==="cancelled")};
+   await appendLog(id,"Step "+(i+1)+" started: "+step.title+(step.action?" ["+step.action+"]":""));
+   const context:DriverContext={job,step,stepIndex:i,workspace:await ensureDir(jobWorkspace(id)),
+    log:(message,level="info")=>appendLog(id,message,level),
+    isCancelled:async()=>((await getJob(id))?.status==="cancelled"),
+    addOutputs:async(kind,files)=>{const cur=await getJob(id);const outputs={...(cur?.outputs||{})};outputs[kind]=[...(outputs[kind]||[]),...files];await updateJob(id,{outputs});}};
    await driver.execute(context);
+   await appendLog(id,"Step "+(i+1)+" finished.");
    await updateJob(id,{currentStep:i+1,progress:Math.round(((i+1)/job.plan.steps.length)*100)});
   }
   const final=await getJob(id) as JobRecord;

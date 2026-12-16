@@ -1,45 +1,121 @@
-import { spawn } from "node:child_process";
 import fs from "node:fs/promises";
 import path from "node:path";
 import { registerIntegrationDriver } from "../jobs/driverRegistry";
 import { readIntegrationSettings } from "./settings";
+import { runProcess, tail } from "./proc";
+import { dataRoot, ensureDir, exists, readJson, writeJson } from "../jobs/workspace";
 import type { DriverContext } from "../jobs/worker";
 
-function runProbe(context:DriverContext,executable:string,script:string,outDir:string):Promise<void>{
- return new Promise((resolve,reject)=>{
-  const child=spawn(executable,["--background","--python",script,"--","probe","",outDir],{cwd:process.cwd(),windowsHide:true});
-  let tail="";let cancelled=false;let elapsed=0;
-  const collect=(chunk:Buffer)=>{tail=(tail+chunk.toString()).slice(-5000);};
-  child.stdout.on("data",collect);child.stderr.on("data",collect);
-  const poll=setInterval(async()=>{elapsed+=1000;if(await context.isCancelled()){cancelled=true;child.kill();}if(elapsed>600000){child.kill();}},1000);
-  child.on("error",error=>{clearInterval(poll);reject(new Error("Could not launch Blender: "+error.message));});
-  child.on("close",async code=>{
-   clearInterval(poll);
-   if(cancelled){reject(new Error("Blender probe cancelled."));return;}
-   if(elapsed>600000){reject(new Error("Blender probe exceeded the 10 minute limit."));return;}
-   if(code!==0){reject(new Error("Blender exited with code "+code+". Output tail: "+tail));return;}
-   try{
-    const report=JSON.parse(await fs.readFile(path.join(outDir,"character-stage-report.json"),"utf8"));
-    if(report.stages?.[0]?.status!=="succeeded")throw new Error("Blender ran, but MPFB2 was not positively detected. Inspect "+path.join(outDir,"character-stage-report.json"));
-    await context.log("MPFB2 probe report saved to "+path.join(outDir,"character-stage-report.json"));
-    resolve();
-   }catch(error){reject(error);}
-  });
- });
+const script=(name:string)=>path.resolve(process.cwd(),"blender",name);
+const uuid=/^[a-f0-9-]{36}$/i;
+const charactersDir=()=>path.join(dataRoot(),"characters");
+export const buildsDir=(characterId:string)=>{if(!uuid.test(characterId))throw new Error("Invalid character id.");return path.join(charactersDir(),"builds",characterId);};
+
+async function blenderExecutable(){
+ const settings=await readIntegrationSettings();
+ return settings.blender.executablePath||process.env.BLENDER_PATH||"blender";
+}
+
+/** Run a BlockTales Blender script headless. Never uses --factory-startup: that would disable MPFB2. */
+async function runBlender(context:DriverContext,args:string[],label:string,timeoutMs:number){
+ const exe=await blenderExecutable();
+ const r=await runProcess(context,exe,["--background",...args],{timeoutMs,label:"Blender ("+label+")"});
+ if(r.code!==0)throw new Error("Blender exited with code "+r.code+" during "+label+". Output: "+tail(r.stdout+r.stderr));
+ return r;
+}
+
+async function probe(context:DriverContext){
+ const out=await ensureDir(path.join(charactersDir(),"probes",context.job.id));
+ await context.log("Launching Blender in background for MPFB2 discovery only.");
+ await runBlender(context,["--python",script("character_engine.py"),"--","probe","",out],"MPFB2 probe",10*60*1000);
+ const reportPath=path.join(out,"character-stage-report.json");
+ const report=await readJson<{stages?:{status?:string}[]}>(reportPath);
+ if(report.stages?.[0]?.status!=="succeeded")throw new Error("Blender ran, but MPFB2 was not positively detected. Inspect "+reportPath);
+ await context.addOutputs("reports",[reportPath]);
+ await context.log("MPFB2 probe report saved to "+reportPath);
+}
+
+interface StageReport{status?:string;stages?:{name:string;status:string;missing?:string[];error?:string}[];outputs?:{renders?:Record<string,string>;exports?:Record<string,string>};error?:string}
+
+async function buildCharacter(context:DriverContext){
+ const p=context.step.params||{};
+ const characterId=String(p.characterId||"");
+ if(!uuid.test(characterId))throw new Error("character.build needs params.characterId (a saved character's id).");
+ const specPath=path.join(charactersDir(),characterId+".json");
+ if(!await exists(specPath))throw new Error("Character "+characterId+" has no saved specification.");
+ const out=await ensureDir(path.join(buildsDir(characterId),context.job.id));
+ const options={quality:context.job.plan.quality,pose:p.pose||"relaxed",rig:p.rig||"default",skin:p.skin||"procedural",
+  renders:Array.isArray(p.renders)?p.renders:undefined,exports:Array.isArray(p.exports)?p.exports:undefined};
+ const optionsPath=path.join(out,"options.json");
+ await fs.copyFile(specPath,path.join(out,"spec.json"));
+ await writeJson(optionsPath,options);
+ await context.log("Building character in Blender (quality "+options.quality+", pose "+options.pose+", rig "+options.rig+").");
+ await runBlender(context,["--python",script("character_engine.py"),"--","build",path.join(out,"spec.json"),out,optionsPath],"character build",90*60*1000);
+ const reportPath=path.join(out,"character-stage-report.json");
+ const report=await readJson<StageReport>(reportPath);
+ await context.addOutputs("reports",[reportPath]);
+ for(const s of report.stages||[]){
+  if(s.status==="failed")await context.log("Stage "+s.name+" failed: "+s.error,"error");
+  for(const m of s.missing||[])await context.log("Stage "+s.name+": "+m,"warn");
+ }
+ const renders=Object.values(report.outputs?.renders||{});const exportsList=Object.values(report.outputs?.exports||{});
+ if(renders.length)await context.addOutputs("renders",renders);
+ if(exportsList.length)await context.addOutputs("exports",exportsList);
+ if(report.status==="failed"||!report.stages){
+  const failed=(report.stages||[]).filter(s=>s.status==="failed").map(s=>s.name).join(", ");
+  throw new Error("Character build failed"+(failed?" at: "+failed:"")+(report.error?" — "+report.error:"")+". See "+reportPath);
+ }
+ await context.log("Character build "+report.status+": "+renders.length+" renders, "+exportsList.length+" exports.");
+}
+
+/** Newest built .blend for a character, if any. */
+export async function latestCharacterBlend(characterId:string):Promise<string|null>{
+ let runs:string[];try{runs=await fs.readdir(buildsDir(characterId));}catch{return null;}
+ const found:{file:string;mtime:number}[]=[];
+ for(const run of runs){const dir=path.join(buildsDir(characterId),run,"exports");let files:string[]=[];try{files=await fs.readdir(dir);}catch{continue;}
+  for(const f of files.filter(x=>x.endsWith(".blend")))found.push({file:path.join(dir,f),mtime:(await fs.stat(path.join(dir,f))).mtimeMs});}
+ found.sort((a,b)=>b.mtime-a.mtime);return found[0]?.file??null;
+}
+
+async function renderPanels(context:DriverContext){
+ const p=context.step.params||{};
+ const blend=p.blendFile?String(p.blendFile):await latestCharacterBlend(String(p.characterId||""));
+ if(!blend||!await exists(blend))throw new Error("panels.render needs a built character: run character.build for params.characterId first.");
+ const panels=Array.isArray(p.panels)&&p.panels.length?p.panels:[{shot:"wide",yaw:0},{shot:"medium",yaw:-25},{shot:"close",yaw:15}];
+ const vertical=context.job.plan.mode==="manhwa";
+ const config={quality:context.job.plan.quality,width:Number(p.width)||(vertical?1080:1200),height:Number(p.height)||(vertical?1350:900),panels};
+ const out=await ensureDir(path.join(context.workspace,"panels"));
+ const cfgPath=path.join(out,"panel-config.json");await writeJson(cfgPath,config);
+ await context.log("Rendering "+panels.length+" panel(s) from "+blend);
+ await runBlender(context,[blend,"--python",script("panel_renderer.py"),"--",cfgPath,out],"panel render",60*60*1000);
+ const report=await readJson<{status:string;errors:string[];panels:{lines:string;tone:string;flat:string}[]}>(path.join(out,"panels.json"));
+ if(report.status!=="succeeded")throw new Error("Panel render failed: "+report.errors.join("; "));
+ await context.addOutputs("panels",report.panels.flatMap(x=>[x.lines,x.tone,x.flat]));
+ await context.log("Rendered "+report.panels.length+" panel(s) as line, tone and preview layers.");
+}
+
+async function renderScene(context:DriverContext){
+ const p=context.step.params||{};
+ const config={preset:p.preset||"street",timeOfDay:p.timeOfDay||"day",angles:Array.isArray(p.angles)?p.angles:[0,45,90],
+  quality:context.job.plan.quality,width:Number(p.width)||1280,height:Number(p.height)||720,seed:Number(p.seed)||7,lineArt:context.job.plan.mode==="manga"||context.job.plan.mode==="manhwa"};
+ const out=await ensureDir(path.join(context.workspace,"backgrounds"));
+ const cfgPath=path.join(out,"scene-config.json");await writeJson(cfgPath,config);
+ await runBlender(context,["--python",script("scene_builder.py"),"--",cfgPath,out],"environment render",60*60*1000);
+ const report=await readJson<{status:string;errors:string[];renders:string[];blend?:string}>(path.join(out,"scene-report.json"));
+ if(report.status!=="succeeded")throw new Error("Environment render failed: "+report.errors.join("; "));
+ await context.addOutputs("backgrounds",report.renders);
+ if(report.blend)await context.addOutputs("exports",[report.blend]);
 }
 
 registerIntegrationDriver("blender",{
  async execute(context){
-  const request=(context.step.title+" "+context.step.description).toLowerCase();
-  if(!request.includes("probe mpfb2")&&!request.includes("inspect mpfb2 installation"))
-   throw new Error("The Blender adapter currently supports only an explicit MPFB2 installation probe. No general scene/character build driver is registered.");
-  const settings=await readIntegrationSettings();
-  const executable=settings.blender.executablePath||process.env.BLENDER_PATH||"blender";
-  const script=path.resolve(process.cwd(),"blender","character_engine.py");
-  await fs.access(script);
-  const output=path.resolve(process.env.BLOCKTALES_DATA_DIR||path.join(process.cwd(),"data"),"characters","probes",context.job.id);
-  await fs.mkdir(output,{recursive:true});
-  await context.log("Launching Blender in background for MPFB2 discovery only.");
-  await runProbe(context,executable,script,output);
+  const action=context.step.action;
+  if(action==="mpfb.probe")return probe(context);
+  if(action==="character.build")return buildCharacter(context);
+  if(action==="panels.render")return renderPanels(context);
+  if(action==="scene.render")return renderScene(context);
+  const text=(context.step.title+" "+context.step.description).toLowerCase();
+  if(!action&&(text.includes("probe mpfb2")||text.includes("inspect mpfb2 installation")))return probe(context);
+  throw new Error("Blender step has no supported action. Supported: mpfb.probe, character.build, panels.render, scene.render.");
  }
 });

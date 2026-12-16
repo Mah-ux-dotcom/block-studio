@@ -1,91 +1,51 @@
-# Implementation status — prompt-first rebuild
+# Implementation status
 
-Updated: 2026-12-16
+Updated: 2026-12-16. "Run" means the code was executed; anything else is labelled.
 
-## Product direction
+## How it was tested
 
-The repository follows the supplied prompt-to-automation specification. The old Roblox story/video editor is not the foundation of this product. Files from that ZIP were retained only where they provide app/runtime scaffolding; old domain features were excluded.
+In a Linux container: **Blender 5.3.1** (the official `bpy` Python module) with **MPFB2 installed as
+a real Blender extension** from the MPFB2 source (Dec 2026), **FFmpeg 6.1**, Node 22. The app was
+started and every workflow below was driven through its HTTP API and job queue, approving each
+checkpoint. Not available in the container: Windows, the MakeHuman system asset pack, a Piper voice
+model, Krita, Roblox Studio, Clip Studio Paint and Ollama (their download hosts are blocked here).
 
-## New implementation files
+## What works, and how far it was verified
 
-- src/components/StudioHome.tsx — production desk, workspace modes, quality, prompt input, integrations, queue and logs.
-- src/components/CharacterStudio.tsx — CharacterSpec editor and saved-spec browser.
-- src/app/characters/page.tsx — character workspace route.
-- src/lib/types.ts — new prompt-planning, integration, job and workspace types.
-- src/lib/integrations/catalog.ts — integration metadata, mode compatibility and bounded executable/file checks.
-- src/lib/integrations/settings.ts — local integration settings persistence.
-- src/lib/integrations/blenderDriver.ts — explicit MPFB2 probe driver only.
-- src/lib/jobs/store.ts — atomic JSON job persistence.
-- src/lib/jobs/driverRegistry.ts — explicit adapter registry.
-- src/lib/jobs/worker.ts — single-heavy-job lock, approval, progress, cancellation checks, logs and safe failure for unsupported steps.
-- src/lib/orchestrator/planner.ts — Ollama-based plan generation with validation against enabled/mode-compatible studios.
-- src/lib/ollama.ts — local Ollama health/model/generation client.
-- src/lib/characters/characterSpec.ts — persistent character specification parser; recognizes long red hair and relative revisions.
-- src/lib/characters/characterSpec.test.ts — regression tests for long red hair, revisions, and workspace-mode compatibility.
-- blender/character_engine.py — Blender/MPFB2 discovery probe (operators, enabled modules, MakeHuman asset-folder scan) and explicit blocked stage report.
-- blender/tests/test_asset_scan.py — Python unit tests for the bpy-free asset scanner.
-- src/lib/characters/probeCatalog.ts — probe report → asset catalog, and CharacterSpec → asset check (available / approximate / missing).
-- src/lib/characters/probeCatalog.test.ts — catalog tests against a hand-written FIXTURE report.
-- src/app/api/characters/probe/route.ts — queues a fixed one-step MPFB2 probe job (no Ollama needed; still requires approval).
-- src/app/api/characters/catalog/route.ts — latest probe catalog, plus asset check for a given character.
-- API routes for integrations, jobs, characters and local status.
-- .github/workflows/ci.yml — CI validation for TypeScript, parser tests, Next.js build and Python syntax.
+| Area | Status |
+|---|---|
+| Production desk, modes, quality, queue, approvals, cancel, retry, logs, one-heavy-job lock | Run. Cancel kills the running Blender process and frees the lock. |
+| Integrations page: enable, path, Test connection, setup steps, extra fields (Piper voice, Krita bridge, Clip handoff folder) | Run. Roblox's Test connection now starts the MCP server and lists its tools (tested with a fake server). |
+| Ollama planner | Code updated to choose only from the action catalogue; validation is unit-tested. **Not run with a real Ollama model.** |
+| Explicit plans without Ollama (`/api/jobs/direct`, used by all workflow pages) | Run. |
+| CharacterSpec parser + revisions | Run (unit tests). |
+| **MPFB2 character build** (`character.build`) | **Run on real Blender + MPFB2:** body, macros (gender/age/muscle/weight/race), height fitted to metres (1.85 m → 1.848 m; 1.65 m → 1.650 m), proportion targets, built-in rig before assets, procedural skin, relaxed/walking pose, subdivision, lighting, five renders (full body, ¾, portrait, clay, wireframe), .blend/.glb/.fbx/.obj exports, per-stage report. Hair/eyes/clothes/MPFB skins were exercised only with **stand-in assets from MPFB2's own test data**; the real MakeHuman pack is untested. |
+| MPFB2 probe + asset catalogue | Probe runs on real MPFB2. Catalogue matching tested with a fixture. |
+| Manga/Manhwa panels (`panels.render`) | Run: Freestyle line layer (transparent), tone layer, preview per panel; wide/medium/close; eye/low/high angles. |
+| Pages (`pages.assemble`) | Run: manga grid pages and a 1080 px manhwa strip. |
+| Backgrounds (`scene.render`) | Run: street / room / park, day / dusk / night, multiple angles, .blend saved. These are blockout sets, not finished art. |
+| Clip Studio Paint handoff (`handoff.prepare`) | File preparation run (new folder per job, layers, canvas.json, IMPORT_GUIDE.md). Launching the app: **not tested**. CSP has no scripting API. |
+| Piper (`tts.lines`) | Driver run with a **stand-in** Piper. Arguments match piper-tts 1.9 and piper.exe. **Real speech not tested.** |
+| Dialogue track + subtitles (`audio.assemble`) | Run with real FFmpeg; SRT timing checked. |
+| Video assembly (`video.assemble`) | Run with real FFmpeg: recording + dialogue + burned-in subtitles. |
+| Roblox Studio (`roblox.listStudios`, `roblox.stageScene`, `roblox.runLuau`) | MCP client run against a **fake** MCP server; Luau generation unit-tested. **Never run in Roblox Studio**; the generated Luau has not been executed by Luau. |
+| Krita (`krita.compose`) | App-side exchange tested with a stand-in. The plugin (`krita/blocktales_bridge`) is **untested** (needs Krita). |
 
-## Preserved/adapted from the ZIP
+## Known limits (not implemented)
 
-- Next.js 14 / React 18 project foundation.
-- Next.js, TypeScript, Tailwind and PostCSS configuration.
-- Tailwind theme and existing global stylesheet.
-- Local environment-example concept and gitignore safety rules.
-- The root page and shared type file were replaced with the new product's equivalents.
-- Package scripts now bind the web server to 127.0.0.1 and include a parser regression test command.
+- Facial expressions; poses beyond relaxed / walking / A-pose.
+- Facial-hair assets: MakeHuman's system pack has none, so a beard is reported as missing.
+- Roblox R6/R15 conversion of MPFB characters (export .fbx and use Roblox's avatar importer).
+- Recording Roblox animation: manual (OBS / Xbox Game Bar), then `video.assemble`.
+- Tattoos, jewellery, armour.
+- Tone layers are smooth grey; screentone patterns are applied by hand in Clip Studio / Krita.
+- Clothing colour is applied as a multiply tint; patterned textures stay patterned.
 
-## Excluded from the ZIP
+## Verification commands
 
-These old features do not serve the prompt-first multi-studio product and were not imported:
-- Story/project CRUD editor and old ProjectContext data model.
-- Heuristic story-to-scenes parser and old Scenes page.
-- Roblox-only Luau templates/generator/export ZIP and Roblox script runner UI.
-- Old character profile editor (replaced by CharacterSpec).
-- Old environments page and Roblox environment model.
-- Old video-only page/API and subtitle/clip workflow.
-- Old dashboard/settings navigation and Ollama model hook tied to the previous UI.
-- Old project CRUD/export API routes and their project-specific storage/defaults/id helpers.
-
-The original archive inventory remains in SOURCE_MANIFEST.md for traceability; it does not mean excluded files are present in the repository.
-
-## Current functional boundary
-
-- Prompt planning: implemented through local Ollama; requires Ollama running and the selected model downloaded.
-- Mode filtering: implemented; disabled/incompatible integrations are not supplied to the planner and are rejected if returned by the model.
-- Integration settings: locally persisted; executable tests verify an executable responds, and file tests verify a configured launcher exists. Neither test proves a live studio session.
-- CharacterSpec (2026-12-16 fixes): “short hair”/“short legs” no longer change body height; revisions such as “taller”, “a bit shorter”, “older”, “more muscular”, “heavier” adjust the existing spec; a new garment colour replaces the old one; “no glasses / remove the beard / without jacket” removes items.
-- Probe catalog: implemented and tested against a fixture report only. The asset-folder layout and MPFB2 LocationService calls are UNVERIFIED until a real probe runs.
-- CharacterSpec: implemented as a rule-based parser for gender, age, race descriptors, body proportions, height/weight, skin tone, hair, facial hair and clothing. Tests cover “long red hair”, relative revisions, macro descriptors and workspace mode filtering; CI on main passed on 2026-11-22.
-- Job persistence: implemented with atomic JSON writes.
-- Queue: plan approval, per-step approval pauses, retry, cancel, progress/log display and a lock file enforcing one heavy worker at a time are implemented.
-- Blender: only an explicit MPFB2 installation probe is registered. It invokes Blender headlessly and requires a positive stage report.
-- MPFB2 character build: not implemented. Probe discovery must be run on the user's installed Blender/MPFB2 build before mapping macro/target/rig/asset signatures.
-- Roblox Studio MCP, Krita, Piper, Clip Studio handoff, general Blender scenes/renders: catalogued but no execution adapters are registered yet. Unsupported work fails safely.
-- Approval checkpoints: whole-plan approval and per-step pauses for steps marked by the plan are implemented.
-- Retry: creates a fresh approval-waiting job from the original plan; it does not resume a partially completed external application state.
-
-## First-run verification checklist
-
-1. Install Node.js 20+ and run npm install.
-2. Run npm run typecheck.
-3. Run npm run test:unit (15 tests) and npm run test:python (2 tests).
-4. Run npm run build.
-5. Start with npm run dev; verify it listens on loopback at 127.0.0.1:3000.
-6. Start Ollama locally, pull a model, check /api/status, and create a sample plan.
-7. Verify disabled integrations are omitted for Manga/Manhwa/Roblox modes as appropriate.
-8. Save integration settings and restart the app; verify they persist under data/settings.json.
-9. Create a character with “long red hair”; verify the saved spec has hair.length = long and hair.color = red.
-10. Install Blender + MPFB2 + MakeHuman assets, configure Blender path, click “Queue MPFB2 probe” on /characters, approve it on the Production Desk. Inspect data/characters/probes/<job>/character-stage-report.json and the catalog panel (asset counts should be non-zero).
-11. Do not attempt full character generation or other studio execution until corresponding adapters are implemented and verified.
-
-## Not verified yet
-
-Verified in a Linux container on 2026-12-16: typecheck, 15 TypeScript tests, 2 Python tests, next build, and an API smoke test (character save → probe job fails honestly with “spawn blender ENOENT” when Blender is absent → catalog endpoint with a fixture report).
-
-Still not verified (nothing below is claimed): Windows app launch, a real Blender/MPFB2 probe, MakeHuman asset-folder layout, Roblox MCP session, Krita automation, Piper synthesis, FFmpeg output.
+```
+npm run typecheck
+npm run test:unit      # 27 tests
+npm run test:python    # 8 tests (bpy-free)
+npm run build
+```

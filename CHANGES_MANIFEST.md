@@ -1,0 +1,50 @@
+# Change manifest — 2026-12-16
+
+Baseline: `main` at 349a217. Paths are relative to the repository root.
+
+## New
+| File | Purpose |
+|---|---|
+| blender/mpfb_build.py | MPFB2 character build, stage by stage, with per-stage report |
+| blender/build_logic.py | bpy-free mappings (age, gender, race, height, targets, asset choice, colours) |
+| blender/panel_renderer.py | Manga/manhwa panel layers: Freestyle lines, tone, preview |
+| blender/scene_builder.py | Blockout backgrounds: street / room / park, day / dusk / night |
+| blender/tests/test_build_logic.py | Python tests for build_logic (one checks target files against MPFB2 if `MPFB_TARGETS_DIR` is set) |
+| krita/blocktales_bridge.desktop, krita/blocktales_bridge/*, krita/README.md | Krita companion plugin (untested) |
+| src/lib/integrations/actions.ts | Catalogue of every real driver action, with how each was verified |
+| src/lib/integrations/drivers.ts | Registers all drivers |
+| src/lib/integrations/mediaDrivers.ts | Piper `tts.lines`; FFmpeg `audio.assemble`, `video.assemble`, `pages.assemble` |
+| src/lib/integrations/handoffDrivers.ts | Clip Studio `handoff.prepare`; Krita `krita.compose` |
+| src/lib/integrations/robloxDriver.ts | Roblox Studio actions + Luau scene generator |
+| src/lib/integrations/mcpClient.ts | MCP stdio client, launcher parsing, live MCP connection test |
+| src/lib/integrations/proc.ts | Process runner with cancel and timeout |
+| src/lib/integrations/drivers.test.ts, testdata/fake-mcp-server.mjs | Driver unit tests; fake MCP server (not Roblox) |
+| src/lib/jobs/workspace.ts | Per-job workspace folder helpers |
+| src/lib/script.ts | "Speaker: line" script parser for pages |
+| src/app/api/jobs/direct/route.ts | Create jobs from explicit actions (no Ollama) |
+| src/app/api/characters/builds/route.ts | List a character's builds |
+| src/app/api/files/route.ts | Preview job outputs (data folder only) |
+| src/app/{audio,roblox,manga,scenes}/page.tsx | Workflow pages |
+| src/components/ui.tsx | Shared page helpers |
+| CHANGES_MANIFEST.md | This file |
+
+## Modified
+| File | Change |
+|---|---|
+| blender/character_engine.py | Adds `build` mode (delegates to mpfb_build.py); probe also asks MPFB2's AssetService for asset roots |
+| src/lib/integrations/blenderDriver.ts | Actions: mpfb.probe, character.build, panels.render, scene.render |
+| src/lib/jobs/worker.ts | Per-job workspace, step outputs, action check, step start/finish logs |
+| src/lib/orchestrator/planner.ts | Ollama must pick catalogued actions; shared step validation |
+| src/lib/types.ts | `action`/`params` on steps, `options` on integrations, `outputs` on jobs |
+| src/lib/integrations/catalog.ts | Option fields, Roblox live launcher test, FFmpeg `-version` fix, updated setup steps |
+| src/app/api/integrations/route.ts | Saves option fields; runs the live MCP test |
+| src/app/api/characters/probe/route.ts | Probe step uses the `mpfb.probe` action |
+| src/components/StudioHome.tsx | Page links, option fields, outputs gallery, updated text |
+| src/components/CharacterStudio.tsx | Build controls and latest-build gallery |
+| package.json | Test scripts include the new tests |
+| .gitignore | Ignores data/workspace, data/handoff, data/krita-bridge |
+| IMPLEMENTATION_STATUS.md, NEXT_STEPS.md, README.md | Rewritten status, first-run checklist |
+
+## Preserved unchanged
+Job store, settings store, Ollama client, CharacterSpec parser and tests, probe catalogue, the characters/jobs/status
+API routes, layout, styles, Next/Tailwind/TS config, CI workflow.

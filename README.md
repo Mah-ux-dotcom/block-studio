@@ -23,18 +23,23 @@ The current implementation is being rebuilt around the supplied project brief. T
 - Mode filtering so incompatible or disabled studios are excluded from planning.
 - Local Ollama prompt-to-plan adapter with strict validation against enabled integrations.
 - Persistent JSON production-plan records, an approval step, cancel/retry controls, progress/log display, and a cross-process lock that permits one heavy job at a time.
-- A real Blender adapter for an explicit MPFB2 installation probe; it runs Blender headlessly and checks the generated stage report.
+- Blender driver: MPFB2 probe, MPFB2 character build, manga/manhwa panel layers and background blockouts.
+- Drivers for FFmpeg, Piper, Clip Studio Paint handoff, Krita (companion plugin) and Roblox Studio MCP.
 - CharacterSpec parser and local character-spec persistence.
 - MPFB2 Blender probe script that inspects the installed Blender/MPFB2 environment and scans MakeHuman asset folders without assuming unknown operator signatures.
 - Character page: one-click probe queueing and an asset catalog panel that marks each spec requirement available / approximate / missing.
 
-## Important implementation boundary
+## What runs today
 
-**Planning and queue infrastructure are implemented; general production execution is still incomplete.** Plans are saved awaiting approval. Approval starts the persistent single-worker runner. The only registered driver is a narrow Blender MPFB2 installation probe; it does not build characters or scenes. Unsupported steps fail safely without launching an external application. Roblox MCP, Krita, Piper, Clip Studio handoff automation, and general Blender scene/character drivers are not yet registered.
+Approved jobs drive real applications through drivers. All of these were run end to end through
+the app on Blender 5.3 + MPFB2 and FFmpeg (Linux): MPFB2 character builds with renders and exports,
+manga/manhwa panel layers, page and strip layout, background blockouts, dialogue track + subtitles,
+video assembly and Clip Studio handoff folders. Piper, Roblox Studio MCP and the Krita plugin are
+implemented but were tested only with stand-ins. See IMPLEMENTATION_STATUS.md for the exact
+verification of each piece and NEXT_STEPS.md for the first run on Windows.
 
-The MPFB2 script currently performs probe/discovery only. It does not yet create a character. The CharacterSpec parser includes regression tests for the reported “long red hair” case, but those tests have not yet been run in this environment. The exact MPFB2 operator signatures, extension import path, target names, rig/asset calls, and Blender API calls must be mapped from a real installation before build operations are enabled.
-
-Clip Studio Paint has no public scripting API: only handoff preparation and optional launch are planned. Krita requires its Python companion plugin. Roblox Studio MCP requires a live server/session test. Piper and FFmpeg require local executables and real output tests.
+Pages: Production desk (Ollama plans, integrations, queue), Characters, Roblox story, Audio,
+Manga / Manhwa, Backgrounds.
 
 ## Setup
 
@@ -58,4 +63,4 @@ Settings, character specifications and production jobs are stored locally under 
 
 ## Verification status
 
-Repository changes have been committed. A GitHub Actions workflow now attempts typecheck, CharacterSpec regression tests, Next.js build, and Python syntax validation on pushes; its first run has not yet been verified here. No Windows machine, Blender/MPFB2 installation, Roblox Studio MCP session, Krita, Piper, or FFmpeg runtime has been tested in this environment. Run the first-run checklist after installing dependencies and local tools. Do not treat an executable presence test as proof of a complete studio integration.
+CI runs typecheck, 27 TypeScript tests, 8 Python tests and the Next.js build. Real Blender 5.3 + MPFB2 and FFmpeg runs were done in a Linux container (see IMPLEMENTATION_STATUS.md). Nothing has been run on Windows yet, nor with the MakeHuman asset pack, a Piper voice, Roblox Studio, Krita, Clip Studio Paint or Ollama: NEXT_STEPS.md is the checklist for that first real run.

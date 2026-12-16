@@ -1,0 +1,181 @@
+"""Pure (bpy-free) decisions for the MPFB2 character build.
+
+Everything here maps a BlockTales CharacterSpec to MPFB2 values or picks assets
+by name. It has no Blender dependency so it is unit-tested in CI
+(blender/tests/test_build_logic.py).
+"""
+from __future__ import annotations
+
+QUALITY = {
+    # resolution (w, h), Cycles samples, subdivision viewport/render levels
+    "draft": {"resolution": (480, 640), "samples": 16, "subdiv": (0, 0)},
+    "standard": {"resolution": (768, 1024), "samples": 48, "subdiv": (1, 1)},
+    "high": {"resolution": (1080, 1440), "samples": 128, "subdiv": (1, 2)},
+    "maximum": {"resolution": (1440, 1920), "samples": 256, "subdiv": (1, 2)},
+}
+
+SKIN_TONES_SRGB = {
+    "fair": (0.93, 0.80, 0.72), "light": (0.88, 0.72, 0.62), "medium": (0.76, 0.57, 0.45),
+    "olive": (0.69, 0.53, 0.38), "dark": (0.45, 0.30, 0.21), "deep": (0.28, 0.18, 0.13),
+}
+HAIR_COLORS_SRGB = {
+    "black": (0.03, 0.03, 0.03), "brown": (0.25, 0.14, 0.07), "blonde": (0.85, 0.70, 0.42),
+    "blond": (0.85, 0.70, 0.42), "red": (0.55, 0.12, 0.04), "ginger": (0.72, 0.30, 0.10),
+    "white": (0.92, 0.92, 0.90), "silver": (0.75, 0.75, 0.78), "grey": (0.50, 0.50, 0.50),
+    "gray": (0.50, 0.50, 0.50), "blue": (0.10, 0.25, 0.70), "pink": (0.90, 0.45, 0.65),
+    "purple": (0.40, 0.15, 0.55),
+}
+CLOTH_COLORS_SRGB = {
+    "red": (0.65, 0.07, 0.06), "blue": (0.10, 0.22, 0.60), "black": (0.03, 0.03, 0.03),
+    "white": (0.90, 0.90, 0.88), "green": (0.12, 0.40, 0.15), "yellow": (0.90, 0.75, 0.15),
+    "brown": (0.35, 0.20, 0.10), "purple": (0.35, 0.12, 0.50), "grey": (0.45, 0.45, 0.45),
+    "gray": (0.45, 0.45, 0.45),
+}
+
+# Approximate race-macro mixes; MPFB's three race sliders always sum to 1.
+RACE_MIX = {
+    "East Asian": (0.0, 1.0, 0.0),
+    "South Asian": (0.1, 0.45, 0.45),
+    "Middle Eastern": (0.1, 0.15, 0.75),
+    "African": (1.0, 0.0, 0.0),
+    "European": (0.0, 0.0, 1.0),
+    "Latino/Hispanic": (0.2, 0.3, 0.5),
+}
+
+
+def srgb_to_linear(c: float) -> float:
+    return c / 12.92 if c <= 0.04045 else ((c + 0.055) / 1.055) ** 2.4
+
+
+def linear_rgba(srgb):
+    return (*[srgb_to_linear(x) for x in srgb], 1.0)
+
+
+def clamp01(x) -> float:
+    try:
+        return max(0.0, min(1.0, float(x)))
+    except (TypeError, ValueError):
+        return 0.5
+
+
+def age_years_to_macro(years) -> float:
+    """MakeHuman age slider: 0 -> 1 yr, 0.1875 -> 11, 0.5 -> 25, 1.0 -> 90."""
+    try:
+        y = float(years)
+    except (TypeError, ValueError):
+        return 0.5
+    y = max(1.0, min(90.0, y))
+    if y < 11:
+        return (y - 1) / 10 * 0.1875
+    if y < 25:
+        return 0.1875 + (y - 11) / 14 * 0.3125
+    return 0.5 + (y - 25) / 65 * 0.5
+
+
+def gender_to_macro(gender: str) -> float:
+    return {"female": 0.0, "male": 1.0, "androgynous": 0.5}.get(str(gender), 0.5)
+
+
+def race_mix(race: str):
+    """(african, asian, caucasian); unspecified keeps MPFB's neutral 1/3 split."""
+    return RACE_MIX.get(str(race), (1 / 3, 1 / 3, 1 / 3))
+
+
+def signed_target(value: float, neutral: float = 0.5):
+    """Map a 0..1 spec value to ("incr"|"decr", weight) around a neutral point, or None."""
+    delta = (clamp01(value) - neutral) * 2
+    if abs(delta) < 0.02:
+        return None
+    return ("incr" if delta > 0 else "decr", round(min(1.0, abs(delta)), 3))
+
+
+# Detail targets bundled with MPFB2 (verified present in MPFB2 src/mpfb/data/targets).
+PROPORTION_TARGETS = {
+    "shoulderWidth": ["torso/measure-shoulder-dist-{d}.target.gz"],
+    "hipWidth": ["hip/hip-scale-horiz-{d}.target.gz"],
+    "legLength": ["legs/l-upperleg-scale-vert-{d}.target.gz", "legs/r-upperleg-scale-vert-{d}.target.gz",
+                  "legs/l-lowerleg-scale-vert-{d}.target.gz", "legs/r-lowerleg-scale-vert-{d}.target.gz"],
+}
+
+
+def proportion_target_files(proportions: dict):
+    """Return [(relative_target_path, weight)] for non-neutral proportions."""
+    out = []
+    for key, patterns in PROPORTION_TARGETS.items():
+        signed = signed_target((proportions or {}).get(key, 0.5))
+        if not signed:
+            continue
+        direction, weight = signed
+        for pattern in patterns:
+            out.append((pattern.format(d=direction), weight))
+    return out
+
+
+def _gender_score(name: str, gender: str) -> int:
+    n = name.lower()
+    is_female = "female" in n
+    is_male = "male" in n and not is_female
+    if gender == "female":
+        return 1 if is_female else (-1 if is_male else 0)
+    if gender == "male":
+        return 1 if is_male else (-1 if is_female else 0)
+    return 0
+
+
+def pick_asset(names, keywords, gender: str = "unspecified", preferred=None):
+    """Best asset name by keyword hits (+3 each) and gender fit (+1/-1).
+
+    Returns (name, exact) where exact is False when no keyword matched and the
+    choice is only a fallback; returns (None, False) for an empty list.
+    """
+    names = list(names)
+    if not names:
+        return None, False
+    for p in preferred or []:
+        if p in names:
+            return p, True
+    scored = []
+    for name in names:
+        n = name.lower()
+        hits = sum(1 for k in keywords if k and k in n)
+        scored.append((hits * 3 + _gender_score(name, gender), hits, name))
+    scored.sort(key=lambda x: (-x[0], x[2]))
+    best = scored[0]
+    return best[2], best[1] > 0
+
+
+def hair_keywords(hair: dict):
+    length = (hair or {}).get("length", "short")
+    style = (hair or {}).get("style", "straight")
+    words = {"long": ["long"], "medium": ["bob", "medium"], "short": ["short"]}.get(length, [])
+    words += {"ponytail": ["ponytail"], "braided": ["braid"], "curly": ["afro", "curl"], "wavy": ["wav"],
+              "locs": ["dread", "locs"]}.get(style, [])
+    return words
+
+
+GARMENT_KEYWORDS = {
+    "jacket": ["jacket", "coat"], "coat": ["coat", "jacket"], "hoodie": ["hoodie", "sweater"],
+    "shirt": ["shirt", "tshirt", "top"], "suit": ["suit"], "dress": ["dress"],
+    "trousers": ["trouser", "pants", "jeans"], "pants": ["pants", "trouser", "jeans"],
+}
+
+
+def garment_keywords(item: str):
+    garment = str(item).split(" ")[-1]
+    return GARMENT_KEYWORDS.get(garment, [garment])
+
+
+def garment_color(item: str):
+    first = str(item).split(" ")[0]
+    return CLOTH_COLORS_SRGB.get(first)
+
+
+def skin_keywords(spec: dict):
+    """Keywords for choosing a MakeHuman .mhmat skin (e.g. young_caucasian_female)."""
+    age = spec.get("age", 25)
+    words = ["young" if age < 35 else ("middleage" if age < 60 else "old")]
+    race = spec.get("race", "")
+    words.append({"African": "african", "East Asian": "asian", "South Asian": "asian"}.get(race, "caucasian"))
+    if spec.get("gender") in ("female", "male"):
+        words.append("_" + spec["gender"])
+    return words

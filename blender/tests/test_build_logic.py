@@ -1,0 +1,63 @@
+"""bpy-free tests for blender/build_logic.py. Run: python -m unittest discover -s blender/tests"""
+import os
+import sys
+import unittest
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+import build_logic as BL  # noqa: E402
+
+
+class BuildLogicTest(unittest.TestCase):
+    def test_age_mapping_matches_makehuman_anchor_points(self):
+        self.assertAlmostEqual(BL.age_years_to_macro(1), 0.0)
+        self.assertAlmostEqual(BL.age_years_to_macro(11), 0.1875)
+        self.assertAlmostEqual(BL.age_years_to_macro(25), 0.5)
+        self.assertAlmostEqual(BL.age_years_to_macro(90), 1.0)
+        self.assertEqual(BL.age_years_to_macro("bad"), 0.5)
+
+    def test_gender_and_race(self):
+        # Verified by rendering with MPFB2: gender 0.0 is female, 1.0 is male.
+        self.assertEqual(BL.gender_to_macro("female"), 0.0)
+        self.assertEqual(BL.gender_to_macro("male"), 1.0)
+        for mix in BL.RACE_MIX.values():
+            self.assertAlmostEqual(sum(mix), 1.0)
+        self.assertAlmostEqual(sum(BL.race_mix("unspecified")), 1.0)
+
+    def test_proportion_targets(self):
+        self.assertEqual(BL.proportion_target_files({"shoulderWidth": 0.5}), [])
+        files = BL.proportion_target_files({"shoulderWidth": 0.8, "legLength": 0.3})
+        self.assertIn(("torso/measure-shoulder-dist-incr.target.gz", 0.6), files)
+        self.assertIn(("legs/l-upperleg-scale-vert-decr.target.gz", 0.4), files)
+
+    @unittest.skipUnless(os.environ.get("MPFB_TARGETS_DIR"), "set MPFB_TARGETS_DIR to MPFB2's data/targets to check paths")
+    def test_every_proportion_target_exists_in_mpfb(self):
+        root = Path(os.environ["MPFB_TARGETS_DIR"])
+        for patterns in BL.PROPORTION_TARGETS.values():
+            for pattern in patterns:
+                for d in ("incr", "decr"):
+                    self.assertTrue((root / pattern.format(d=d)).exists(), pattern.format(d=d))
+
+    def test_asset_picking(self):
+        hair = ["afro01", "bob02", "long01", "ponytail01", "short02"]
+        self.assertEqual(BL.pick_asset(hair, BL.hair_keywords({"length": "long"})), ("long01", True))
+        self.assertEqual(BL.pick_asset(hair, BL.hair_keywords({"length": "medium"}))[0], "bob02")
+        self.assertEqual(BL.pick_asset(hair, ["mohawk"]), ("afro01", False))
+        self.assertEqual(BL.pick_asset([], ["x"]), (None, False))
+        clothes = ["female_casualsuit01", "male_casualsuit02", "male_worksuit01"]
+        self.assertEqual(BL.pick_asset(clothes, ["suit"], "male")[0], "male_casualsuit02")
+        self.assertEqual(BL.pick_asset(clothes, ["suit"], "female")[0], "female_casualsuit01")
+        self.assertEqual(BL.pick_asset(["low-poly", "high-poly"], [], preferred=["low-poly"]), ("low-poly", True))
+
+    def test_colours_and_skin_keywords(self):
+        self.assertEqual(BL.garment_color("red jacket"), BL.CLOTH_COLORS_SRGB["red"])
+        self.assertIsNone(BL.garment_color("jacket"))
+        self.assertEqual(BL.garment_keywords("black jacket"), ["jacket", "coat"])
+        self.assertEqual(BL.skin_keywords({"age": 30, "race": "African", "gender": "male"}), ["young", "african", "_male"])
+        r, g, b, a = BL.linear_rgba((1.0, 0.5, 0.0))
+        self.assertAlmostEqual(r, 1.0)
+        self.assertAlmostEqual(g, 0.214, places=3)
+
+
+if __name__ == "__main__":
+    unittest.main()

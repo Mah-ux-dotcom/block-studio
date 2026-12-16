@@ -12,7 +12,7 @@ import sys
 import traceback
 from pathlib import Path
 
-REPORT_VERSION = 1
+REPORT_VERSION = 2
 
 def _safe(value):
     try:
@@ -160,6 +160,17 @@ def probe_mpfb():
         pass
 
     mpfb_roots, location_notes = _mpfb_location_roots(enabled)
+    for module_name in enabled:
+        try:
+            import importlib
+            asset_service = importlib.import_module(module_name + ".services.assetservice").AssetService
+            for sub in ("hair", "eyes", "clothes", "skins"):
+                for root in asset_service.get_asset_roots(sub):
+                    parent = str(Path(root).parent)
+                    if parent not in mpfb_roots:
+                        mpfb_roots.append(parent)
+        except Exception as exc:
+            location_notes.append(f"{module_name}: AssetService.get_asset_roots failed: {_safe(exc)}")
     asset_scan = scan_asset_roots(mpfb_roots + asset_roots)
     asset_counts = {k: len(v) for k, v in asset_scan["categories"].items()}
 
@@ -180,42 +191,39 @@ def probe_mpfb():
         "note": "Operator and asset-file discovery only. No character was created and no MPFB2 signature was assumed.",
     }
 
-def run_pipeline(spec: dict, output_dir: str, probe_only: bool = False):
-    """Return an explicit stage report. Build stages remain blocked pending signature mapping."""
-    report = {"version": REPORT_VERSION, "character_id": spec.get("id"), "stages": [], "status": "blocked"}
-    probe = probe_mpfb()
-    report["stages"].append({"name": "probe", "status": "succeeded" if probe.get("ok") else "failed", "details": probe})
+def run_pipeline(spec: dict, output_dir: str, probe_only: bool = False, options: dict | None = None):
+    """probe: discovery only. build: full MPFB2 character build (blender/mpfb_build.py)."""
     if probe_only:
-        report["status"] = "probed"
+        report = {"version": REPORT_VERSION, "character_id": spec.get("id"), "stages": [], "status": "probed"}
+        probe = probe_mpfb()
+        report["stages"].append({"name": "probe", "status": "succeeded" if probe.get("ok") else "failed", "details": probe})
         return report
-    if not probe.get("ok"):
-        report["stages"].append({"name": "macro_body_and_face", "status": "blocked", "reason": "MPFB2 was not discovered in this Blender installation."})
-        return report
-    report["stages"].append({
-        "name": "macro_body_and_face",
-        "status": "blocked",
-        "reason": "MPFB2 operator signatures and target names must be mapped from this installation's probe before build execution. No guessed operator was called.",
-    })
-    report["stages"].append({"name": "rig_before_assets", "status": "not_run", "reason": "Blocked by the unverified MPFB2 build adapter."})
-    report["stages"].append({"name": "assets_skin_pose_render_export", "status": "not_run", "reason": "Blocked by the unverified MPFB2 build adapter."})
-    report["status"] = "blocked"
-    return report
+    here = str(Path(__file__).resolve().parent)
+    if here not in sys.path:
+        sys.path.insert(0, here)
+    import mpfb_build  # noqa: E402  (needs bpy; only imported inside Blender)
+    return mpfb_build.build(spec, output_dir, options or {})
+
 
 def main():
+    """blender --background --python character_engine.py -- <probe|build> <spec.json|""> <output_dir> [options.json]"""
     args = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
     mode = args[0] if args else "probe"
     spec_path = args[1] if len(args) > 1 else ""
     output_dir = args[2] if len(args) > 2 else str(Path.cwd() / "blocktales-character-output")
+    options_path = args[3] if len(args) > 3 else ""
     try:
         spec = json.loads(Path(spec_path).read_text(encoding="utf8")) if spec_path else {}
-        result = run_pipeline(spec, output_dir, probe_only=(mode == "probe"))
+        options = json.loads(Path(options_path).read_text(encoding="utf8")) if options_path else {}
+        result = run_pipeline(spec, output_dir, probe_only=(mode != "build"), options=options)
     except Exception as exc:
         result = {"status": "failed", "error": _safe(exc), "traceback": traceback.format_exc()}
     Path(output_dir).mkdir(parents=True, exist_ok=True)
     report_path = Path(output_dir) / "character-stage-report.json"
     report_path.write_text(json.dumps(result, indent=2), encoding="utf8")
-    print(json.dumps(result, indent=2))
+    print(json.dumps({"status": result.get("status"), "stages": [(s.get("name"), s.get("status")) for s in result.get("stages", [])]}))
     print(f"REPORT_PATH={report_path}")
+
 
 if __name__ == "__main__":
     main()

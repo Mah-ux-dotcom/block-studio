@@ -1,0 +1,571 @@
+"""BlockTales MPFB2 character build (runs inside Blender).
+
+Stages, in order (rig is applied BEFORE mesh assets so assets get rigged):
+  load_mpfb -> create_human -> macros -> height_fit -> detail_targets -> rig ->
+  body_assets (eyes/brows/lashes/teeth/tongue) -> hair -> facial_hair -> clothing ->
+  skin -> pose -> subdivision -> lighting -> renders -> exports
+
+Every stage is wrapped: a failure is recorded with its error and the remaining
+stages continue where that makes sense. Missing assets are listed, never hidden.
+
+MPFB2 API used (checked against the MPFB2 source and its script_samples):
+  HumanService.create_human / add_builtin_rig / add_mhclo_asset / set_character_skin
+  HumanObjectProperties.set_value, TargetService.reapply_macro_details / load_target
+  AssetService.list_mhclo_assets / find_asset_absolute_path, LocationService.get_mpfb_data
+"""
+from __future__ import annotations
+
+import importlib
+import math
+import os
+import time
+import traceback
+from pathlib import Path
+
+import bpy  # type: ignore
+from mathutils import Vector  # type: ignore
+
+import build_logic as BL
+
+
+class Stage:
+    def __init__(self, report, name):
+        self.report, self.name = report, name
+        self.entry = {"name": name, "status": "running", "details": {}, "missing": []}
+
+    def __enter__(self):
+        self.t0 = time.time()
+        self.report["stages"].append(self.entry)
+        return self.entry
+
+    def __exit__(self, exc_type, exc, tb):
+        self.entry["seconds"] = round(time.time() - self.t0, 2)
+        if exc is not None:
+            self.entry["status"] = "failed"
+            self.entry["error"] = f"{exc_type.__name__}: {exc}"
+            self.entry["traceback"] = traceback.format_exc()[-3000:]
+            return True  # swallow: caller checks status
+        if self.entry["status"] == "running":
+            self.entry["status"] = "partial" if self.entry["missing"] else "succeeded"
+        return False
+
+
+# ---------------------------------------------------------------- MPFB access
+class MPFB:
+    def __init__(self):
+        import addon_utils  # type: ignore
+        names = [m.__name__ for m in addon_utils.modules()]
+        candidates = [n for n in names if n == "mpfb" or n.endswith(".mpfb")]
+        if not candidates:
+            raise RuntimeError("MPFB2 extension is not installed in this Blender (no module named *.mpfb).")
+        self.package = candidates[0]
+        if not addon_utils.check(self.package)[1]:
+            addon_utils.enable(self.package, default_set=True)
+        imp = lambda mod, key: getattr(importlib.import_module(self.package + mod), key)
+        self.HumanService = imp(".services.humanservice", "HumanService")
+        self.TargetService = imp(".services.targetservice", "TargetService")
+        self.AssetService = imp(".services.assetservice", "AssetService")
+        self.LocationService = imp(".services.locationservice", "LocationService")
+        self.HOP = imp(".entities.objectproperties", "HumanObjectProperties")
+
+    def list_assets(self, subdir):
+        try:
+            return sorted({Path(p).stem: str(p) for p in self.AssetService.list_mhclo_assets(subdir)}.items())
+        except Exception:
+            return []
+
+    def asset_roots(self, subdir):
+        try:
+            return list(self.AssetService.get_asset_roots(subdir))
+        except Exception:
+            return []
+
+
+# ---------------------------------------------------------------- helpers
+def clear_scene():
+    if bpy.context.object and bpy.context.object.mode != "OBJECT":
+        bpy.ops.object.mode_set(mode="OBJECT")
+    for obj in list(bpy.data.objects):
+        bpy.data.objects.remove(obj, do_unlink=True)
+    for coll in (bpy.data.meshes, bpy.data.armatures, bpy.data.materials, bpy.data.cameras, bpy.data.lights):
+        for block in list(coll):
+            if block.users == 0:
+                coll.remove(block)
+
+
+def body_bounds(obj):
+    """World-space bounds of the evaluated mesh (mask modifiers hide MPFB helper geometry)."""
+    bpy.context.view_layer.update()
+    deps = bpy.context.evaluated_depsgraph_get()
+    ev = obj.evaluated_get(deps)
+    mesh = ev.to_mesh()
+    try:
+        mw = obj.matrix_world
+        pts = [mw @ v.co for v in mesh.vertices]
+    finally:
+        ev.to_mesh_clear()
+    if not pts:
+        return Vector((0, 0, 0)), Vector((0, 0, 0))
+    lo = Vector((min(p.x for p in pts), min(p.y for p in pts), min(p.z for p in pts)))
+    hi = Vector((max(p.x for p in pts), max(p.y for p in pts), max(p.z for p in pts)))
+    return lo, hi
+
+
+def body_height(obj):
+    lo, hi = body_bounds(obj)
+    return hi.z - lo.z
+
+
+def find_principled(mat):
+    if not mat or not mat.use_nodes:
+        return []
+    return [n for n in mat.node_tree.nodes if n.type == "BSDF_PRINCIPLED"]
+
+
+def tint_material(mat, srgb):
+    """Set base colour; if it is driven by a texture, multiply the texture by the colour."""
+    done = 0
+    rgba = BL.linear_rgba(srgb)
+    for node in find_principled(mat):
+        sock = node.inputs.get("Base Color")
+        if sock is None:
+            continue
+        if sock.is_linked:
+            tree = mat.node_tree
+            link = sock.links[0]
+            mix = tree.nodes.new("ShaderNodeMix")
+            mix.data_type = "RGBA"
+            mix.blend_type = "MULTIPLY"
+            mix.inputs["Factor"].default_value = 1.0
+            tree.links.new(link.from_socket, mix.inputs[6])
+            mix.inputs[7].default_value = rgba
+            tree.links.remove(link)
+            tree.links.new(mix.outputs[2], sock)
+        else:
+            sock.default_value = rgba
+        done += 1
+    return done
+
+
+def tint_object(obj, srgb):
+    n = 0
+    for slot in obj.material_slots:
+        if slot.material:
+            n += tint_material(slot.material, srgb)
+    return n
+
+
+def procedural_skin(name, srgb):
+    """Principled skin: tone, subsurface, pore bump and subtle colour variation."""
+    mat = bpy.data.materials.new(name)
+    mat.use_nodes = True
+    nt = mat.node_tree
+    bsdf = next(n for n in nt.nodes if n.type == "BSDF_PRINCIPLED")
+    tone = BL.linear_rgba(srgb)
+    bsdf.inputs["Roughness"].default_value = 0.45
+    for key, value in (("Subsurface Weight", 0.12), ("Subsurface Scale", 0.01)):
+        if key in bsdf.inputs:
+            bsdf.inputs[key].default_value = value
+    if "Subsurface Radius" in bsdf.inputs:
+        bsdf.inputs["Subsurface Radius"].default_value = (1.0, 0.35, 0.2)
+    coord = nt.nodes.new("ShaderNodeTexCoord")
+    var = nt.nodes.new("ShaderNodeTexNoise")
+    var.inputs["Scale"].default_value = 6.0
+    ramp = nt.nodes.new("ShaderNodeMix")
+    ramp.data_type = "RGBA"
+    ramp.inputs["Factor"].default_value = 0.12
+    ramp.inputs[6].default_value = tone
+    ramp.inputs[7].default_value = (tone[0] * 1.1, tone[1] * 0.85, tone[2] * 0.85, 1)
+    nt.links.new(coord.outputs["Object"], var.inputs["Vector"])
+    nt.links.new(var.outputs["Fac"], ramp.inputs["Factor"])
+    nt.links.new(ramp.outputs[2], bsdf.inputs["Base Color"])
+    pores = nt.nodes.new("ShaderNodeTexNoise")
+    pores.inputs["Scale"].default_value = 900.0
+    pores.inputs["Detail"].default_value = 4.0
+    bump = nt.nodes.new("ShaderNodeBump")
+    bump.inputs["Strength"].default_value = 0.08
+    bump.inputs["Distance"].default_value = 0.0005
+    nt.links.new(coord.outputs["Object"], pores.inputs["Vector"])
+    nt.links.new(pores.outputs["Fac"], bump.inputs["Height"])
+    nt.links.new(bump.outputs["Normal"], bsdf.inputs["Normal"])
+    return mat
+
+
+def aim_bone(rig, bone_name, world_direction):
+    """Rotate a pose bone so it points along a world direction.
+
+    Works from whatever rest pose the rig has (MPFB's basemesh rests in an A-pose),
+    so poses are described as target directions, not hard-coded axis angles.
+    Returns the angle turned in degrees, or None if the bone is missing.
+    """
+    from mathutils import Matrix  # type: ignore
+    pb = rig.pose.bones.get(bone_name)
+    if pb is None:
+        return None
+    bpy.context.view_layer.update()
+    to_arm = rig.matrix_world.inverted().to_3x3()
+    want = (to_arm @ Vector(world_direction)).normalized()
+    current = (pb.tail - pb.head).normalized()
+    rot = current.rotation_difference(want)
+    head = pb.head.copy()
+    pb.matrix = Matrix.Translation(head) @ rot.to_matrix().to_4x4() @ Matrix.Translation(-head) @ pb.matrix
+    bpy.context.view_layer.update()
+    return round(math.degrees(rot.angle), 1)
+
+
+# Target world directions per bone, applied parent -> child. Character faces -Y,
+# its left side is +X. These are BlockTales' own poses, not MPFB pose files.
+POSES = {
+    "relaxed": [("upperarm01.L", (0.28, 0.04, -1)), ("upperarm01.R", (-0.28, 0.04, -1)),
+                ("lowerarm01.L", (0.12, -0.12, -1)), ("lowerarm01.R", (-0.12, -0.12, -1))],
+    "walking": [("upperarm01.L", (0.22, 0.32, -1)), ("upperarm01.R", (-0.22, -0.32, -1)),
+                ("lowerarm01.L", (0.12, 0.05, -1)), ("lowerarm01.R", (-0.12, -0.55, -1)),
+                ("upperleg01.L", (0.04, -0.42, -1)), ("upperleg01.R", (-0.04, 0.32, -1)),
+                ("lowerleg01.L", (0.03, -0.12, -1)), ("lowerleg01.R", (-0.03, 0.75, -1))],
+    "a_pose": [],
+}
+
+
+def set_quality(scene, quality):
+    q = BL.QUALITY.get(quality, BL.QUALITY["standard"])
+    scene.render.engine = "CYCLES"
+    scene.cycles.device = "CPU"
+    scene.cycles.samples = q["samples"]
+    scene.cycles.use_denoising = True
+    scene.render.resolution_x, scene.render.resolution_y = q["resolution"]
+    scene.render.resolution_percentage = 100
+    scene.render.film_transparent = False
+    scene.render.image_settings.file_format = "PNG"
+    return q
+
+
+def add_light(name, kind, location, energy, size=2.0, color=(1, 1, 1)):
+    data = bpy.data.lights.new(name, kind)
+    data.energy = energy
+    data.color = color
+    if kind == "AREA":
+        data.size = size
+    obj = bpy.data.objects.new(name, data)
+    bpy.context.scene.collection.objects.link(obj)
+    obj.location = location
+    direction = Vector((0, 0, 1.0)) - Vector(location)
+    obj.rotation_euler = direction.to_track_quat("-Z", "Y").to_euler()
+    return obj
+
+
+def make_camera(name, target, distance, yaw_deg, height, lens=50):
+    cam = bpy.data.objects.new(name, bpy.data.cameras.new(name))
+    bpy.context.scene.collection.objects.link(cam)
+    cam.data.lens = lens
+    yaw = math.radians(yaw_deg)
+    cam.location = (target.x + distance * math.sin(yaw), target.y - distance * math.cos(yaw), height)
+    cam.rotation_euler = (target - Vector(cam.location)).to_track_quat("-Z", "Y").to_euler()
+    return cam
+
+
+def flat_material(name, srgb):
+    mat = bpy.data.materials.new(name)
+    mat.use_nodes = True
+    bsdf = find_principled(mat)[0]
+    bsdf.inputs["Base Color"].default_value = BL.linear_rgba(srgb)
+    bsdf.inputs["Roughness"].default_value = 0.8
+    return mat
+
+
+def wireframe_material():
+    mat = bpy.data.materials.new("BT_Wireframe")
+    mat.use_nodes = True
+    nt = mat.node_tree
+    out = next(n for n in nt.nodes if n.type == "OUTPUT_MATERIAL")
+    for n in list(nt.nodes):
+        if n.name != out.name:
+            nt.nodes.remove(n)
+    wire = nt.nodes.new("ShaderNodeWireframe")
+    wire.use_pixel_size = True
+    wire.inputs["Size"].default_value = 1.0
+    base = nt.nodes.new("ShaderNodeBsdfDiffuse")
+    base.inputs["Color"].default_value = (0.8, 0.8, 0.8, 1)
+    line = nt.nodes.new("ShaderNodeEmission")
+    line.inputs["Color"].default_value = (0.02, 0.05, 0.12, 1)
+    mix = nt.nodes.new("ShaderNodeMixShader")
+    nt.links.new(wire.outputs["Fac"], mix.inputs["Fac"])
+    nt.links.new(base.outputs["BSDF"], mix.inputs[1])
+    nt.links.new(line.outputs["Emission"], mix.inputs[2])
+    nt.links.new(mix.outputs["Shader"], out.inputs["Surface"])
+    return mat
+
+
+def character_objects(root):
+    out = [root]
+    for child in root.children_recursive:
+        out.append(child)
+    return out
+
+
+# ---------------------------------------------------------------- pipeline
+def build(spec: dict, output_dir: str, options: dict | None = None) -> dict:
+    options = options or {}
+    quality = options.get("quality", "standard")
+    rig_name = options.get("rig", "default")
+    pose_name = options.get("pose", "relaxed")
+    skin_mode = options.get("skin", "procedural")  # "procedural" or "mpfb"
+    renders = options.get("renders", ["full_body", "three_quarter", "portrait", "clay", "wireframe"])
+    exports = options.get("exports", ["blend", "glb", "fbx", "obj"])
+    out = Path(output_dir)
+    (out / "renders").mkdir(parents=True, exist_ok=True)
+    (out / "exports").mkdir(parents=True, exist_ok=True)
+    report = {"version": 2, "mode": "build", "character_id": spec.get("id"), "name": spec.get("name"),
+              "blender_version": bpy.app.version_string, "options": {"quality": quality, "rig": rig_name,
+              "pose": pose_name, "skin": skin_mode}, "stages": [], "outputs": {"renders": {}, "exports": {}}}
+
+    def finish(status=None):
+        statuses = [s["status"] for s in report["stages"]]
+        report["status"] = status or ("failed" if "failed" in statuses else
+                                      "partial" if "partial" in statuses else "succeeded")
+        return report
+
+    mp = basemesh = rig = None
+
+    with Stage(report, "load_mpfb") as st:
+        mp = MPFB()
+        st["details"] = {"package": mp.package}
+    if mp is None:
+        return finish("failed")
+
+    with Stage(report, "create_human") as st:
+        clear_scene()
+        basemesh = mp.HumanService.create_human()
+        st["details"] = {"object": basemesh.name, "vertices": len(basemesh.data.vertices)}
+    if basemesh is None:
+        return finish("failed")
+
+    with Stage(report, "macros") as st:
+        african, asian, caucasian = BL.race_mix(spec.get("race"))
+        macros = {"gender": BL.gender_to_macro(spec.get("gender")), "age": BL.age_years_to_macro(spec.get("age", 25)),
+                  "muscle": BL.clamp01(spec.get("muscle", 0.5)), "weight": BL.clamp01(spec.get("weight", 0.5)),
+                  "proportions": 0.5, "african": african, "asian": asian, "caucasian": caucasian}
+        for key, value in macros.items():
+            mp.HOP.set_value(key, float(value), entity_reference=basemesh)
+        mp.TargetService.reapply_macro_details(basemesh)
+        st["details"] = {k: round(v, 3) for k, v in macros.items()}
+
+    with Stage(report, "height_fit") as st:
+        target = float(spec.get("height", 1.7))
+        lo, hi, value = 0.0, 1.0, 0.5
+        measured = []
+        for _ in range(9):  # bisection on MPFB's height macro
+            value = (lo + hi) / 2
+            mp.HOP.set_value("height", value, entity_reference=basemesh)
+            mp.TargetService.reapply_macro_details(basemesh)
+            h = body_height(basemesh)
+            measured.append(round(h, 3))
+            if h < target:
+                lo = value
+            else:
+                hi = value
+        final = body_height(basemesh)
+        st["details"] = {"target_m": target, "achieved_m": round(final, 3), "height_macro": round(value, 4)}
+        if abs(final - target) > 0.03:
+            st["missing"].append(f"Height {target} m is outside what MPFB's height slider reaches for this body; got {final:.2f} m.")
+
+    with Stage(report, "detail_targets") as st:
+        root = mp.LocationService.get_mpfb_data("targets")
+        applied = []
+        for rel, weight in BL.proportion_target_files(spec.get("proportions", {})):
+            path = os.path.join(root, *rel.split("/"))
+            if not os.path.exists(path):
+                st["missing"].append("target " + rel)
+                continue
+            mp.TargetService.load_target(basemesh, path, weight=weight)
+            applied.append({"target": rel, "weight": weight})
+        st["details"] = {"applied": applied}
+
+    with Stage(report, "rig") as st:
+        rig = mp.HumanService.add_builtin_rig(basemesh, rig_name)
+        if rig is None:
+            raise RuntimeError(f"Built-in rig '{rig_name}' was not found.")
+        st["details"] = {"rig": rig.name, "bones": len(rig.data.bones), "note": "Rig added before mesh assets."}
+
+    gender = spec.get("gender", "unspecified")
+    added_assets = []
+
+    def add_asset(stage, subdir, asset_type, keywords, preferred=None, color=None, required=True):
+        assets = dict(mp.list_assets(subdir))
+        name, exact = BL.pick_asset(assets.keys(), keywords, gender, preferred)
+        if name is None:
+            if required:
+                stage["missing"].append(f"{asset_type}: no '{subdir}' assets installed")
+            return None
+        if keywords and not exact:
+            stage["missing"].append(f"{asset_type}: nothing matched {keywords}; used closest '{name}'")
+        obj = mp.HumanService.add_mhclo_asset(assets[name], basemesh, asset_type=asset_type,
+                                              subdiv_levels=BL.QUALITY.get(quality, BL.QUALITY["standard"])["subdiv"][0])
+        tinted = tint_object(obj, color) if (obj is not None and color) else 0
+        added_assets.append({"type": asset_type, "asset": name, "object": obj.name if obj else None, "tinted_nodes": tinted})
+        return obj
+
+    with Stage(report, "body_assets") as st:
+        for subdir, atype, pref in (("eyes", "Eyes", ["low-poly", "high-poly"]), ("eyebrows", "Eyebrows", ["eyebrow001"]),
+                                    ("eyelashes", "Eyelashes", ["eyelashes01"]), ("teeth", "Teeth", ["teeth_base"]),
+                                    ("tongue", "Tongue", ["tongue01"])):
+            add_asset(st, subdir, atype, [], pref)
+        st["details"] = {"asset_roots": mp.asset_roots("eyes")}
+
+    with Stage(report, "hair") as st:
+        hair = spec.get("hair", {}) or {}
+        if hair.get("length") == "bald":
+            st["status"] = "skipped"
+            st["details"] = {"reason": "Spec says bald."}
+        else:
+            add_asset(st, "hair", "Hair", BL.hair_keywords(hair), color=BL.HAIR_COLORS_SRGB.get(hair.get("color")))
+            st["details"] = {"wanted": hair}
+
+    with Stage(report, "facial_hair") as st:
+        fh = spec.get("facialHair", "none")
+        if fh in (None, "none"):
+            st["status"] = "skipped"
+        else:
+            pool = dict(mp.list_assets("hair") + mp.list_assets("proxymeshes"))
+            words = ["beard"] if fh == "beard" else ["moustache", "mustache"]
+            hits = [n for n in pool if any(w in n.lower() for w in words)]
+            if hits:
+                obj = mp.HumanService.add_mhclo_asset(pool[hits[0]], basemesh, asset_type="Hair")
+                if obj is not None:
+                    tint_object(obj, BL.HAIR_COLORS_SRGB.get((spec.get("hair") or {}).get("color")) or (0.1, 0.07, 0.05))
+                added_assets.append({"type": "FacialHair", "asset": hits[0]})
+            else:
+                st["missing"].append(f"{fh}: no facial-hair asset installed (MakeHuman system assets do not include one).")
+
+    with Stage(report, "clothing") as st:
+        for item in spec.get("clothing", []) or []:
+            add_asset(st, "clothes", "Clothes", BL.garment_keywords(item), color=BL.garment_color(item))
+        if not spec.get("clothing"):
+            st["details"] = {"note": "No clothing in spec."}
+
+    with Stage(report, "skin") as st:
+        tone = BL.SKIN_TONES_SRGB.get(spec.get("skinTone", "medium"), BL.SKIN_TONES_SRGB["medium"])
+        used = None
+        if skin_mode == "mpfb":
+            skins = {}
+            for root in mp.asset_roots("skins"):
+                for p in Path(root).rglob("*.mhmat"):
+                    skins[p.stem] = str(p)
+            name, exact = BL.pick_asset(skins.keys(), BL.skin_keywords(spec), gender)
+            if name:
+                mp.HumanService.set_character_skin(skins[name], basemesh, skin_type="ENHANCED_SSS")
+                used = {"mpfb_skin": name, "exact": exact}
+            else:
+                st["missing"].append("No .mhmat skins installed; used procedural skin instead.")
+        if used is None:
+            mat = procedural_skin("BT_Skin_" + str(spec.get("name", "character")), tone)
+            basemesh.data.materials.clear()
+            basemesh.data.materials.append(mat)
+            used = {"procedural": True, "tone": spec.get("skinTone", "medium")}
+        st["details"] = used
+
+    with Stage(report, "pose") as st:
+        moves = POSES.get(pose_name)
+        if moves is None:
+            raise RuntimeError(f"Unknown pose '{pose_name}'. Implemented: {', '.join(POSES)}")
+        applied = []
+        for bone, direction in moves:
+            angle = aim_bone(rig, bone, direction)
+            if angle is None:
+                st["missing"].append(f"bone {bone} not in rig '{rig_name}'")
+            else:
+                applied.append({"bone": bone, "turned_degrees": angle})
+        st["details"] = {"pose": pose_name, "applied": applied}
+
+    with Stage(report, "subdivision") as st:
+        viewport, render = BL.QUALITY.get(quality, BL.QUALITY["standard"])["subdiv"]
+        mod = next((m for m in basemesh.modifiers if m.type == "SUBSURF"), None)
+        if mod is None and render > 0:
+            mod = basemesh.modifiers.new("BT_Subdivision", "SUBSURF")
+        if mod is not None:
+            mod.levels, mod.render_levels = viewport, render
+        st["details"] = {"levels": viewport, "render_levels": render}
+
+    scene = bpy.context.scene
+    with Stage(report, "lighting") as st:
+        q = set_quality(scene, quality)
+        lo, hi = body_bounds(basemesh)
+        height = max(hi.z - lo.z, 0.5)
+        add_light("BT_Key", "AREA", (-1.6, -2.4, height * 1.3), 450 * height, size=2.0)
+        add_light("BT_Fill", "AREA", (2.0, -2.0, height * 0.8), 150 * height, size=3.0)
+        add_light("BT_Rim", "AREA", (0.6, 2.5, height * 1.4), 300 * height, size=1.5)
+        world = scene.world or bpy.data.worlds.new("BT_World")
+        scene.world = world
+        world.use_nodes = True
+        bg = world.node_tree.nodes.get("Background")
+        if bg:
+            bg.inputs["Color"].default_value = (0.05, 0.055, 0.06, 1)
+            bg.inputs["Strength"].default_value = 0.6
+        bpy.ops.mesh.primitive_plane_add(size=12, location=(0, 0, lo.z))
+        bpy.context.object.name = "BT_Ground"
+        bpy.context.object.data.materials.append(flat_material("BT_Ground", (0.18, 0.18, 0.19)))
+        st["details"] = {"engine": "CYCLES (CPU)", "samples": q["samples"], "resolution": q["resolution"]}
+
+    with Stage(report, "renders") as st:
+        lo, hi = body_bounds(basemesh)
+        height = hi.z - lo.z
+        center = Vector(((lo.x + hi.x) / 2, (lo.y + hi.y) / 2, lo.z + height * 0.5))
+        head = Vector((center.x, center.y, hi.z - height * 0.07))
+        dist = height * 1.75
+        shots = {
+            "full_body": ("BT_Cam_Full", center, dist, 0, center.z, 50),
+            "three_quarter": ("BT_Cam_34", center, dist, 35, center.z + height * 0.05, 50),
+            "portrait": ("BT_Cam_Portrait", head, height * 0.55, 15, head.z, 85),
+        }
+        clay = flat_material("BT_Clay", (0.7, 0.7, 0.7))
+        wire = wireframe_material()
+        views = {"full_body": None, "three_quarter": None, "portrait": None, "clay": clay, "wireframe": wire}
+        for view in renders:
+            if view not in views:
+                st["missing"].append("unknown render view " + view)
+                continue
+            cam_key = view if view in shots else "full_body"
+            name, target, d, yaw, z, lens = shots[cam_key]
+            cam = bpy.data.objects.get(name) or make_camera(name, target, d, yaw, z, lens)
+            scene.camera = cam
+            scene.view_layers[0].material_override = views[view]
+            path = out / "renders" / f"{view}.png"
+            scene.render.filepath = str(path)
+            bpy.ops.render.render(write_still=True)
+            report["outputs"]["renders"][view] = str(path)
+        scene.view_layers[0].material_override = None
+        st["details"] = {"count": len(report["outputs"]["renders"])}
+
+    with Stage(report, "exports") as st:
+        objs = character_objects(rig or basemesh)
+        bpy.ops.object.select_all(action="DESELECT")
+        for o in objs:
+            o.select_set(True)
+        bpy.context.view_layer.objects.active = rig or basemesh
+        base = out / "exports" / (str(spec.get("name") or "character").replace(" ", "_") or "character")
+        for fmt in exports:
+            try:
+                if fmt == "blend":
+                    path = str(base) + ".blend"
+                    bpy.ops.wm.save_as_mainfile(filepath=path, copy=True)
+                elif fmt == "glb":
+                    path = str(base) + ".glb"
+                    bpy.ops.export_scene.gltf(filepath=path, export_format="GLB", use_selection=True)
+                elif fmt == "fbx":
+                    path = str(base) + ".fbx"
+                    bpy.ops.export_scene.fbx(filepath=path, use_selection=True, add_leaf_bones=False, bake_anim=False)
+                elif fmt == "obj":
+                    path = str(base) + ".obj"
+                    bpy.ops.wm.obj_export(filepath=path, export_selected_objects=True)
+                else:
+                    st["missing"].append("unknown export format " + fmt)
+                    continue
+                if os.path.exists(path) and os.path.getsize(path) > 0:
+                    report["outputs"]["exports"][fmt] = path
+                else:
+                    st["missing"].append(f"{fmt}: exporter ran but wrote no file")
+            except Exception as exc:  # one failed format must not hide the others
+                st["missing"].append(f"{fmt}: {type(exc).__name__}: {exc}")
+        st["details"] = {"objects": [o.name for o in objs]}
+
+    report["assets"] = added_assets
+    return finish()

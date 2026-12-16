@@ -22,7 +22,8 @@ import time
 import traceback
 from pathlib import Path
 
-import bpy  # type: ignore
+import bpy  # type: ignore  (import before bmesh: the bpy module provides it)
+import bmesh  # type: ignore
 from mathutils import Vector  # type: ignore
 
 import build_logic as BL
@@ -302,6 +303,120 @@ def character_objects(root):
     return out
 
 
+# ------------------------------------------------ fallback clothes and hair
+def fabric_material(name, srgb, kind="cloth"):
+    """Principled fabric (weave bump) or hair (strand-like wave bump) material."""
+    mat = bpy.data.materials.new(name)
+    mat.use_nodes = True
+    nt = mat.node_tree
+    bsdf = next(n for n in nt.nodes if n.type == "BSDF_PRINCIPLED")
+    bsdf.inputs["Base Color"].default_value = BL.linear_rgba(srgb)
+    bsdf.inputs["Roughness"].default_value = 0.85 if kind == "cloth" else 0.45
+    if kind == "shoe":
+        bsdf.inputs["Roughness"].default_value = 0.35
+    coord = nt.nodes.new("ShaderNodeTexCoord")
+    if kind == "hair":
+        tex = nt.nodes.new("ShaderNodeTexWave")
+        tex.wave_type = "BANDS"
+        tex.bands_direction = "Z"
+        tex.inputs["Scale"].default_value = 60.0
+        tex.inputs["Distortion"].default_value = 6.0
+        strength = 0.35
+    else:
+        tex = nt.nodes.new("ShaderNodeTexNoise")
+        tex.inputs["Scale"].default_value = 400.0 if kind == "cloth" else 120.0
+        strength = 0.15
+    bump = nt.nodes.new("ShaderNodeBump")
+    bump.inputs["Strength"].default_value = strength
+    bump.inputs["Distance"].default_value = 0.001
+    nt.links.new(coord.outputs["Object"], tex.inputs["Vector"])
+    nt.links.new(tex.outputs["Fac"], bump.inputs["Height"])
+    nt.links.new(bump.outputs["Normal"], bsdf.inputs["Normal"])
+    return mat
+
+
+def extract_helper(basemesh, rig, group, name, region_of, thickness):
+    """Copy the rigged basemesh, keep only one vertex group, and give each face a region.
+
+    region_of(vertex_world_co, dominant_bone) returns a region name or None. A face keeps
+    the majority region of its vertices; faces whose majority is None are removed (cutting
+    whole faces keeps hems and necklines along the mesh's edge rings instead of zig-zags).
+    The copy keeps the basemesh's parent, Armature modifier and bone weights, so it follows
+    the rig and poses with the body. Returns (object, {region: face_count}) or (None, {}).
+    """
+    if group not in basemesh.vertex_groups:
+        return None, {}
+    obj = basemesh.copy()
+    obj.data = basemesh.data.copy()
+    obj.name = obj.data.name = name
+    for coll in basemesh.users_collection:
+        coll.objects.link(obj)
+    if obj.data.shape_keys:
+        with bpy.context.temp_override(object=obj, active_object=obj, selected_objects=[obj],
+                                       selected_editable_objects=[obj]):
+            bpy.ops.object.shape_key_remove(all=True, apply_mix=True)
+    for mod in list(obj.modifiers):
+        if mod.type != "ARMATURE":
+            obj.modifiers.remove(mod)
+    bones = set(rig.data.bones.keys()) if rig else set()
+    gi = obj.vertex_groups[group].index
+    bone_index = {vg.index: vg.name for vg in obj.vertex_groups if vg.name in bones}
+    mw = obj.matrix_world
+    bm = bmesh.new()
+    bm.from_mesh(obj.data)
+    dl = bm.verts.layers.deform.active
+    region = {}
+    for v in bm.verts:
+        d = v[dl]
+        if gi not in d or d[gi] < 0.5:
+            continue
+        best = max(((bone_index[k], w) for k, w in d.items() if k in bone_index), key=lambda x: x[1], default=(None, 0))[0]
+        region[v] = region_of(mw @ v.co, best)
+    face_region = {}
+    for f in bm.faces:
+        if not all(v in region for v in f.verts):
+            continue
+        votes = {}
+        for v in f.verts:
+            votes[region[v]] = votes.get(region[v], 0) + 1
+        top = max(votes.values())
+        winners = sorted((k for k in votes if votes[k] == top), key=lambda k: (k is None, str(k)))
+        if winners[0] is not None:
+            face_region[f] = winners[0]
+    names = sorted(set(face_region.values()))
+    counts = {}
+    for f, r in face_region.items():
+        f.material_index = names.index(r)
+        counts[r] = counts.get(r, 0) + 1
+    bmesh.ops.delete(bm, geom=[f for f in bm.faces if f not in face_region], context="FACES")
+    bmesh.ops.delete(bm, geom=[v for v in bm.verts if not v.link_faces], context="VERTS")
+    # Material slots must exist before the mesh is written back: clearing slots afterwards
+    # resets every face's material index.
+    obj.data.materials.clear()
+    for _ in names:
+        obj.data.materials.append(None)
+    bm.to_mesh(obj.data)
+    bm.free()
+    if not obj.data.polygons:
+        bpy.data.objects.remove(obj)
+        return None, {}
+    for poly in obj.data.polygons:
+        poly.use_smooth = True
+    disp = obj.modifiers.new("BT_Offset", "DISPLACE")
+    disp.strength = thickness
+    disp.mid_level = 0.0
+    solid = obj.modifiers.new("BT_Thickness", "SOLIDIFY")
+    solid.thickness = thickness
+    solid.offset = 1.0
+    obj["bt_regions"] = names
+    return obj, counts
+
+
+def set_region_materials(obj, materials):
+    for i, region in enumerate(obj["bt_regions"]):
+        obj.data.materials[i] = materials[region]
+
+
 # ---------------------------------------------------------------- pipeline
 def build(spec: dict, output_dir: str, options: dict | None = None) -> dict:
     options = options or {}
@@ -389,13 +504,15 @@ def build(spec: dict, output_dir: str, options: dict | None = None) -> dict:
     gender = spec.get("gender", "unspecified")
     added_assets = []
 
-    def add_asset(stage, subdir, asset_type, keywords, preferred=None, color=None, required=True):
+    def add_asset(stage, subdir, asset_type, keywords, preferred=None, color=None, required=True, exact_only=False):
         assets = dict(mp.list_assets(subdir))
         name, exact = BL.pick_asset(assets.keys(), keywords, gender, preferred)
         if name is None:
             if required:
                 stage["missing"].append(f"{asset_type}: no '{subdir}' assets installed")
             return None
+        if exact_only and keywords and not exact:
+            return None  # caller builds a procedural fallback instead of a wrong asset
         if keywords and not exact:
             stage["missing"].append(f"{asset_type}: nothing matched {keywords}; used closest '{name}'")
         obj = mp.HumanService.add_mhclo_asset(assets[name], basemesh, asset_type=asset_type,
@@ -417,8 +534,40 @@ def build(spec: dict, output_dir: str, options: dict | None = None) -> dict:
             st["status"] = "skipped"
             st["details"] = {"reason": "Spec says bald."}
         else:
-            add_asset(st, "hair", "Hair", BL.hair_keywords(hair), color=BL.HAIR_COLORS_SRGB.get(hair.get("color")))
-            st["details"] = {"wanted": hair}
+            color = BL.HAIR_COLORS_SRGB.get(hair.get("color"), BL.HAIR_COLORS_SRGB["brown"])
+            obj = add_asset(st, "hair", "Hair", BL.hair_keywords(hair), color=color, exact_only=True)
+            details = {"wanted": hair}
+            if obj is None:
+                head_bone = rig.data.bones.get("head") if rig else None
+                lo, hi = body_bounds(basemesh)
+                base_z = (rig.matrix_world @ head_bone.head_local).z if head_bone else hi.z - 0.25
+                cut = base_z + BL.hair_keep_from(hair.get("length", "short")) * (hi.z - base_z)
+                length = hair.get("length", "short")
+                face_y = (rig.matrix_world @ head_bone.head_local).y - 0.04 if head_bone else -1e9
+                brow_z = base_z + 0.8 * (hi.z - base_z)
+
+                def keep_hair(co):
+                    # below the cut: removed; in front of the face below the brow: removed (no fringe over the eyes)
+                    return co.z >= cut and not (co.y < face_y and co.z < brow_z)
+
+                hair_mat = fabric_material("BT_Hair", color, "hair")
+                obj, counts = extract_helper(basemesh, rig, "scalp", "BT_Hair",
+                                             lambda co, bone: "hair", 0.007 if length == "short" else 0.01)
+                if obj is not None and length in ("medium", "long"):
+                    shell, _ = extract_helper(basemesh, rig, "helper-hair", "BT_HairLength",
+                                              lambda co, bone: "hair" if keep_hair(co) else None, 0.006)
+                    if shell is not None:
+                        set_region_materials(shell, {"hair": hair_mat})
+                if obj is None:
+                    st["missing"].append("Hair: no matching asset and no helper-hair group on this basemesh.")
+                else:
+                    set_region_materials(obj, {"hair": hair_mat})
+                    added_assets.append({"type": "Hair", "asset": "procedural (MPFB scalp + helper-hair geometry)",
+                                         "object": obj.name, "length": hair.get("length", "short")})
+                    details["fallback"] = ("No installed hair asset matched; shaped hair from MPFB's "
+                                           "scalp and helper-hair geometry. Install MakeHuman hair for strand-style meshes.")
+                    st["missing"].append("Hair: procedural fallback used (no matching hair asset installed).")
+            st["details"] = details
 
     with Stage(report, "facial_hair") as st:
         fh = spec.get("facialHair", "none")
@@ -437,10 +586,61 @@ def build(spec: dict, output_dir: str, options: dict | None = None) -> dict:
                 st["missing"].append(f"{fh}: no facial-hair asset installed (MakeHuman system assets do not include one).")
 
     with Stage(report, "clothing") as st:
+        unmatched = []
         for item in spec.get("clothing", []) or []:
-            add_asset(st, "clothes", "Clothes", BL.garment_keywords(item), color=BL.garment_color(item))
+            if add_asset(st, "clothes", "Clothes", BL.garment_keywords(item), color=BL.garment_color(item),
+                         exact_only=True, required=False) is None:
+                unmatched.append(item)
+        details = {"items": spec.get("clothing", []) or [], "from_assets": len(spec.get("clothing", []) or []) - len(unmatched)}
         if not spec.get("clothing"):
-            st["details"] = {"note": "No clothing in spec."}
+            details["note"] = "No clothing in spec."
+        if unmatched:
+            plan = BL.outfit_plan(unmatched)
+            for item in plan["unsupported"]:
+                st["missing"].append(f"Clothes: '{item}' has no matching asset and no procedural fallback.")
+            mats = {"top": plan["top"], "bottom": plan["bottom"], "shoes": plan["shoes"]}
+            mats = {k: fabric_material("BT_Cloth_" + k, v, "shoe" if k == "shoes" else "cloth")
+                    for k, v in mats.items() if v}
+            made = []
+            neck = rig.data.bones.get("neck01") if rig else None
+            collar_z = (rig.matrix_world @ neck.head_local).z + 0.015 if neck else -1e9
+
+            hip = rig.data.bones.get("upperleg01.L") if rig else None
+            spine = rig.data.bones.get("spine04") if rig else None
+            waist_z = None
+            if hip and spine:  # a level waistline between the hip joint and the lower spine
+                waist_z = ((rig.matrix_world @ hip.head_local).z + (rig.matrix_world @ spine.head_local).z) / 2
+
+            def outfit_region(co, bone):
+                if plan["top"] and bone and bone.startswith("neck") and co.z < collar_z:
+                    return "top"  # a low collar instead of a ragged cut at the neck
+                region = BL.bone_region(bone, plan)
+                if (waist_z is not None and region in ("top", "bottom") and plan["top"] and plan["bottom"]
+                        and not bone.startswith(("upperarm", "lowerarm", "wrist", "shoulder", "clavicle"))):
+                    return "top" if co.z >= waist_z else "bottom"
+                return region
+
+            if plan["top"] or plan["bottom"]:
+                obj, counts = extract_helper(basemesh, rig, "helper-tights", "BT_Outfit",
+                                             outfit_region, 0.005)
+                if obj is not None:
+                    set_region_materials(obj, mats)
+                    made.append({"object": obj.name, "faces": counts})
+            if plan["dress"]:
+                obj, counts = extract_helper(basemesh, rig, "helper-skirt", "BT_Skirt",
+                                             lambda co, bone: "skirt", 0.008)
+                if obj is not None:
+                    set_region_materials(obj, {"skirt": fabric_material("BT_Cloth_skirt", plan["dress"])})
+                    made.append({"object": obj.name, "faces": counts})
+            for m in made:
+                added_assets.append({"type": "Clothes", "asset": "procedural (MPFB helper geometry)", "object": m["object"]})
+            if made:
+                st["missing"].append("Clothes: procedural fallback used for " + ", ".join(unmatched) +
+                                     " (no matching clothes asset installed).")
+            details["fallback"] = {"for": unmatched, "objects": made,
+                                   "note": "Shaped from MPFB's helper-tights/helper-skirt geometry; install "
+                                           "MakeHuman clothes for real garments."}
+        st["details"] = details
 
     with Stage(report, "skin") as st:
         tone = BL.SKIN_TONES_SRGB.get(spec.get("skinTone", "medium"), BL.SKIN_TONES_SRGB["medium"])
@@ -483,6 +683,10 @@ def build(spec: dict, output_dir: str, options: dict | None = None) -> dict:
             mod = basemesh.modifiers.new("BT_Subdivision", "SUBSURF")
         if mod is not None:
             mod.levels, mod.render_levels = viewport, render
+        for o in bpy.data.objects:
+            if o.name.startswith(("BT_Outfit", "BT_Skirt", "BT_Hair")) and render > 0:
+                sub = o.modifiers.new("BT_Subdivision", "SUBSURF")
+                sub.levels, sub.render_levels = min(viewport, 1), min(render, 1)
         st["details"] = {"levels": viewport, "render_levels": render}
 
     scene = bpy.context.scene

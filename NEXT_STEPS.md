@@ -48,3 +48,7 @@ npm run dev         # open http://127.0.0.1:3000
 3. Facial expressions (MPFB face targets) and more poses.
 4. Screentone pass for manga tone layers.
 5. Roblox: camera path animation + dialogue playback script inside the place.
+
+## Clothes and hair on your PC
+
+With the MakeHuman asset pack installed, the build uses the hair and clothes assets that match the spec's words (for example `short`, `jacket`, `trousers`). When nothing matches, it no longer substitutes an unrelated asset: it builds a simple procedural garment or hairstyle from MPFB's helper geometry and says so in the stage report. If you see "procedural fallback used" in a report on your PC, check the asset names in the MPFB2 asset catalog panel.

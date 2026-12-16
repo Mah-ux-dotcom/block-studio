@@ -179,3 +179,80 @@ def skin_keywords(spec: dict):
     if spec.get("gender") in ("female", "male"):
         words.append("_" + spec["gender"])
     return words
+
+
+# ------------------------------------------------ procedural fallback outfits
+# When no installed MakeHuman asset matches a garment or hairstyle, the build
+# shapes one from MPFB's own helper geometry (helper-tights / helper-skirt /
+# helper-hair vertex groups on the basemesh) instead of using a wrong asset.
+SHOE_COLOR_SRGB = (0.05, 0.045, 0.04)
+DEFAULT_TOP_SRGB = (0.80, 0.80, 0.78)
+DEFAULT_BOTTOM_SRGB = (0.12, 0.12, 0.14)
+
+TOP_GARMENTS = {"jacket", "coat", "hoodie", "shirt", "tshirt", "t-shirt", "sweater", "top", "blouse", "suit"}
+BOTTOM_GARMENTS = {"trousers", "pants", "jeans", "shorts", "skirt", "suit"}
+SHORT_SLEEVES = {"tshirt", "t-shirt", "top", "blouse"}
+
+
+def garment_word(item: str) -> str:
+    return str(item).strip().lower().split(" ")[-1] if str(item).strip() else ""
+
+
+def outfit_plan(items):
+    """Turn spec clothing like ["black jacket", "blue trousers"] into a fallback outfit.
+
+    Returns a dict: top/bottom colours, sleeve and leg length, dress flag,
+    shoes, and the items this plan could not express.
+    """
+    plan = {"top": None, "bottom": None, "sleeves": "long", "legs": "long", "dress": None,
+            "shoes": SHOE_COLOR_SRGB, "unsupported": []}
+    for item in items or []:
+        word = garment_word(item)
+        color = garment_color(item)
+        if word == "dress":
+            plan["dress"] = color or DEFAULT_TOP_SRGB
+            plan["top"] = plan["top"] or plan["dress"]
+            continue
+        handled = False
+        if word in TOP_GARMENTS:
+            plan["top"] = color or DEFAULT_TOP_SRGB
+            if word in SHORT_SLEEVES:
+                plan["sleeves"] = "short"
+            handled = True
+        if word in BOTTOM_GARMENTS:
+            if word == "skirt":
+                plan["dress"] = color or DEFAULT_BOTTOM_SRGB
+            else:
+                plan["bottom"] = color or DEFAULT_BOTTOM_SRGB
+                if word == "shorts":
+                    plan["legs"] = "short"
+            handled = True
+        if not handled:
+            plan["unsupported"].append(item)
+    if plan["top"] or plan["dress"]:
+        plan["bottom"] = plan["bottom"] or (None if plan["dress"] else DEFAULT_BOTTOM_SRGB)
+    return plan
+
+
+def bone_region(bone: str, plan: dict):
+    """Which outfit region a vertex belongs to, from its dominant bone; None = remove."""
+    b = bone or ""
+    if b.startswith(("foot", "toe")):
+        return "shoes"
+    if b.startswith(("upperleg", "pelvis")) or b == "spine05":
+        return "bottom" if plan.get("bottom") else None
+    if b.startswith("lowerleg"):
+        return "bottom" if plan.get("bottom") and plan.get("legs") == "long" else None
+    if b.startswith(("lowerarm", "wrist")):
+        return "top" if plan.get("top") and plan.get("sleeves") == "long" else None
+    if b.startswith(("spine", "breast", "clavicle", "shoulder", "upperarm")):
+        return "top" if plan.get("top") else None
+    return None  # neck, head, anything else
+
+
+def hair_keep_from(length: str) -> float:
+    """Fraction of the head height (base of skull -> crown) below which the hair shell is cut.
+
+    Negative values reach down the neck/back for longer hair.
+    """
+    return {"short": 0.42, "medium": 0.0, "long": -9.0}.get(length or "short", 0.42)

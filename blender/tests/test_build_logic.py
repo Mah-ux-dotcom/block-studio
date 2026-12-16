@@ -58,6 +58,29 @@ class BuildLogicTest(unittest.TestCase):
         self.assertAlmostEqual(r, 1.0)
         self.assertAlmostEqual(g, 0.214, places=3)
 
+    def test_fallback_outfit_plan(self):
+        plan = BL.outfit_plan(["black jacket", "blue trousers"])
+        self.assertEqual(plan["top"], BL.CLOTH_COLORS_SRGB["black"])
+        self.assertEqual(plan["bottom"], BL.CLOTH_COLORS_SRGB["blue"])
+        self.assertEqual((plan["sleeves"], plan["legs"], plan["dress"]), ("long", "long", None))
+        self.assertEqual(BL.bone_region("lowerarm01.L", plan), "top")
+        self.assertEqual(BL.bone_region("spine05", plan), "bottom")
+        self.assertEqual(BL.bone_region("toe1-1.R", plan), "shoes")
+        self.assertIsNone(BL.bone_region("neck01", plan))
+        tee = BL.outfit_plan(["white t-shirt", "shorts"])
+        self.assertEqual(tee["sleeves"], "short")
+        self.assertEqual(tee["legs"], "short")
+        self.assertIsNone(BL.bone_region("lowerarm01.L", tee))
+        self.assertIsNone(BL.bone_region("lowerleg02.R", tee))
+        top_only = BL.outfit_plan(["red hoodie"])
+        self.assertEqual(top_only["bottom"], BL.DEFAULT_BOTTOM_SRGB)
+        dress = BL.outfit_plan(["red dress"])
+        self.assertEqual(dress["dress"], BL.CLOTH_COLORS_SRGB["red"])
+        self.assertIsNone(dress["bottom"])
+        self.assertEqual(BL.outfit_plan(["green scarf"])["unsupported"], ["green scarf"])
+        self.assertGreater(BL.hair_keep_from("short"), BL.hair_keep_from("medium"))
+        self.assertGreater(BL.hair_keep_from("medium"), BL.hair_keep_from("long"))
+
 
 if __name__ == "__main__":
     unittest.main()

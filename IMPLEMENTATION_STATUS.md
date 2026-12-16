@@ -1,6 +1,6 @@
 # Implementation status — prompt-first rebuild
 
-Updated: 2026-11-22
+Updated: 2026-12-16
 
 ## Product direction
 
@@ -22,7 +22,12 @@ The repository follows the supplied prompt-to-automation specification. The old 
 - src/lib/ollama.ts — local Ollama health/model/generation client.
 - src/lib/characters/characterSpec.ts — persistent character specification parser; recognizes long red hair and relative revisions.
 - src/lib/characters/characterSpec.test.ts — regression tests for long red hair, revisions, and workspace-mode compatibility.
-- blender/character_engine.py — Blender/MPFB2 discovery probe and explicit blocked stage report.
+- blender/character_engine.py — Blender/MPFB2 discovery probe (operators, enabled modules, MakeHuman asset-folder scan) and explicit blocked stage report.
+- blender/tests/test_asset_scan.py — Python unit tests for the bpy-free asset scanner.
+- src/lib/characters/probeCatalog.ts — probe report → asset catalog, and CharacterSpec → asset check (available / approximate / missing).
+- src/lib/characters/probeCatalog.test.ts — catalog tests against a hand-written FIXTURE report.
+- src/app/api/characters/probe/route.ts — queues a fixed one-step MPFB2 probe job (no Ollama needed; still requires approval).
+- src/app/api/characters/catalog/route.ts — latest probe catalog, plus asset check for a given character.
 - API routes for integrations, jobs, characters and local status.
 - .github/workflows/ci.yml — CI validation for TypeScript, parser tests, Next.js build and Python syntax.
 
@@ -54,7 +59,9 @@ The original archive inventory remains in SOURCE_MANIFEST.md for traceability; i
 - Prompt planning: implemented through local Ollama; requires Ollama running and the selected model downloaded.
 - Mode filtering: implemented; disabled/incompatible integrations are not supplied to the planner and are rejected if returned by the model.
 - Integration settings: locally persisted; executable tests verify an executable responds, and file tests verify a configured launcher exists. Neither test proves a live studio session.
-- CharacterSpec: implemented as a rule-based parser for gender, age, race descriptors, body proportions, height/weight, skin tone, hair, facial hair and clothing. Tests cover “long red hair”, relative revisions, macro descriptors and workspace mode filtering; latest CI run is pending.
+- CharacterSpec (2026-12-16 fixes): “short hair”/“short legs” no longer change body height; revisions such as “taller”, “a bit shorter”, “older”, “more muscular”, “heavier” adjust the existing spec; a new garment colour replaces the old one; “no glasses / remove the beard / without jacket” removes items.
+- Probe catalog: implemented and tested against a fixture report only. The asset-folder layout and MPFB2 LocationService calls are UNVERIFIED until a real probe runs.
+- CharacterSpec: implemented as a rule-based parser for gender, age, race descriptors, body proportions, height/weight, skin tone, hair, facial hair and clothing. Tests cover “long red hair”, relative revisions, macro descriptors and workspace mode filtering; CI on main passed on 2026-11-22.
 - Job persistence: implemented with atomic JSON writes.
 - Queue: plan approval, per-step approval pauses, retry, cancel, progress/log display and a lock file enforcing one heavy worker at a time are implemented.
 - Blender: only an explicit MPFB2 installation probe is registered. It invokes Blender headlessly and requires a positive stage report.
@@ -67,16 +74,18 @@ The original archive inventory remains in SOURCE_MANIFEST.md for traceability; i
 
 1. Install Node.js 20+ and run npm install.
 2. Run npm run typecheck.
-3. Run npm run test:unit; verify the “long red hair” test passes.
+3. Run npm run test:unit (15 tests) and npm run test:python (2 tests).
 4. Run npm run build.
 5. Start with npm run dev; verify it listens on loopback at 127.0.0.1:3000.
 6. Start Ollama locally, pull a model, check /api/status, and create a sample plan.
 7. Verify disabled integrations are omitted for Manga/Manhwa/Roblox modes as appropriate.
 8. Save integration settings and restart the app; verify they persist under data/settings.json.
 9. Create a character with “long red hair”; verify the saved spec has hair.length = long and hair.color = red.
-10. Install Blender + MPFB2 + MakeHuman assets, configure Blender path, and run an explicitly approved “probe MPFB2 installation” plan. Inspect the generated character-stage-report.json.
+10. Install Blender + MPFB2 + MakeHuman assets, configure Blender path, click “Queue MPFB2 probe” on /characters, approve it on the Production Desk. Inspect data/characters/probes/<job>/character-stage-report.json and the catalog panel (asset counts should be non-zero).
 11. Do not attempt full character generation or other studio execution until corresponding adapters are implemented and verified.
 
 ## Not verified yet
 
-No successful CI result, local typecheck/build, parser test run, Windows app launch, Blender/MPFB2 probe, Roblox MCP session, Krita automation, Piper synthesis, or FFmpeg output is claimed yet.
+Verified in a Linux container on 2026-12-16: typecheck, 15 TypeScript tests, 2 Python tests, next build, and an API smoke test (character save → probe job fails honestly with “spawn blender ENOENT” when Blender is absent → catalog endpoint with a fixture report).
+
+Still not verified (nothing below is claimed): Windows app launch, a real Blender/MPFB2 probe, MakeHuman asset-folder layout, Roblox MCP session, Krita automation, Piper synthesis, FFmpeg output.

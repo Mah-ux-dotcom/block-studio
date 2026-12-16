@@ -25,7 +25,8 @@ The current implementation is being rebuilt around the supplied project brief. T
 - Persistent JSON production-plan records, an approval step, cancel/retry controls, progress/log display, and a cross-process lock that permits one heavy job at a time.
 - A real Blender adapter for an explicit MPFB2 installation probe; it runs Blender headlessly and checks the generated stage report.
 - CharacterSpec parser and local character-spec persistence.
-- MPFB2 Blender probe script that inspects the installed Blender/MPFB2 environment without assuming unknown operator signatures.
+- MPFB2 Blender probe script that inspects the installed Blender/MPFB2 environment and scans MakeHuman asset folders without assuming unknown operator signatures.
+- Character page: one-click probe queueing and an asset catalog panel that marks each spec requirement available / approximate / missing.
 
 ## Important implementation boundary
 
@@ -47,7 +48,7 @@ npm run dev
 
 Open http://127.0.0.1:3000.
 
-Run the local test suite with `npm run test:unit` and the TypeScript check with `npm run typecheck`.
+Run the local test suite with `npm run test:unit`, the Python tests with `npm run test:python`, and the TypeScript check with `npm run typecheck`. See NEXT_STEPS.md for what to do on your machine next.
 
 Optional local model check: ensure Ollama is running and the selected model is pulled locally (default model name in the prompt desk: `llama3.2`).
 

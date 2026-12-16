@@ -20,6 +20,93 @@ def _safe(value):
     except Exception:
         return "<unprintable>"
 
+
+# MakeHuman/MPFB2 asset folder names -> catalog category. Layout follows the
+# MakeHuman system-assets convention (data/<category>/<asset>/<asset>.<ext>).
+# UNVERIFIED against a real MPFB2 install: run the probe and inspect the report.
+ASSET_CATEGORIES = {
+    "hair": "hair", "eyebrows": "eyebrows", "eyelashes": "eyelashes", "eyes": "eyes",
+    "teeth": "teeth", "tongue": "tongue", "clothes": "clothes", "skins": "skins",
+    "targets": "targets", "rigs": "rigs", "rig": "rigs", "poses": "poses",
+    "expressions": "expressions", "proxymeshes": "proxymeshes",
+}
+ASSET_EXTENSIONS = (".mhclo", ".mhmat", ".target", ".target.gz", ".ptarget", ".mhskel",
+                    ".bvh", ".mhpose", ".mhpxy", ".mpfbskel", ".json")
+MAX_ITEMS_PER_CATEGORY = 3000
+
+
+def _asset_stem(name: str):
+    lower = name.lower()
+    for ext in ASSET_EXTENSIONS:
+        if lower.endswith(ext):
+            return name[: -len(ext)]
+    return None
+
+
+def scan_asset_roots(roots):
+    """Walk asset roots and group asset files by category.
+
+    Pure filesystem code (no bpy) so it is unit-testable outside Blender.
+    Returns {"categories": {cat: [{"name", "path"}]}, "truncated": [cat], "roots": [...]}.
+    Rig .json files are only counted under rigs; other .json files are ignored.
+    """
+    categories = {}
+    truncated = set()
+    scanned = []
+    seen_roots = set()
+    for root in roots:
+        try:
+            root_path = Path(root).resolve()
+        except Exception:
+            continue
+        if not root_path.is_dir() or str(root_path) in seen_roots:
+            continue
+        seen_roots.add(str(root_path))
+        scanned.append(str(root_path))
+        for dirpath, _dirnames, filenames in os.walk(root_path):
+            rel_parts = [p.lower() for p in Path(dirpath).relative_to(root_path).parts]
+            category = next((ASSET_CATEGORIES[p] for p in rel_parts if p in ASSET_CATEGORIES), None)
+            if category is None:
+                continue
+            for filename in filenames:
+                stem = _asset_stem(filename)
+                if stem is None:
+                    continue
+                if filename.lower().endswith(".json") and category != "rigs":
+                    continue
+                items = categories.setdefault(category, [])
+                if len(items) >= MAX_ITEMS_PER_CATEGORY:
+                    truncated.add(category)
+                    continue
+                items.append({"name": stem, "path": str(Path(dirpath) / filename)})
+    for items in categories.values():
+        items.sort(key=lambda x: x["name"].lower())
+    return {"roots": scanned, "categories": categories, "truncated": sorted(truncated)}
+
+
+def _mpfb_location_roots(enabled_modules):
+    """Ask MPFB2 itself where its data lives. UNVERIFIED: the services module path
+    and method names are from memory of MPFB2 sources; every call is guarded."""
+    roots, notes = [], []
+    for module_name in enabled_modules:
+        try:
+            import importlib
+            loc = importlib.import_module(module_name + ".services.locationservice")
+            service = getattr(loc, "LocationService", None)
+            for method in ("get_user_data", "get_mpfb_data", "get_system_data"):
+                fn = getattr(service, method, None) if service else None
+                if fn is None:
+                    notes.append(f"{module_name}: LocationService.{method} not found")
+                    continue
+                try:
+                    roots.append(str(fn()))
+                except Exception as exc:
+                    notes.append(f"{module_name}: LocationService.{method} failed: {_safe(exc)}")
+        except Exception as exc:
+            notes.append(f"{module_name}: locationservice import failed: {_safe(exc)}")
+    return roots, notes
+
+
 def probe_mpfb():
     try:
         import bpy  # type: ignore
@@ -72,16 +159,25 @@ def probe_mpfb():
     except Exception:
         pass
 
+    mpfb_roots, location_notes = _mpfb_location_roots(enabled)
+    asset_scan = scan_asset_roots(mpfb_roots + asset_roots)
+    asset_counts = {k: len(v) for k, v in asset_scan["categories"].items()}
+
     return {
         "ok": bool(enabled),
+        "asset_scan": asset_scan,
+        "asset_counts": asset_counts,
+        "location_notes": location_notes,
         "stage": "mpfb_probe",
         "blender_version": bpy.app.version_string,
         "mpfb_modules": addon_modules,
         "enabled_modules": enabled,
         "operators": operators,
         "asset_roots": asset_roots,
-        "warnings": ([] if enabled else ["No enabled MPFB2 module was detected."]) + ([] if asset_roots else ["No MakeHuman asset root was found in the common locations checked; verify the asset pack path manually."]),
-        "note": "Operator and asset discovery only. No character was created and no MPFB2 signature was assumed.",
+        "warnings": ([] if enabled else ["No enabled MPFB2 module was detected."])
+        + ([] if asset_scan["roots"] else ["No MakeHuman/MPFB2 asset root was found; set MPFB_USER_DATA or verify the asset pack install."])
+        + ([] if asset_counts.get("hair") else ["No hair assets found; the MakeHuman system assets pack may not be installed."]),
+        "note": "Operator and asset-file discovery only. No character was created and no MPFB2 signature was assumed.",
     }
 
 def run_pipeline(spec: dict, output_dir: str, probe_only: bool = False):

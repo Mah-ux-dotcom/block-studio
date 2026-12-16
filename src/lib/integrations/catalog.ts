@@ -20,6 +20,6 @@ export function testIntegration(id:IntegrationId,configuredPath:string):{ok:bool
  const candidate=configuredPath.trim()||def.defaultCommand||""; if(!candidate)return {ok:false,detail:"No executable or launcher path configured."};
  if(def.testKind==="file"){const expanded=candidate.replace(/%([^%]+)%/g,(_,k:string)=>process.env[k]??"");const resolved=path.resolve(expanded);return fs.existsSync(resolved)?{ok:true,detail:"Launcher file exists; live MCP/application connection is not verified."}:{ok:false,detail:"Launcher not found: "+resolved};}
  const r=spawnSync(candidate,id==="piper"?["--help"]:["--version"],{encoding:"utf8",windowsHide:true,timeout:5000});
- if(r.error)return {ok:false,detail:r.error.message}; if(r.status===0)return {ok:true,detail:(r.stdout||r.stderr||"Executable responded.").split(/\\r?\\n/)[0]};
+ if(r.error)return {ok:false,detail:r.error.message}; if(r.status===0)return {ok:true,detail:(r.stdout||r.stderr||"Executable responded.").split(/\r?\n/)[0]};
  return {ok:false,detail:"Process exited with "+(r.status??"unknown")+": "+(r.stderr||"").slice(0,200)};
 }

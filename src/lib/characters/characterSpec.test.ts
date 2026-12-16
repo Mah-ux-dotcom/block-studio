@@ -25,3 +25,35 @@ test("parses macro descriptors for race, height, weight and proportions",()=>{
  assert.equal(spec.proportions.shoulderWidth,0.8);
  assert.equal(spec.proportions.legLength,0.8);
 });
+
+test("hair, leg and sleeve length words do not change body height",()=>{
+ assert.equal(parseCharacterSpec("A woman with short hair").height,1.7);
+ assert.equal(parseCharacterSpec("A man with short red hair").height,1.7);
+ assert.equal(parseCharacterSpec("A boy with short legs").height,1.7);
+ assert.equal(parseCharacterSpec("A short man").height,1.58);
+ assert.equal(parseCharacterSpec("A short woman with long hair").height,1.58);
+ const base=parseCharacterSpec("A very tall man with long black hair");
+ assert.equal(reviseCharacterSpec(base,"short hair").height,1.95);
+});
+test("relative revisions adjust the existing spec instead of resetting it",()=>{
+ const base=parseCharacterSpec("A very tall man, athletic, 30 years old");
+ assert.equal(base.height,1.95);
+ const taller=reviseCharacterSpec(base,"make him taller");
+ assert.ok(Math.abs(taller.height-2.02)<1e-9);
+ const shorter=reviseCharacterSpec(base,"a bit shorter");
+ assert.ok(Math.abs(shorter.height-1.92)<1e-9);
+ const older=reviseCharacterSpec(base,"older and more muscular");
+ assert.equal(older.age,40);
+ assert.ok(older.muscle>base.muscle);
+ // Without a base spec "taller" is an absolute descriptor.
+ assert.equal(parseCharacterSpec("a taller woman").height,1.85);
+});
+test("revising a garment colour replaces the garment instead of duplicating it",()=>{
+ const base=parseCharacterSpec("A man in a black jacket and blue jeans, with glasses and a beard");
+ const revised=reviseCharacterSpec(base,"red jacket");
+ assert.deepEqual(revised.clothing.filter(x=>x.endsWith("jacket")),["red jacket"]);
+ const stripped=reviseCharacterSpec(revised,"no glasses, remove the beard, without jacket");
+ assert.equal(stripped.details.includes("glasses"),false);
+ assert.equal(stripped.facialHair,"none");
+ assert.equal(stripped.clothing.some(x=>x.endsWith("jacket")),false);
+});

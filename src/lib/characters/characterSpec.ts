@@ -29,10 +29,27 @@ export function parseCharacterSpec(description:string,base?:CharacterSpec):Chara
  if(has(s,/\b(muscular|muscle[- ]?bound|bodybuilder|very muscular)\b/))spec.muscle=0.9;
  else if(has(s,/\b(athletic|toned|fit)\b/))spec.muscle=0.7;
  else if(has(s,/\b(slim|lean|slender)\b/))spec.muscle=0.3;
- if(has(s,/\b(very tall|towering|giant)\b/))spec.height=1.95;
- else if(has(s,/\btall(?:er)?\b/))spec.height=1.85;
- else if(has(s,/\bshort(?:er)?\b/))spec.height=1.58;
-else if(has(s,/\baverage height\b/))spec.height=1.7;
+ // "short"/"long" also describe hair, legs and sleeves; only bare body descriptors set height.
+ const BODY_PART="(?!\\s*[- ]?(?:hair|haired|legs?|legged|sleeves?|sleeved|torso|neck|arms?|beard|skirt|shorts|coat|dress))";
+ const relative=!!base;
+ if(relative&&has(s,/\b(much taller|a lot taller)\b/))spec.height=clamp(spec.height+0.12,0.8,2.5);
+ else if(relative&&has(s,/\b(much shorter|a lot shorter)\b/))spec.height=clamp(spec.height-0.12,0.8,2.5);
+ else if(relative&&has(s,/\b(slightly|a bit|a little) taller\b/))spec.height=clamp(spec.height+0.03,0.8,2.5);
+ else if(relative&&has(s,/\b(slightly|a bit|a little) shorter\b/))spec.height=clamp(spec.height-0.03,0.8,2.5);
+ else if(relative&&has(s,new RegExp("\\btaller\\b"+BODY_PART)))spec.height=clamp(spec.height+0.07,0.8,2.5);
+ else if(relative&&has(s,new RegExp("\\bshorter\\b"+BODY_PART)))spec.height=clamp(spec.height-0.07,0.8,2.5);
+ else if(has(s,/\b(very tall|towering|giant)\b/))spec.height=1.95;
+ else if(has(s,new RegExp("\\btall(?:er)?\\b"+BODY_PART)))spec.height=1.85;
+ else if(has(s,new RegExp("\\b(?:very )?short(?:er)?\\b"+BODY_PART+"(?!\\s+(?:red|black|blonde|blond|brown|grey|gray|white|silver|ginger|blue|pink|purple|curly|wavy|straight|spiky)\\s+hair)")))spec.height=1.58;
+ else if(has(s,/\baverage height\b/))spec.height=1.7;
+ if(relative){
+  if(has(s,/\b(more muscular|bulkier|buffer)\b/))spec.muscle=clamp(spec.muscle+0.15,0,1);
+  else if(has(s,/\b(less muscular|leaner|skinnier)\b/))spec.muscle=clamp(spec.muscle-0.15,0,1);
+  if(has(s,/\b(heavier|chubbier|fatter)\b/))spec.weight=clamp(spec.weight+0.15,0,1);
+  else if(has(s,/\b(lighter|thinner|slimmer)\b/))spec.weight=clamp(spec.weight-0.15,0,1);
+  if(has(s,/\bolder\b/))spec.age=clamp(spec.age+10,1,90);
+  else if(has(s,/\byounger\b/))spec.age=clamp(spec.age-10,1,90);
+ }
  const explicitHeight=s.match(/\b(\d+(?:\.\d+)?)\s*(m|cm|ft|feet)\b/);
  if(explicitHeight){const n=Number(explicitHeight[1]);const unit=explicitHeight[2];spec.height=clamp(unit==="cm"?n/100:unit==="ft"||unit==="feet"?n*0.3048:n,0.8,2.5);}
  const mass=s.match(/\b(\d{2,3})\s*kg\b/);if(mass)spec.weight=clamp((Number(mass[1])-35)/115,0,1);
@@ -63,9 +80,11 @@ else if(has(s,/\baverage height\b/))spec.height=1.7;
  else if(has(s,/\b(moustache|mustache)\b/))spec.facialHair="moustache";
  else if(has(s,/\b(clean[- ]shaven)\b/))spec.facialHair="none";
  const colors=["red","blue","black","white","green","yellow","brown","purple","grey","gray"];
- for(const color of colors){const re=new RegExp("\\b"+color+"\\s+(?:leather\\s+)?(jacket|coat|hoodie|shirt|suit|dress|trousers|pants)\\b");const m=s.match(re);if(m){const item=color+" "+m[1];if(!spec.clothing.includes(item))spec.clothing.push(item);}}
+ for(const color of colors){const re=new RegExp("\\b"+color+"\\s+(?:leather\\s+)?(jacket|coat|hoodie|shirt|suit|dress|trousers|pants)\\b");const m=s.match(re);if(m){const item=color+" "+m[1];spec.clothing=spec.clothing.filter(x=>x.split(" ").pop()!==m[1]);spec.clothing.push(item);}}
  if(has(s,/\b(glasses|spectacles)\b/)&&!spec.details.includes("glasses"))spec.details.push("glasses");
  if(has(s,/\b(scar|scarred)\b/)&&!spec.details.includes("scar"))spec.details.push("scar");
+ const removed=s.match(/\b(?:no|without|remove(?: the)?)\s+(?:\w+\s+)?(jacket|coat|hoodie|shirt|suit|dress|trousers|pants|glasses|beard|moustache|mustache)\b/g)||[];
+ for(const phrase of removed){const garment=phrase.split(/\s+/).pop()!;spec.clothing=spec.clothing.filter(x=>x.split(" ").pop()!==garment);if(garment==="glasses")spec.details=spec.details.filter(x=>x!=="glasses");if(["beard","moustache","mustache"].includes(garment))spec.facialHair="none";}
  spec.revision=(base?.revision??0)+1;spec.updatedAt=new Date().toISOString();return spec;
 }
 export function reviseCharacterSpec(base:CharacterSpec,revision:string):CharacterSpec{return parseCharacterSpec(revision,base);}

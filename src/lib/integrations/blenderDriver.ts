@@ -84,27 +84,59 @@ async function renderPanels(context:DriverContext){
  const panels=Array.isArray(p.panels)&&p.panels.length?p.panels:[{shot:"wide",yaw:0},{shot:"medium",yaw:-25},{shot:"close",yaw:15}];
  const vertical=context.job.plan.mode==="manhwa";
  const config={quality:context.job.plan.quality,width:Number(p.width)||(vertical?1080:1200),height:Number(p.height)||(vertical?1350:900),panels};
- const out=await ensureDir(path.join(context.workspace,"panels"));
+ const out=await ensureDir(path.join(context.workspace,"panels","step-"+String(context.stepIndex+1).padStart(2,"0")));
  const cfgPath=path.join(out,"panel-config.json");await writeJson(cfgPath,config);
  await context.log("Rendering "+panels.length+" panel(s) from "+blend);
  await runBlender(context,[blend,"--python",script("panel_renderer.py"),"--",cfgPath,out],"panel render",60*60*1000);
  const report=await readJson<{status:string;errors:string[];panels:{lines:string;tone:string;flat:string}[]}>(path.join(out,"panels.json"));
  if(report.status!=="succeeded")throw new Error("Panel render failed: "+report.errors.join("; "));
  await context.addOutputs("panels",report.panels.flatMap(x=>[x.lines,x.tone,x.flat]));
+ await appendPanels(context,report.panels.map(x=>({file:x.flat,flat:x.flat,tone:x.tone,lines:x.lines})));
  await context.log("Rendered "+report.panels.length+" panel(s) as line, tone and preview layers.");
+}
+
+export const LOCATIONS=["street","park","bedroom","living_room","kitchen","classroom","office","cafe","shop","hallway"] as const;
+
+/** Scene shots join the job's panel list, so pages.assemble, krita.compose and handoff.prepare use them. */
+async function appendPanels(context:DriverContext,shots:{file:string;tone?:string;lines?:string|null;flat?:string}[]){
+ const dir=await ensureDir(path.join(context.workspace,"panels"));
+ const manifest=path.join(dir,"panels.json");
+ const cur=await exists(manifest)?await readJson<{status?:string;panels:{index:number;lines:string|null;tone:string;flat:string}[];errors?:string[]}>(manifest):{status:"succeeded",panels:[],errors:[]};
+ let index=cur.panels.reduce((m,p)=>Math.max(m,p.index),0);
+ for(const s of shots)cur.panels.push({index:++index,lines:s.lines??null,tone:s.tone||s.file,flat:s.flat||s.file});
+ cur.status="succeeded";
+ await writeJson(manifest,cur);
 }
 
 async function renderScene(context:DriverContext){
  const p=context.step.params||{};
- const config={preset:p.preset||"street",timeOfDay:p.timeOfDay||"day",angles:Array.isArray(p.angles)?p.angles:[0,45,90],
-  quality:context.job.plan.quality,width:Number(p.width)||1280,height:Number(p.height)||720,seed:Number(p.seed)||7,lineArt:context.job.plan.mode==="manga"||context.job.plan.mode==="manhwa"};
- const out=await ensureDir(path.join(context.workspace,"backgrounds"));
+ const preset=String(p.preset||p.location||"street");
+ // characters: [{characterId, name?, spot?, facing?}] -> the newest built .blend of each
+ const characters:{blend:string;name?:string;spot?:number;facing?:number}[]=[];
+ for(const c of (Array.isArray(p.characters)?p.characters:[]) as Record<string,unknown>[]){
+  const blend=c.blendFile?String(c.blendFile):await latestCharacterBlend(String(c.characterId||""));
+  if(!blend||!await exists(blend))throw new Error("scene.render: character "+String(c.name||c.characterId)+" has no build yet; run character.build first.");
+  characters.push({blend,name:c.name?String(c.name):undefined,...(c.spot!==undefined?{spot:Number(c.spot)}:{}),...(c.facing!==undefined?{facing:Number(c.facing)}:{})});
+ }
+ const vertical=context.job.plan.mode==="manhwa";
+ const config={preset,timeOfDay:p.timeOfDay||"day",angles:Array.isArray(p.angles)?p.angles:(characters.length?[0]:[0,45,90]),
+  characters,shots:Array.isArray(p.shots)?p.shots:[],staging:p.staging||"conversation",
+  quality:context.job.plan.quality,width:Number(p.width)||(vertical?1080:1280),height:Number(p.height)||(vertical?1350:720),seed:Number(p.seed)||7,
+  lineArt:context.job.plan.mode==="manga"||context.job.plan.mode==="manhwa"};
+ const out=await ensureDir(path.join(context.workspace,"backgrounds",String(context.stepIndex+1).padStart(2,"0")+"-"+preset.replace(/[^a-z_]/g,"")));
  const cfgPath=path.join(out,"scene-config.json");await writeJson(cfgPath,config);
+ await context.log("Building location '"+preset+"' ("+config.timeOfDay+") with "+characters.length+" character(s), "+config.angles.length+" establishing angle(s) and "+config.shots.length+" shot(s).");
  await runBlender(context,["--python",script("scene_builder.py"),"--",cfgPath,out],"environment render",60*60*1000);
- const report=await readJson<{status:string;errors:string[];renders:string[];blend?:string}>(path.join(out,"scene-report.json"));
+ const report=await readJson<{status:string;errors:string[];warnings?:string[];renders:string[];shots?:{file:string;tone?:string;lines?:string|null;flat?:string}[];blend?:string;objects?:number}>(path.join(out,"scene-report.json"));
  if(report.status!=="succeeded")throw new Error("Environment render failed: "+report.errors.join("; "));
+ for(const w of report.warnings||[])await context.log(w,"warn");
  await context.addOutputs("backgrounds",report.renders);
+ if(report.shots?.length){
+  await context.addOutputs("shots",report.shots.map(s=>s.file));
+  await appendPanels(context,report.shots);
+ }
  if(report.blend)await context.addOutputs("exports",[report.blend]);
+ await context.log("Location built from "+(report.objects??"?")+" objects; "+report.renders.length+" background(s), "+(report.shots?.length||0)+" shot(s).");
 }
 
 registerIntegrationDriver("blender",{

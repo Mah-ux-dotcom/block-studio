@@ -28,6 +28,11 @@ Baseline: `main` at 349a217. Paths are relative to the repository root.
 | src/components/ui.tsx | Shared page helpers |
 | CHANGES_MANIFEST.md | This file |
 
+- `blender/hair_strands.py`: strand hair (Blender hair curves) grown from the scalp, rigged to the head bone.
+- `blender/set_library.py`: set-dressing kit: procedural materials, furniture, buildings, street props, room shells with windows and doors.
+- `blender/set_locations.py`: ten generated locations (street, park, bedroom, living room, kitchen, classroom, office, cafe, shop, hallway).
+- `src/lib/orchestrator/director.ts` + `director.test.ts`: one-prompt director.
+
 ## Modified
 | File | Change |
 |---|---|
@@ -44,6 +49,13 @@ Baseline: `main` at 349a217. Paths are relative to the repository root.
 | package.json | Test scripts include the new tests |
 | .gitignore | Ignores data/workspace, data/handoff, data/krita-bridge |
 | IMPLEMENTATION_STATUS.md, NEXT_STEPS.md, README.md | Rewritten status, first-run checklist |
+
+- `blender/scene_builder.py`: rewritten around the locations; places built characters, stages them, renders shots and line/tone layers.
+- `blender/mpfb_build.py`, `blender/build_logic.py`: fallback clothes, strand hair, procedural eyes.
+- `src/lib/integrations/blenderDriver.ts`: `scene.render` takes characters and shots; scene shots and panels share one panel list for pages and handoffs.
+- `src/lib/integrations/handoffDrivers.ts`: panels without a line layer are handled.
+- `src/app/api/jobs/route.ts`, `src/components/StudioHome.tsx`: the director is the default planner; Ollama is optional.
+- `src/lib/characters/characterSpec.ts`: more garments (t-shirt, jeans, sweater, shorts, skirt...), hair length with colour words.
 
 ## Preserved unchanged
 Job store, settings store, Ollama client, CharacterSpec parser and tests, probe catalogue, the characters/jobs/status

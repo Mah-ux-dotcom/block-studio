@@ -6,7 +6,7 @@ import { readIntegrationSettings } from "./settings";
 import { dataRoot, ensureDir, exists, readJson, writeJson } from "../jobs/workspace";
 import type { DriverContext } from "../jobs/worker";
 
-interface PanelEntry{index:number;lines:string;tone:string;flat:string}
+interface PanelEntry{index:number;lines:string|null;tone:string;flat:string}
 async function panelLayers(context:DriverContext){
  const manifest=path.join(context.workspace,"panels","panels.json");
  if(!await exists(manifest))throw new Error("This step needs rendered panels: run a Blender panels.render step first.");
@@ -30,7 +30,7 @@ async function clipHandoff(context:DriverContext){
  const files:string[]=[];
  for(const p of panels){
   const dir=await ensureDir(path.join(target,"panel-"+String(p.index).padStart(2,"0")));
-  for(const [layer,src] of [["1-tone",p.tone],["2-lines",p.lines]] as const){const dst=path.join(dir,layer+".png");await fs.copyFile(src,dst);files.push(dst);}
+  for(const [layer,src] of [["1-tone",p.tone],["2-lines",p.lines]] as const){if(!src)continue;const dst=path.join(dir,layer+".png");await fs.copyFile(src,dst);files.push(dst);}
  }
  const pagesDir=path.join(context.workspace,"pages");
  if(await exists(pagesDir)){const pd=await ensureDir(path.join(target,"pages"));for(const f of await fs.readdir(pagesDir)){if(f.endsWith(".png")){await fs.copyFile(path.join(pagesDir,f),path.join(pd,f));files.push(path.join(pd,f));}}}
@@ -74,7 +74,7 @@ async function kritaCompose(context:DriverContext){
  const outDir=await ensureDir(path.join(context.workspace,"krita"));
  const requests=panels.map(p=>({id:context.job.id.slice(0,8)+"-panel-"+String(p.index).padStart(2,"0"),action:"compose",
   output:path.join(outDir,"panel-"+String(p.index).padStart(2,"0")+".kra"),
-  layers:[{name:"Tone",path:p.tone},{name:"Lines",path:p.lines}]}));
+  layers:[{name:"Tone",path:p.tone},{name:"Lines",path:p.lines}].filter(l=>!!l.path)}));
  for(const req of requests){
   await writeJson(path.join(bridge,req.id+".request.json"),req);
   const reply=path.join(bridge,req.id+".done.json");const started=Date.now();

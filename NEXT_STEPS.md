@@ -35,7 +35,9 @@ npm run dev         # open http://127.0.0.1:3000
 6. Audio page → default script → approve. Listen to `dialogue.wav`; check the `.srt` lines up.
 7. Roblox story page with Studio open → approve. In Studio: folder `BlockTales_Scene1`, camera marker, dialogue values.
 8. Record 10 s of Studio (Win+Alt+R), then Audio page with that recording path → check `final.mp4`.
-9. Production desk with Ollama running: “Render a street at dusk from two angles” → plan uses `scene.render`.
+9. Production desk, planner = built-in director, mode custom, quality draft. Paste the example from the prompt box (Mara and Kai in the school hallway, then the cafe). Check the plan lists 2 character builds, 2 location shoots, voices and the dialogue track; approve and look at the `shots` outputs.
+10. Same prompt in manga mode: the plan adds pages and the Clip Studio handoff; the builds are reused.
+11. Optional: Production desk with Ollama running, planner = Ollama: “Render a street at dusk from two angles” → plan uses `scene.render`.
 
 ## 4. Send back
 - Any failed stage text from the job logs or `character-stage-report.json`.

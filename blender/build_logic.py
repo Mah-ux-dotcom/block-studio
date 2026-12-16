@@ -256,3 +256,69 @@ def hair_keep_from(length: str) -> float:
     Negative values reach down the neck/back for longer hair.
     """
     return {"short": 0.42, "medium": 0.0, "long": -9.0}.get(length or "short", 0.42)
+
+
+# ------------------------------------------------ strand hair
+# Parameters for procedural hair strands grown from the scalp (Blender hair curves).
+# length in metres; gravity is how fast strands bend down; lift is how far they
+# rise off the scalp before following it; flow pulls strands toward the back.
+HAIR_STRANDS = {
+    "short": {"count": 30000, "points": 6, "length": (0.035, 0.06), "gravity": 0.3, "lift": 0.08, "flow": 1.0,
+              "layer": (0.003, 0.012)},
+    "medium": {"count": 26000, "points": 10, "length": (0.13, 0.20), "gravity": 1.0, "lift": 0.05, "flow": 0.8,
+               "layer": (0.004, 0.02)},
+    "long": {"count": 26000, "points": 16, "length": (0.32, 0.45), "gravity": 1.3, "lift": 0.05, "flow": 0.7,
+             "layer": (0.004, 0.025)},
+}
+QUALITY_STRAND_SCALE = {"draft": 0.35, "standard": 0.7, "high": 1.0, "maximum": 1.3}
+
+
+def strand_params(hair: dict, quality: str = "standard") -> dict:
+    """Strand settings for a hair spec; curly/wavy add curl, quality scales the strand count."""
+    hair = hair or {}
+    base = dict(HAIR_STRANDS.get(hair.get("length", "short"), HAIR_STRANDS["short"]))
+    base["count"] = int(base["count"] * QUALITY_STRAND_SCALE.get(quality, 0.7))
+    style = hair.get("style", "straight")
+    base["curl"] = {"curly": 0.012, "wavy": 0.006, "locs": 0.0}.get(style, 0.0)
+    base["curl_turns"] = {"curly": 5.0, "wavy": 2.0}.get(style, 0.0)
+    if style == "curly":
+        base["layer"] = (base["layer"][0], base["layer"][1] + 0.03)  # curly hair stands off the head
+    return base
+
+
+# Natural hair colours use the hair shader's melanin model (looks right under any light);
+# dyed colours (blue, pink...) fall back to a direct colour.
+HAIR_MELANIN = {
+    "black": (1.0, 0.0), "brown": (0.75, 0.1), "blonde": (0.2, 0.15), "blond": (0.2, 0.15),
+    "red": (0.62, 1.0), "ginger": (0.5, 0.9), "white": (0.0, 0.0), "silver": (0.05, 0.0),
+    "grey": (0.15, 0.0), "gray": (0.15, 0.0),
+}
+
+
+def hair_melanin(color_name):
+    """(melanin, redness) for a natural hair colour name, or None for dyed colours."""
+    return HAIR_MELANIN.get(str(color_name or "").lower())
+
+
+def hair_bsdf_color(srgb):
+    """Principled Hair BSDF works in linear colour; darken a little because strands add up."""
+    r, g, b, _ = linear_rgba(srgb)
+    return (r * 0.8, g * 0.8, b * 0.8)
+
+
+EYE_COLORS_SRGB = {
+    "brown": (0.32, 0.18, 0.08), "dark brown": (0.18, 0.1, 0.05), "blue": (0.25, 0.45, 0.7),
+    "green": (0.25, 0.45, 0.25), "grey": (0.45, 0.5, 0.55), "gray": (0.45, 0.5, 0.55),
+    "hazel": (0.45, 0.33, 0.15), "amber": (0.65, 0.42, 0.1), "black": (0.06, 0.04, 0.03),
+}
+
+
+def eye_color(spec: dict):
+    """Iris colour from spec["eyeColor"] or words like "blue eyes" in the description/details."""
+    import re
+    wanted = str((spec or {}).get("eyeColor") or "").lower()
+    if wanted not in EYE_COLORS_SRGB:
+        text = " ".join([str((spec or {}).get("description", ""))] + [str(d) for d in (spec or {}).get("details", []) or []]).lower()
+        m = re.search(r"\b(dark brown|brown|blue|green|grey|gray|hazel|amber|black)[ -]eyed?s?\b", text)
+        wanted = m.group(1) if m else "brown"
+    return EYE_COLORS_SRGB[wanted]

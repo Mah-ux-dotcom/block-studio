@@ -81,6 +81,18 @@ class BuildLogicTest(unittest.TestCase):
         self.assertGreater(BL.hair_keep_from("short"), BL.hair_keep_from("medium"))
         self.assertGreater(BL.hair_keep_from("medium"), BL.hair_keep_from("long"))
 
+    def test_strand_hair_and_eye_settings(self):
+        short = BL.strand_params({"length": "short"}, "standard")
+        long_ = BL.strand_params({"length": "long", "style": "curly"}, "draft")
+        self.assertLess(short["length"][1], long_["length"][0])
+        self.assertGreater(long_["points"], short["points"])
+        self.assertGreater(long_["curl"], 0)
+        self.assertLess(long_["count"], BL.HAIR_STRANDS["long"]["count"])  # draft uses fewer strands
+        self.assertEqual(BL.hair_melanin("black"), (1.0, 0.0))
+        self.assertIsNone(BL.hair_melanin("blue"))  # dyed colours use a direct colour instead
+        self.assertEqual(BL.eye_color({"description": "a boy with green eyes"}), BL.EYE_COLORS_SRGB["green"])
+        self.assertEqual(BL.eye_color({}), BL.EYE_COLORS_SRGB["brown"])
+
 
 if __name__ == "__main__":
     unittest.main()

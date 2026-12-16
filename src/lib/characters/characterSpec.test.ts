@@ -66,3 +66,8 @@ test("hair length is read when colour or style words sit between length and 'hai
  assert.equal(bald.hair.length,"bald");
  assert.equal(reviseCharacterSpec(bald,"short black hair, black jacket").hair.length,"short");
 });
+
+test("more garments are recognised, with or without a colour",()=>{
+ assert.deepEqual(parseCharacterSpec("a girl with a white t-shirt and blue jeans").clothing.sort(),["blue jeans","white t-shirt"]);
+ assert.deepEqual(parseCharacterSpec("a man wearing a grey sweater and shorts").clothing.sort(),["grey sweater","shorts"]);
+});

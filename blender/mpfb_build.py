@@ -303,6 +303,101 @@ def character_objects(root):
     return out
 
 
+def procedural_eyes(basemesh, rig, iris_srgb):
+    """Eyeballs (sclera, iris, pupil) in MPFB's eye helper positions, parented to the head bone."""
+    mask = [m for m in basemesh.modifiers if m.type == "MASK"]
+    for m in mask:
+        m.show_viewport = False
+    bpy.context.view_layer.update()
+    depsgraph = bpy.context.evaluated_depsgraph_get()
+    ev = basemesh.evaluated_get(depsgraph)
+    me = ev.to_mesh()
+    made = []
+    try:
+        for side in ("l", "r"):
+            vg = basemesh.vertex_groups.get(f"helper-{side}-eye")
+            if vg is None:
+                continue
+            idx = [v.index for v in basemesh.data.vertices if any(g.group == vg.index and g.weight > 0.5 for g in v.groups)]
+            if not idx or len(me.vertices) != len(basemesh.data.vertices):
+                continue
+            pts = [ev.matrix_world @ me.vertices[i].co for i in idx]
+            centre = sum(pts, Vector()) / len(pts)
+            radius = max((p - centre).length for p in pts) * 0.9
+            mesh = bpy.data.meshes.new(f"BT_Eye_{side}")
+            bm = bmesh.new()
+            bmesh.ops.create_uvsphere(bm, u_segments=32, v_segments=16, radius=radius)
+            bm.to_mesh(mesh)
+            bm.free()
+            for poly in mesh.polygons:
+                poly.use_smooth = True
+            mesh.materials.append(eye_material(radius, iris_srgb))
+            obj = bpy.data.objects.new(f"BT_Eye_{side}", mesh)
+            for coll in basemesh.users_collection:
+                coll.objects.link(obj)
+            obj.location = centre
+            head = rig.data.bones.get("head") if rig else None
+            if head is not None:
+                bpy.context.view_layer.update()
+                world = obj.matrix_world.copy()
+                obj.parent = rig
+                obj.parent_type = "BONE"
+                obj.parent_bone = "head"
+                bpy.context.view_layer.update()
+                obj.matrix_world = world
+            made.append(obj.name)
+    finally:
+        ev.to_mesh_clear()
+        for m in mask:
+            m.show_viewport = True
+    return made
+
+
+def eye_material(radius, iris_srgb):
+    """Sclera/iris/pupil from the distance to the eye's forward (-Y) axis, in object space."""
+    mat = bpy.data.materials.new("BT_Eye")
+    mat.use_nodes = True
+    nt = mat.node_tree
+    bsdf = next(n for n in nt.nodes if n.type == "BSDF_PRINCIPLED")
+    bsdf.inputs["Roughness"].default_value = 0.05
+    if "Coat Weight" in bsdf.inputs:
+        bsdf.inputs["Coat Weight"].default_value = 1.0
+    coord = nt.nodes.new("ShaderNodeTexCoord")
+    sep = nt.nodes.new("ShaderNodeSeparateXYZ")
+    nt.links.new(coord.outputs["Object"], sep.inputs[0])
+    comb = nt.nodes.new("ShaderNodeCombineXYZ")
+    nt.links.new(sep.outputs["X"], comb.inputs["X"])
+    nt.links.new(sep.outputs["Z"], comb.inputs["Z"])
+    dist = nt.nodes.new("ShaderNodeVectorMath")
+    dist.operation = "LENGTH"
+    nt.links.new(comb.outputs[0], dist.inputs[0])
+    front = nt.nodes.new("ShaderNodeMath")
+    front.operation = "LESS_THAN"  # only the front half (y < 0) gets an iris
+    front.inputs[1].default_value = 0.0
+    nt.links.new(sep.outputs["Y"], front.inputs[0])
+    ramp = nt.nodes.new("ShaderNodeValToRGB")
+    els = ramp.color_ramp.elements
+    els[0].position, els[0].color = 0.0, (0.01, 0.01, 0.01, 1)
+    els[1].position, els[1].color = 0.62, (0.93, 0.92, 0.9, 1)
+    iris = els.new(0.22)
+    iris.color = BL.linear_rgba(iris_srgb)
+    ring = els.new(0.58)
+    ring.color = tuple(c * 0.4 for c in BL.linear_rgba(iris_srgb)[:3]) + (1,)
+    ramp.color_ramp.interpolation = "CONSTANT"
+    scale = nt.nodes.new("ShaderNodeMath")
+    scale.operation = "DIVIDE"
+    scale.inputs[1].default_value = radius
+    nt.links.new(dist.outputs["Value"], scale.inputs[0])
+    sel = nt.nodes.new("ShaderNodeMix")
+    sel.data_type = "FLOAT"
+    sel.inputs[2].default_value = 1.0  # back half: sclera
+    nt.links.new(front.outputs[0], sel.inputs["Factor"])
+    nt.links.new(scale.outputs[0], sel.inputs[3])
+    nt.links.new(sel.outputs[0], ramp.inputs["Fac"])
+    nt.links.new(ramp.outputs["Color"], bsdf.inputs["Base Color"])
+    return mat
+
+
 # ------------------------------------------------ fallback clothes and hair
 def fabric_material(name, srgb, kind="cloth"):
     """Principled fabric (weave bump) or hair (strand-like wave bump) material."""
@@ -525,7 +620,12 @@ def build(spec: dict, output_dir: str, options: dict | None = None) -> dict:
         for subdir, atype, pref in (("eyes", "Eyes", ["low-poly", "high-poly"]), ("eyebrows", "Eyebrows", ["eyebrow001"]),
                                     ("eyelashes", "Eyelashes", ["eyelashes01"]), ("teeth", "Teeth", ["teeth_base"]),
                                     ("tongue", "Tongue", ["tongue01"])):
-            add_asset(st, subdir, atype, [], pref)
+            obj = add_asset(st, subdir, atype, [], pref)
+            if subdir == "eyes" and obj is None and options.get("fallbackEyes", True):
+                made = procedural_eyes(basemesh, rig, BL.eye_color(spec))
+                if made:
+                    added_assets.append({"type": "Eyes", "asset": "procedural eyeballs", "objects": made})
+                    st["missing"].append("Eyes: procedural eyeballs used (no eye asset installed).")
         st["details"] = {"asset_roots": mp.asset_roots("eyes")}
 
     with Stage(report, "hair") as st:
@@ -551,8 +651,11 @@ def build(spec: dict, output_dir: str, options: dict | None = None) -> dict:
                     return co.z >= cut and not (co.y < face_y and co.z < brow_z)
 
                 hair_mat = fabric_material("BT_Hair", color, "hair")
+                strands_wanted = options.get("hairStrands", True)
+                cap_thickness = 0.0008 if strands_wanted else (0.007 if length == "short" else 0.01)
                 obj, counts = extract_helper(basemesh, rig, "scalp", "BT_Hair",
-                                             lambda co, bone: "hair", 0.007 if length == "short" else 0.01)
+                                             lambda co, bone: "hair", cap_thickness)
+                shell = None
                 if obj is not None and length in ("medium", "long"):
                     shell, _ = extract_helper(basemesh, rig, "helper-hair", "BT_HairLength",
                                               lambda co, bone: "hair" if keep_hair(co) else None, 0.006)
@@ -566,6 +669,17 @@ def build(spec: dict, output_dir: str, options: dict | None = None) -> dict:
                                          "object": obj.name, "length": hair.get("length", "short")})
                     details["fallback"] = ("No installed hair asset matched; shaped hair from MPFB's "
                                            "scalp and helper-hair geometry. Install MakeHuman hair for strand-style meshes.")
+                    if strands_wanted:
+                        import hair_strands
+                        # dark scalp underlay so gaps between strands read as hair, not skin
+                        set_region_materials(obj, {"hair": fabric_material("BT_HairScalp",
+                                                                           tuple(c * 0.55 for c in color), "hair")})
+                        strands, info = hair_strands.grow(obj, basemesh, rig, hair, color, quality)
+                        if shell is not None:
+                            shell.hide_render = True  # kept for game exports; strands replace it in renders
+                        details["strands"] = info
+                        details["note"] = ("Strand hair (Blender hair curves) renders in Cycles; .glb/.fbx/.obj "
+                                           "exports carry the mesh hair cap instead.")
                     st["missing"].append("Hair: procedural fallback used (no matching hair asset installed).")
             st["details"] = details
 
@@ -684,7 +798,7 @@ def build(spec: dict, output_dir: str, options: dict | None = None) -> dict:
         if mod is not None:
             mod.levels, mod.render_levels = viewport, render
         for o in bpy.data.objects:
-            if o.name.startswith(("BT_Outfit", "BT_Skirt", "BT_Hair")) and render > 0:
+            if o.type == "MESH" and o.name.startswith(("BT_Outfit", "BT_Skirt", "BT_Hair")) and render > 0:
                 sub = o.modifiers.new("BT_Subdivision", "SUBSURF")
                 sub.levels, sub.render_levels = min(viewport, 1), min(render, 1)
         st["details"] = {"levels": viewport, "render_levels": render}

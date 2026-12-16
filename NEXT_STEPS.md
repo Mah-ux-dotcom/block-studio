@@ -8,8 +8,8 @@ cd block-studio
 git pull            # main
 npm install
 npm run typecheck
-npm run test:unit   # expect 27 pass
-npm run test:python # expect 8 pass (needs Python on PATH; skip if you don't have it)
+npm run test:unit   # expect 44 pass
+npm run test:python # expect 22 pass (needs Python on PATH; the PSD test needs numpy)
 npm run build
 npm run dev         # open http://127.0.0.1:3000
 ```
@@ -20,7 +20,8 @@ npm run dev         # open http://127.0.0.1:3000
 - **Piper**: `piper.exe` path + **Voice model** = a downloaded `.onnx` (keep its `.onnx.json` next to it) → enable.
 - **Clip Studio Paint**: optional exe path (only for launching it) → enable for manga/manhwa.
 - **Roblox Studio MCP**: leave `cmd.exe /c %LOCALAPPDATA%\Roblox\mcp.bat`; open Studio with a place, then Test → it must list `execute_luau`.
-- **Krita** (optional): follow `krita/README.md`, then enable.
+- **Blender → Lettering font**: a comic font file for balloons, e.g. `C:\Windows\Fonts\comicbd.ttf` or a free lettering font such as Comic Neue (`.ttf`).
+- **Krita**: path to `krita.exe` (e.g. `C:\Program Files\Krita (x64)\bin\krita.exe`). Pages are built headless with `kritarunner.exe` from the same folder; if your Krita has no kritarunner, set up the bridge plugin from `krita/README.md` and keep Krita open. Optional: **Lettering font family** (e.g. `Comic Neue`).
 - Press **Save local settings**.
 
 ## 3. First-run checklist (tick each; note anything that fails)
@@ -37,7 +38,12 @@ npm run dev         # open http://127.0.0.1:3000
 8. Record 10 s of Studio (Win+Alt+R), then Audio page with that recording path → check `final.mp4`.
 9. Production desk, planner = built-in director, mode custom, quality draft. Paste the example from the prompt box (Mara and Kai in the school hallway, then the cafe). Check the plan lists 2 character builds, 2 location shoots, voices and the dialogue track; approve and look at the `shots` outputs.
 10. Same prompt in manga mode: the plan adds pages and the Clip Studio handoff; the builds are reused.
-11. Optional: Production desk with Ollama running, planner = Ollama: “Render a street at dusk from two angles” → plan uses `scene.render`.
+11. **The three productions.** Production desk, built-in director, quality draft, the Mara and Kai prompt, once per mode:
+    - **Roblox**: plan = voices, dialogue track, one Blender animation per scene, the finished cut, one Studio cutscene per scene. Check `final/blender/animation.mp4` (avatars walk in, mouths move with the voices, subtitles in sync, a cut per line) and that `final/roblox/Scene1_hallway.luau` runs in Studio: folder `BlockTales_Scene1_hallway` with the set and two rigs, `BlockTalesActors_…` in ServerScriptService and `BlockTalesCamera_…` in StarterPlayerScripts. Press Play: they walk in, bubbles appear, the camera cuts. Record it if you want the Roblox-rendered cut.
+    - **Manga**: plan ends with pages.compose, krita.compose and handoff.prepare. Check `final/blender/page-01.png` (right-to-left, screentone, balloons pointing at the speakers), open `final/krita/page-01.kra` in Krita (balloons and lettering editable), open `final/clip-studio/page-01.psd` in Clip Studio (five layers).
+    - **Manhwa**: the same with a colour vertical strip.
+    - Note render times on your PC: the animation uses EEVEE on your iGPU; if the log says it fell back to Cycles, report that.
+12. Optional: Production desk with Ollama running, planner = Ollama: “Render a street at dusk from two angles” → plan uses `scene.render`.
 
 ## 4. Send back
 - Any failed stage text from the job logs or `character-stage-report.json`.
@@ -48,8 +54,9 @@ npm run dev         # open http://127.0.0.1:3000
 1. Fix whatever step 3 finds (most likely: MakeHuman asset names for hair/clothes matching, skin choice, Piper/Roblox specifics).
 2. Better hair/clothing choice using the probe catalogue (names → tags).
 3. Facial expressions (MPFB face targets) and more poses.
-4. Screentone pass for manga tone layers.
-5. Roblox: camera path animation + dialogue playback script inside the place.
+4. Whatever item 11 finds in Roblox Studio (rig creation, animation ids, camera timing).
+5. Sound in the Studio cutscene once you upload the Piper lines as Roblox audio (ids into the actor script).
+6. More acting: emotes chosen from the line (laugh, cheer, point), sitting at tables, walking between places.
 
 ## Clothes and hair on your PC
 

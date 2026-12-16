@@ -96,6 +96,7 @@ async function buildCutscene(context:DriverContext){
  const dir=await ensureDir(path.join(context.workspace,"roblox"));
  const file=path.join(dir,sceneName.replace(/[^\w-]/g,"_")+".luau");
  await fs.writeFile(file,code,"utf8");
+ await fs.copyFile(file,path.join(await ensureDir(path.join(context.workspace,"final","roblox")),path.basename(file)));
  await context.addOutputs("roblox",[file]);
  await context.log("Cutscene Luau written to "+file+" ("+code.length+" characters). Paste it into Studio's command bar if the MCP connection is not available.");
  if(p.run===false)return;

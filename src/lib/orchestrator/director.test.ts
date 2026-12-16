@@ -39,7 +39,7 @@ test("manga mode adds pages and the Clip Studio handoff; saved characters are re
  const rook=parseCharacterSpec("a tall man with short black hair");rook.name="Rook";
  const r=direct({prompt:"Rook walks down a street at night.",mode:"manga",allowed:["blender","ffmpeg","clipStudioPaint"],saved:[rook],built:new Set([rook.id])});
  assert.equal(r.newCharacters.length,0);
- assert.deepEqual(r.steps.map(s=>s.action),["scene.render","pages.assemble","handoff.prepare"]);
+ assert.deepEqual(r.steps.map(s=>s.action),["scene.render","pages.compose","handoff.prepare"]);
  assert.equal(r.scenes[0].timeOfDay,"night");
 });
 
@@ -47,4 +47,20 @@ test("a bare character request only builds the character",()=>{
  const r=direct({prompt:"Make a 30 year old man with short brown hair and a red jacket",mode:"custom",allowed:ALL,saved:[],built:new Set()});
  assert.deepEqual(r.steps.map(s=>s.action),["character.build"]);
  assert.equal(r.newCharacters[0].clothing.includes("red jacket"),true);
+});
+
+test("roblox mode plans voices, Blender animation per scene, the finished cut and Studio cutscenes",()=>{
+ const r=direct({prompt:PROMPT,mode:"roblox",allowed:ALL,saved:[],built:new Set()});
+ assert.deepEqual(r.steps.map(s=>s.action),["tts.lines","audio.assemble","animation.render","animation.render","video.assemble","roblox.buildCutscene","roblox.buildCutscene"]);
+ const a=r.steps[2].params as {location:string;cues:number[];characters:{name:string}[]};
+ assert.equal(a.location,"hallway");assert.deepEqual(a.cues,[1,2]);
+ assert.deepEqual((r.steps[3].params as {cues:number[]}).cues,[3]);
+ assert.deepEqual(a.characters.map(c=>c.name),["Mara","Kai"]);
+});
+
+test("manga mode: shots carry their lines, then Blender pages, Krita and Clip Studio",()=>{
+ const r=direct({prompt:PROMPT,mode:"manga",allowed:["blender","ffmpeg","krita","clipStudioPaint"],saved:[],built:new Set()});
+ assert.deepEqual(r.steps.map(s=>s.action),["character.build","character.build","scene.render","scene.render","pages.compose","krita.compose","handoff.prepare"]);
+ const shots=(r.steps[2].params as {shots:{line?:{speaker:string}}[]}).shots;
+ assert.equal(shots[1].line?.speaker,"Mara");
 });

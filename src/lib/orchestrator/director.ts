@@ -191,19 +191,28 @@ export function direct(input:{prompt:string;mode:WorkspaceMode;allowed:Integrati
  for(const sc of scenes)if(!sc.characters.length)sc.characters=characters.map(c=>c.name);
  for(const sc of scenes)notes.push("Scene: "+sc.preset.replace("_"," ")+" ("+sc.timeOfDay+") with "+(sc.characters.join(", ")||"no characters")+(sc.lines.length?", "+sc.lines.length+" line(s) of dialogue":"")+".");
 
- // ---- steps
+ // ---- steps: three finished productions
+ //  roblox:        voices -> Blender-rendered animation per scene -> finished MP4; Roblox Studio cutscene per scene
+ //  manga/manhwa:  MPFB characters -> shots per scene -> Blender page composer -> Krita pages + Clip Studio PSDs
+ //  custom:        characters, shots, voices
  const steps:StepInput[]=[];
- if(has("blender")){
+ const comic=mode==="manga"||mode==="manhwa";
+ const roblox=mode==="roblox";
+ const allLines=scenes.length?scenes.flatMap(s=>s.lines):lines;
+ let cue=0;const sceneCues=scenes.map(sc=>sc.lines.map(()=>++cue));
+ const castOf=(sc:DirectedScene)=>sc.characters.map(n=>byName(n)).filter((c):c is {name:string;id:string;isNew:boolean}=>!!c);
+ if(!has("blender"))notes.push("Blender is not enabled in this mode, so no characters, locations or renders can be made.");
+ if(has("blender")&&!roblox){
   for(const c of characters){
    if(c.isNew||!input.built.has(c.id))steps.push({action:"character.build",title:"Build "+c.name+" in Blender",params:{characterId:c.id,pose:"relaxed",rig:"default",skin:"procedural"}});
    else notes.push(c.name+" already has a build; reusing it.");
   }
   scenes.forEach((sc,i)=>{
-   const cast=sc.characters.map(n=>byName(n)).filter((c):c is {name:string;id:string;isNew:boolean}=>!!c);
-   const shots:{shot:string;target:number|null;yaw:number;angle?:string}[]=[];
+   const cast=castOf(sc);
+   const shots:{shot:string;target:number|null;yaw:number;angle?:string;line?:{speaker:string;text:string}}[]=[];
    if(cast.length)shots.push({shot:"wide",target:null,yaw:0});
    if(sc.lines.length){
-    sc.lines.slice(0,10).forEach((l,k)=>{const t=Math.max(0,cast.findIndex(c=>c.name===l.speaker));shots.push({shot:k%3===2?"medium":"close",target:t,yaw:k%2?-15:15});});
+    sc.lines.slice(0,12).forEach((l,k)=>{const t=Math.max(0,cast.findIndex(c=>c.name===l.speaker));shots.push({shot:k%3===2?"medium":"close",target:t,yaw:k%2?-15:15,line:l});});
    }else{
     cast.slice(0,3).forEach((_,t)=>shots.push({shot:"medium",target:t,yaw:t%2?-20:20}));
     if(cast.length)shots.push({shot:"close",target:0,yaw:10});
@@ -211,24 +220,31 @@ export function direct(input:{prompt:string;mode:WorkspaceMode;allowed:Integrati
    steps.push({action:"scene.render",title:"Shoot scene "+(i+1)+": "+sc.preset.replace("_"," ")+(cast.length?" with "+cast.map(c=>c.name).join(" & "):""),
     params:{preset:sc.preset,timeOfDay:sc.timeOfDay,angles:cast.length?[0]:[0,45,90],characters:cast.map(c=>({characterId:c.id,name:c.name})),shots}});
   });
- }else notes.push("Blender is not enabled in this mode, so no characters or locations can be built.");
-
- const comic=mode==="manga"||mode==="manhwa";
- if(comic&&scenes.length&&has("ffmpeg"))steps.push({action:"pages.assemble",title:mode==="manhwa"?"Assemble vertical strip":"Assemble manga pages",params:{layout:mode}});
- if(comic&&scenes.length&&has("krita")&&/\bkrita\b/i.test(prompt))steps.push({action:"krita.compose",title:"Compose layered Krita documents",params:{}});
- if(comic&&scenes.length&&has("clipStudioPaint"))steps.push({action:"handoff.prepare",title:"Prepare Clip Studio Paint handoff",params:{launch:false}});
- const allLines=scenes.length?scenes.flatMap(s=>s.lines):lines;
+ }
+ if(comic&&scenes.length){
+  if(has("blender"))steps.push({action:"pages.compose",title:mode==="manhwa"?"Compose the manhwa strip in Blender (balloons + lettering)":"Compose manga pages in Blender (screentone, balloons, lettering)",params:{layout:mode}});
+  else if(has("ffmpeg"))steps.push({action:"pages.assemble",title:mode==="manhwa"?"Assemble vertical strip":"Assemble manga pages",params:{layout:mode}});
+  if(has("krita"))steps.push({action:"krita.compose",title:"Build layered Krita pages (editable balloons and lettering)",params:{}});
+  if(has("clipStudioPaint"))steps.push({action:"handoff.prepare",title:"Prepare Clip Studio Paint pages (layered PSD)",params:{launch:false}});
+ }
  if(allLines.length&&has("piper")){
   steps.push({action:"tts.lines",title:"Voice "+allLines.length+" line(s) with Piper",params:{lines:allLines}});
   if(has("ffmpeg"))steps.push({action:"audio.assemble",title:"Assemble dialogue track and subtitles",params:{gapSeconds:0.4}});
  }else if(allLines.length&&!comic)notes.push("Dialogue found but Piper is not enabled for this mode, so no voices are planned.");
- if(mode==="roblox"&&has("robloxStudio")&&scenes.length){
-  scenes.forEach((sc,i)=>{
-   const cast=sc.characters;
-   steps.push({action:"roblox.stageScene",title:"Stage scene "+(i+1)+" in Roblox Studio",params:{sceneName:"Scene"+(i+1)+"_"+sc.preset,
-    characters:cast.map((n,k)=>({name:n,position:[(k-(cast.length-1)/2)*4,3,0]})),camera:{position:[0,6,-14],lookAt:[0,3,0]},dialogue:sc.lines}});
+ if(roblox&&scenes.length){
+  const animated:number[]=[];
+  if(has("blender"))scenes.forEach((sc,i)=>{
+   const cast=castOf(sc);if(!cast.length)return;animated.push(i);
+   steps.push({action:"animation.render",title:"Animate scene "+(i+1)+" ("+sc.preset.replace("_"," ")+") in Blender, Roblox style",
+    params:{location:sc.preset,timeOfDay:sc.timeOfDay,characters:cast.map(c=>({characterId:c.id,name:c.name})),cues:sceneCues[i],lines:sc.lines}});
   });
-  notes.push("Roblox recording is manual; record the staged scene, then add a video.assemble step with the recording path.");
+  if(animated.length&&has("ffmpeg"))steps.push({action:"video.assemble",title:"Cut the finished animation with voices and subtitles",params:{burnSubtitles:true}});
+  if(has("robloxStudio"))scenes.forEach((sc,i)=>{
+   const cast=castOf(sc);if(!cast.length)return;
+   steps.push({action:"roblox.buildCutscene",title:"Build scene "+(i+1)+" as a playable cutscene in Roblox Studio",
+    params:{sceneName:"Scene"+(i+1)+"_"+sc.preset,location:sc.preset,timeOfDay:sc.timeOfDay,characters:cast.map(c=>({characterId:c.id,name:c.name})),cues:sceneCues[i],lines:sc.lines}});
+  });
+  if(has("robloxStudio"))notes.push("The Roblox Studio cutscene plays when you press Play; record it to get the Roblox-rendered cut. The Blender animation is the finished video.");
  }
  if(!steps.length)notes.push("Nothing to do: describe at least one character or a place.");
  const summary=[characters.length?characters.length+" character(s): "+characters.map(c=>c.name).join(", "):"",

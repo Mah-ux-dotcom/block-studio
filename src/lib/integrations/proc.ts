@@ -6,11 +6,11 @@ export interface RunResult { code:number|null; stdout:string; stderr:string; }
  * Run an external program for a job step: polls for cancellation every second,
  * enforces a timeout, keeps the last 20 kB of output, never uses a shell.
  */
-export function runProcess(context:DriverContext|null,command:string,args:string[],opts:{cwd?:string;timeoutMs?:number;input?:string;label?:string}={}):Promise<RunResult>{
+export function runProcess(context:DriverContext|null,command:string,args:string[],opts:{cwd?:string;timeoutMs?:number;input?:string;label?:string;env?:Record<string,string>}={}):Promise<RunResult>{
  const timeoutMs=opts.timeoutMs??30*60*1000;const label=opts.label||command;
  return new Promise((resolve,reject)=>{
   let child;
-  try{child=spawn(command,args,{cwd:opts.cwd,windowsHide:true,shell:false});}catch(e){reject(new Error("Could not launch "+label+": "+(e instanceof Error?e.message:String(e))));return;}
+  try{child=spawn(command,args,{cwd:opts.cwd,windowsHide:true,shell:false,...(opts.env?{env:{...process.env,...opts.env}}:{})});}catch(e){reject(new Error("Could not launch "+label+": "+(e instanceof Error?e.message:String(e))));return;}
   let stdout="",stderr="",cancelled=false,timedOut=false;const started=Date.now();
   child.stdout?.on("data",(c:Buffer)=>{stdout=(stdout+c.toString()).slice(-20000);});
   child.stderr?.on("data",(c:Buffer)=>{stderr=(stderr+c.toString()).slice(-20000);});

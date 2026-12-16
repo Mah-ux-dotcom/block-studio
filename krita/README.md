@@ -1,6 +1,21 @@
-# BlockTales Bridge (Krita plugin) — UNTESTED
+# BlockTales and Krita
 
-Lets BlockTales Studio build layered `.kra` documents while Krita is open.
+Krita builds layered pages from the pages the Blender composer laid out: paint layers
+(Screentone or Colour, Lines in Multiply, Frames), a vector layer of **editable balloons** and a
+vector layer of **editable lettering**, saved as `.kra`, plus Krita's own PNG render.
+
+## Headless (tested on Linux with Krita 5.2.2)
+
+Nothing to install: BlockTales runs `kritarunner` (next to `krita.exe`, or set its path on the
+integrations page) with `PYTHONPATH` pointing at this folder:
+
+    kritarunner -s kritarunner_pages -f main <request.json>
+
+On Linux without a display it is wrapped in `xvfb-run`. Not tested on Windows.
+
+## Inside a running Krita (bridge plugin, UNTESTED)
+
+Use this if your Krita has no kritarunner.
 
 1. Copy `blocktales_bridge.desktop` and the `blocktales_bridge/` folder into Krita's
    `pykrita` folder (Krita: Settings → Manage Resources → Open Resource Folder → `pykrita`).

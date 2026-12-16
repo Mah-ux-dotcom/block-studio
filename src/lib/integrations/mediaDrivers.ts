@@ -123,7 +123,8 @@ async function assembleAnimation(context:DriverContext,clipsPath:string){
  const fps=String(edl.clips[0].fps);
  await ffmpeg(context,[...inputs,...(hasDialogue?["-i",wav]:[]),"-filter_complex",graph,"-map","[vout]","-map","[ac]","-r",fps,
   "-c:v","libx264","-preset","medium","-crf","18","-pix_fmt","yuv420p","-c:a","aac","-b:a","160k","-movflags","+faststart",out],{cwd:dir,label:"animation assembly",timeoutMs:2*60*60*1000});
- await context.addOutputs("video",[out,...(edl.subtitles.length?[path.join(dir,"video.srt")]:[])]);
+ const fin=path.join(await ensureDir(path.join(context.workspace,"final","blender")),"animation.mp4");await fs.copyFile(out,fin);
+ await context.addOutputs("video",[fin,...(edl.subtitles.length?[path.join(dir,"video.srt")]:[])]);
  await context.log("Finished video: "+edl.clips.length+" clip(s), "+edl.duration.toFixed(1)+" s"+(hasDialogue?", with dialogue":", silent (no dialogue.wav)")+(burn?" and burned-in subtitles":"")+".");
 }
 

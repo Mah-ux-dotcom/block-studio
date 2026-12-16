@@ -8,7 +8,19 @@ In a Linux container: **Blender 5.3.1** (the official `bpy` Python module) with 
 a real Blender extension** from the MPFB2 source (Dec 2026), **FFmpeg 6.1**, Node 22. The app was
 started and every workflow below was driven through its HTTP API and job queue, approving each
 checkpoint. Not available in the container: Windows, the MakeHuman system asset pack, a Piper voice
-model, Krita, Roblox Studio, Clip Studio Paint and Ollama (their download hosts are blocked here).
+model, Roblox Studio, Clip Studio Paint and Ollama (their download hosts are blocked here). Krita 5.2.2
+(Linux) was installed for the Krita steps and run headless with `kritarunner`.
+
+## The three finished productions (one prompt each)
+
+| Mode | What one prompt produces | Where it lands in the job folder |
+|---|---|---|
+| **Roblox** | Voices (Piper) → dialogue track → per scene a **Roblox-style animation rendered by Blender** (blocky R15-style avatars dressed from each character, walk-ins, idle, talking mouths, head turns, gestures, blinking, camera cuts per line) → **finished MP4** with the voices and burned-in subtitles → per scene a **Roblox Studio cutscene** (set, coloured R15 rigs, actor and camera scripts with the same shot list) | `final/blender/animation.mp4`, `final/roblox/*.luau` |
+| **Manga** | MPFB characters → shots per scene with line art → **Blender page composer**: right-to-left pages, stepped B/W screentone, frames, balloons with tails on the speaker, lettering → **Krita** pages with editable balloons and lettering → **Clip Studio** layered PSD pages | `final/blender/page-NN.png`, `final/krita/page-NN.kra` + Krita's PNG, `final/clip-studio/page-NN.psd` |
+| **Manhwa** | Same, as a full-colour vertical webtoon strip (800 px wide, full-bleed wides, inset close-ups, scroll spacing) | same folders |
+
+Each layer of every page is also kept separately in `comic/page-NN/` (colour or screentone, lines,
+frames, balloons, lettering), with `comic/layout.json` describing panels, crops, balloons and text.
 
 ## What works, and how far it was verified
 
@@ -24,32 +36,39 @@ model, Krita, Roblox Studio, Clip Studio Paint and Ollama (their download hosts 
 | **Strand hair, eyes, fallback clothes** | Run on real Blender + MPFB2. When no MakeHuman hair asset matches, hair is grown as Blender hair curves from the scalp (short / medium / long, straight / wavy / curly), following the head surface, kept off the face, parented to the head bone, with Cycles' hair shader and natural melanin colours. When no eye asset is installed, eyeballs with iris and pupil are placed in MPFB's eye positions. Clothes fall back to garments shaped from MPFB's helper geometry. Hair curves render in Cycles but are not in .glb/.fbx/.obj exports (the mesh hair cap is). Eyebrows and eyelashes still need the MakeHuman assets. |
 | MPFB2 probe + asset catalogue | Probe runs on real MPFB2. Catalogue matching tested with a fixture. |
 | Manga/Manhwa panels (`panels.render`) | Run: Freestyle line layer (transparent), tone layer, preview per panel; wide/medium/close; eye/low/high angles. |
-| Pages (`pages.assemble`) | Run: manga grid pages and a 1080 px manhwa strip. |
+| **Page composer** (`pages.compose`) | Run on Blender 5.3 with real shots (café, Mara and Kai, three lines): a manga page and a manhwa strip. Pages are built as a flat Blender scene and rendered layer by layer. Screentone is made in the shader from the tone render (paper white, 20 %, 40 %, solid black, 45° dot screen). Crops keep the speakers' heads in frame. Balloons sit above the speaker with a tail toward the mouth (head positions come from the shot camera). Lettering uses Blender's font unless a font file is set. Layered PSD written per page and read back with psd-tools (names, Multiply blend, bounds, pixels). **Not yet run as a job through the app.** |
+| Pages (`pages.assemble`, older grid) | Run: manga grid pages and a 1080 px manhwa strip. Kept as the fallback when Blender is off. |
+| **Roblox animation** (`animation.render` + `video.assemble`) | Run in Blender 5.3 (Cycles): two avatars dressed from their specs walk in, talk to each other with moving mouths, head turns and gestures, and blink; the camera cuts per line (establishing, close-ups, two-shot, closing wide). Frames were cut with the voiced dialogue and subtitles through the app's own FFmpeg graph; sync checked (subtitles at 3.0 s, 4.7 s, 6.43 s after a 3 s walk-in). EEVEE is used first (needs a GPU; your iGPU) and falls back to Cycles. |
+| **Roblox Studio cutscene** (`roblox.buildCutscene`) | Luau generated, unit-tested and **compiled with luau-compile 0.7** (setup chunk plus both embedded scripts); luau-analyze reports only Roblox globals it doesn't know. Builds a blockout set, R15 rigs from HumanoidDescription with body colours and blocky hair, a server Script (walk-ins with Roblox's default R15 walk/idle animations, speech bubbles, wave/point gestures) and a camera LocalScript. **Not run in Roblox Studio.** The rig creation, animation ids and Script.Source writing are the parts to check first. |
 | **Locations** (`scene.render`) | Run, all ten rendered: street (shopfronts with glass, doors, awnings and signs; brick or plaster facades; windows with sills; sidewalks, crossing, parked cars, trees, lamps, benches, bins, hydrants), park, bedroom, living room, kitchen, classroom, office, cafe, shop, school hallway. Interiors have furniture and props (beds, sofas, bookshelves with books, desks with monitors, school desks, lockers, counters, fridge, stove, espresso machine, shelves of products). Procedural textures: brick, floorboards, tiles, wood grain, fabric, plaster, concrete, glass. Built characters are placed into the location on clear floor, facing the camera (one character) or each other (two or more), and shot wide/medium/close. In manga/manhwa mode each shot also gets separate line and tone layers that feed pages, Krita and Clip Studio. Made from simple shapes, not detailed models: they read as a styled 3D set, not photoreal. |
-| Clip Studio Paint handoff (`handoff.prepare`) | File preparation run (new folder per job, layers, canvas.json, IMPORT_GUIDE.md). Launching the app: **not tested**. CSP has no scripting API. |
+| Clip Studio Paint handoff (`handoff.prepare`) | File preparation run (new folder per job, layers, canvas.json, IMPORT_GUIDE.md). With composed pages it also copies one **layered PSD per page** (Screentone/Colour, Lines in Multiply, Frames, Balloons, Lettering). The PSD files were verified with psd-tools, **not opened in Clip Studio**. Lettering in the PSD is a raster layer; the Krita file has editable text. Launching the app: **not tested**. CSP has no scripting API. |
 | Piper (`tts.lines`) | Driver run with a **stand-in** Piper. Arguments match piper-tts 1.9 and piper.exe. **Real speech not tested.** |
 | Dialogue track + subtitles (`audio.assemble`) | Run with real FFmpeg; SRT timing checked. |
-| Video assembly (`video.assemble`) | Run with real FFmpeg: recording + dialogue + burned-in subtitles. |
-| Roblox Studio (`roblox.listStudios`, `roblox.stageScene`, `roblox.runLuau`) | MCP client run against a **fake** MCP server; Luau generation unit-tested. **Never run in Roblox Studio**; the generated Luau has not been executed by Luau. |
-| Krita (`krita.compose`) | App-side exchange tested with a stand-in. The plugin (`krita/blocktales_bridge`) is **untested** (needs Krita). |
+| Video assembly (`video.assemble`) | Run with real FFmpeg: recording + dialogue + burned-in subtitles; and rendered animation clips + dialogue (each clip's lines delayed by its intro) + subtitles. |
+| Roblox Studio (`roblox.listStudios`, `roblox.stageScene`, `roblox.runLuau`) | MCP client run against a **fake** MCP server; Luau generation unit-tested. **Never run in Roblox Studio.** |
+| Krita (`krita.compose`) | **Run with real Krita 5.2.2 (Linux, headless `kritarunner`)**: one `.kra` per composed page with paint layers (Screentone/Colour, Lines in Multiply, Frames), a vector layer of editable balloons and a vector layer of editable lettering, plus Krita's own PNG render. Krita blocks on saving vector layers unless its event loop runs first; the script now lets it run. The bridge-plugin path (inside an open Krita window) and kritarunner on Windows are **not tested**. Without composed pages it still builds one `.kra` per panel through the bridge. |
 
 ## Known limits (not implemented)
 
 - Facial expressions; poses beyond relaxed / walking / A-pose.
 - Facial-hair assets: MakeHuman's system pack has none, so a beard is reported as missing.
 - Roblox R6/R15 conversion of MPFB characters (export .fbx and use Roblox's avatar importer).
-- Recording Roblox animation: manual (OBS / Xbox Game Bar), then `video.assemble`.
+- Recording the Roblox Studio cutscene is manual (press Play, record with OBS / Xbox Game Bar), then `video.assemble` with the recording. The Blender-rendered animation needs no recording.
+- Roblox avatars use body colours and blocky hair, not catalogue clothing or accessories (those need asset ids from your account).
+- Voices in the Roblox Studio cutscene: Piper audio must be uploaded to Roblox as audio assets by you; the cutscene shows speech bubbles.
+- Lettering font: Blender's built-in font unless you set a font file (Blender integration → Lettering font); Krita uses the font family setting.
 - Tattoos, jewellery, armour.
 - Location layouts are fixed per location type (with random variation in buildings and props); there is no free-form layout from text such as "a sofa by the window".
 - Characters stand; sitting, holding props and interacting with furniture are not implemented.
-- Tone layers are smooth grey; screentone patterns are applied by hand in Clip Studio / Krita.
+- Screentone is generated from the render's brightness; hand-placed tone and effects (speed lines, sparkles) are still done in Clip Studio / Krita.
+- Balloon placement is rule-based (above the speaker, beside the head when there is no room); it does not avoid other characters, so check busy panels.
 - Clothing colour is applied as a multiply tint; patterned textures stay patterned.
 
 ## Verification commands
 
 ```
 npm run typecheck
-npm run test:unit      # 27 tests
-npm run test:python    # 8 tests (bpy-free)
+npm run test:unit      # 44 tests
+npm run test:python    # 22 tests (bpy-free; the PSD test needs numpy, psd-tools optional)
 npm run build
 ```

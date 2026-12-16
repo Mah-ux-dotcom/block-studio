@@ -99,12 +99,16 @@ async function renderPanels(context:DriverContext){
 export const LOCATIONS=["street","park","bedroom","living_room","kitchen","classroom","office","cafe","shop","hallway"] as const;
 
 /** Scene shots join the job's panel list, so pages.assemble, krita.compose and handoff.prepare use them. */
-async function appendPanels(context:DriverContext,shots:{file:string;tone?:string;lines?:string|null;flat?:string}[]){
+export interface PanelHead{name:string;x:number;y:number;mouthX:number;mouthY:number;visible:boolean}
+export interface PanelEntry{index:number;lines:string|null;tone:string;flat:string;shot?:string;scene?:number;heads?:PanelHead[];line?:{speaker:string;text:string}}
+type ShotOut={file:string;tone?:string;lines?:string|null;flat?:string;shot?:string;heads?:PanelHead[];line?:{speaker:string;text:string}};
+async function appendPanels(context:DriverContext,shots:ShotOut[]){
  const dir=await ensureDir(path.join(context.workspace,"panels"));
  const manifest=path.join(dir,"panels.json");
- const cur=await exists(manifest)?await readJson<{status?:string;panels:{index:number;lines:string|null;tone:string;flat:string}[];errors?:string[]}>(manifest):{status:"succeeded",panels:[],errors:[]};
+ const cur=await exists(manifest)?await readJson<{status?:string;panels:PanelEntry[];errors?:string[]}>(manifest):{status:"succeeded",panels:[],errors:[]};
  let index=cur.panels.reduce((m,p)=>Math.max(m,p.index),0);
- for(const s of shots)cur.panels.push({index:++index,lines:s.lines??null,tone:s.tone||s.file,flat:s.flat||s.file});
+ for(const s of shots)cur.panels.push({index:++index,lines:s.lines??null,tone:s.tone||s.file,flat:s.flat||s.file,scene:context.stepIndex+1,
+  ...(s.shot?{shot:s.shot}:{}),...(s.heads?{heads:s.heads}:{}),...(s.line?{line:s.line}:{})});
  cur.status="succeeded";
  await writeJson(manifest,cur);
 }
@@ -128,7 +132,7 @@ async function renderScene(context:DriverContext){
  const cfgPath=path.join(out,"scene-config.json");await writeJson(cfgPath,config);
  await context.log("Building location '"+preset+"' ("+config.timeOfDay+") with "+characters.length+" character(s), "+config.angles.length+" establishing angle(s) and "+config.shots.length+" shot(s).");
  await runBlender(context,["--python",script("scene_builder.py"),"--",cfgPath,out],"environment render",60*60*1000);
- const report=await readJson<{status:string;errors:string[];warnings?:string[];renders:string[];shots?:{file:string;tone?:string;lines?:string|null;flat?:string}[];blend?:string;objects?:number}>(path.join(out,"scene-report.json"));
+ const report=await readJson<{status:string;errors:string[];warnings?:string[];renders:string[];shots?:ShotOut[];blend?:string;objects?:number}>(path.join(out,"scene-report.json"));
  if(report.status!=="succeeded")throw new Error("Environment render failed: "+report.errors.join("; "));
  for(const w of report.warnings||[])await context.log(w,"warn");
  await context.addOutputs("backgrounds",report.renders);
@@ -186,6 +190,39 @@ async function renderAnimation(context:DriverContext){
  await context.log("Rendered "+report.frames+" frames ("+report.duration.toFixed(1)+" s) with "+(report.engine||"Blender")+".");
 }
 
+/** Finished manga pages / manhwa strips from the job's panels: art, lines, frames, balloons and
+ * lettering as separate layers, a finished PNG and a layered PSD per page, and layout.json for Krita. */
+async function composePages(context:DriverContext){
+ const p=context.step.params||{};
+ const manifest=path.join(context.workspace,"panels","panels.json");
+ if(!await exists(manifest))throw new Error("pages.compose needs rendered panels: run scene.render (manga/manhwa mode) first.");
+ const panels=(await readJson<{panels:PanelEntry[]}>(manifest)).panels;
+ if(!panels.length)throw new Error("pages.compose: the job has no panels.");
+ const mode=p.layout==="manhwa"||(!p.layout&&context.job.plan.mode==="manhwa")?"manhwa":"manga";
+ const settings=await readIntegrationSettings();
+ const fontPath=String(p.fontPath||settings.blender.options?.letteringFont||"");
+ const out=await ensureDir(path.join(context.workspace,"comic"));
+ const cfgPath=path.join(out,"pages.json");
+ await writeJson(cfgPath,{mode,panels,fontPath:fontPath||undefined,samples:context.job.plan.quality==="draft"?4:8});
+ await context.log("Composing "+panels.length+" panel(s) into "+(mode==="manhwa"?"a vertical manhwa strip":"right-to-left manga pages")+" with balloons and lettering.");
+ await runBlender(context,["--python",script("page_composer.py"),"--",cfgPath,out],"page composition",60*60*1000);
+ const layoutPath=path.join(out,"layout.json");
+ const report=await readJson<{status:string;errors:string[];warnings?:string[];pages:{files:Record<string,string>;psdError?:string}[]}>(layoutPath);
+ if(report.status!=="succeeded")throw new Error("Page composition failed: "+report.errors.join("; "));
+ for(const w of report.warnings||[])await context.log(w,"warn");
+ const finalDir=await ensureDir(path.join(context.workspace,"final","blender"));
+ const pngs:string[]=[],psds:string[]=[];
+ for(const pg of report.pages){
+  if(pg.psdError)await context.log("PSD not written: "+pg.psdError,"warn");
+  const png=pg.files.page;const dst=path.join(finalDir,path.basename(png));await fs.copyFile(png,dst);pngs.push(dst);
+  if(pg.files.psd)psds.push(pg.files.psd);
+ }
+ await context.addOutputs("pages",pngs);
+ if(psds.length)await context.addOutputs("psd",psds);
+ await context.addOutputs("reports",[layoutPath]);
+ await context.log("Composed "+report.pages.length+" page(s): finished PNGs in "+finalDir+(psds.length?", layered PSDs alongside the layers in "+out:"")+".");
+}
+
 registerIntegrationDriver("blender",{
  async execute(context){
   const action=context.step.action;
@@ -194,8 +231,9 @@ registerIntegrationDriver("blender",{
   if(action==="panels.render")return renderPanels(context);
   if(action==="scene.render")return renderScene(context);
   if(action==="animation.render")return renderAnimation(context);
+  if(action==="pages.compose")return composePages(context);
   const text=(context.step.title+" "+context.step.description).toLowerCase();
   if(!action&&(text.includes("probe mpfb2")||text.includes("inspect mpfb2 installation")))return probe(context);
-  throw new Error("Blender step has no supported action. Supported: mpfb.probe, character.build, panels.render, scene.render, animation.render.");
+  throw new Error("Blender step has no supported action. Supported: mpfb.probe, character.build, panels.render, scene.render, animation.render, pages.compose.");
  }
 });

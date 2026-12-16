@@ -33,6 +33,21 @@ Baseline: `main` at 349a217. Paths are relative to the repository root.
 - `blender/set_locations.py`: ten generated locations (street, park, bedroom, living room, kitchen, classroom, office, cafe, shop, hallway).
 - `src/lib/orchestrator/director.ts` + `director.test.ts`: one-prompt director.
 
+### Three finished productions (this round)
+| File | Purpose |
+|---|---|
+| blender/roblox_animation.py | Roblox-style animated scene rendered in Blender: R15-style avatars from the specs, acting, camera cuts, PNG frames |
+| blender/anim_logic.py | bpy-free: avatar looks, beat/shot plan, talking, mouth, blink |
+| blender/page_composer.py | Manga pages / manhwa strip as layered renders, finished PNG, layered PSD, layout.json |
+| blender/page_logic.py | bpy-free: page grids (right to left), webtoon strip, head-aware crops, balloon and tail placement |
+| blender/psd_writer.py | Layered PSD writer (PackBits) for Clip Studio |
+| blender/tests/test_anim_logic.py, test_page_logic.py, test_psd_writer.py | Tests |
+| src/lib/integrations/animationPlan.ts (+ test) | Timeline slices, edit decision list, FFmpeg mux graph |
+| src/lib/integrations/robloxCutscene.ts (+ test) | Roblox Studio cutscene Luau: set, rigs, actor and camera scripts |
+| src/lib/integrations/luau.ts | Safe Luau string literal (shared) |
+| krita/blocktales_bridge/pages.py | Krita pages with editable vector balloons and lettering |
+| krita/kritarunner_pages.py | Headless entry for kritarunner |
+
 ## Modified
 | File | Change |
 |---|---|
@@ -56,6 +71,8 @@ Baseline: `main` at 349a217. Paths are relative to the repository root.
 - `src/lib/integrations/handoffDrivers.ts`: panels without a line layer are handled.
 - `src/app/api/jobs/route.ts`, `src/components/StudioHome.tsx`: the director is the default planner; Ollama is optional.
 - `src/lib/characters/characterSpec.ts`: more garments (t-shirt, jeans, sweater, shorts, skirt...), hair length with colour words.
+
+- This round: `blenderDriver.ts` (animation.render, pages.compose; panels carry head positions and lines), `mediaDrivers.ts` (video.assemble cuts rendered clips), `robloxDriver.ts` (roblox.buildCutscene), `handoffDrivers.ts` (Krita pages headless or via the bridge; Clip Studio PSD pages), `actions.ts`, `catalog.ts` (lettering font, kritarunner, font family), `proc.ts` (env), `director.ts` (+ tests: three productions), `scene_builder.py` (head screen positions per shot), `krita/blocktales_bridge/bridge.py` (pages action), `krita/README.md`, docs.
 
 ## Preserved unchanged
 Job store, settings store, Ollama client, CharacterSpec parser and tests, probe catalogue, the characters/jobs/status

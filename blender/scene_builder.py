@@ -230,6 +230,20 @@ def room_bounds():
     return min(xs) + 0.35, max(xs) - 0.35, min(ys) + 0.35, max(ys) - 0.35
 
 
+def head_positions(scene, cam, placed):
+    """Where each character's head is in the frame: x, y from the top-left (0..1), for balloon tails."""
+    from bpy_extras.object_utils import world_to_camera_view  # type: ignore
+    scene.view_layers[0].update()
+    out = []
+    for p in placed:
+        v = world_to_camera_view(scene, cam, p["head"] + Vector((0, 0, 0.12)))  # head bone root is at the neck
+        mouth = world_to_camera_view(scene, cam, p["head"] + Vector((0, 0, 0.03)))
+        visible = v.z > 0 and -0.05 <= v.x <= 1.05 and -0.05 <= v.y <= 1.05
+        out.append({"name": p["name"], "x": round(v.x, 4), "y": round(1 - v.y, 4),
+                    "mouthX": round(mouth.x, 4), "mouthY": round(1 - mouth.y, 4), "visible": bool(visible)})
+    return out
+
+
 def aim(cam, target):
     cam.rotation_euler = (target - Vector(cam.location)).to_track_quat("-Z", "Y").to_euler()
 
@@ -284,7 +298,7 @@ def main():
             rig.location = (x, y, floor_height(x, y) - low)
             rig.rotation_euler = (0, 0, math.radians(facing))
             _, head = character_feet_and_head(rig, objs)
-            placed.append({"rig": rig, "head": head, "facing": facing})
+            placed.append({"rig": rig, "head": head, "facing": facing, "name": ch.get("name") or f"Character {i + 1}"})
             report["characters"].append({"name": ch.get("name"), "at": [round(x, 2), round(y, 2)], "facing": facing})
 
         scene = bpy.context.scene
@@ -356,7 +370,10 @@ def main():
             cam.data.lens = SHOT_LENS[kind]
             aim(cam, target)
             path = out / f"shot-{i:02d}.png"
-            entry = {"file": str(path), "shot": kind, "target": shot.get("target", 0)}
+            entry = {"file": str(path), "shot": kind, "target": shot.get("target", 0),
+                     "heads": head_positions(scene, cam, placed)}
+            if shot.get("line"):
+                entry["line"] = shot["line"]
             if line_art:  # separate layers for pages, Krita and Clip Studio: tone, lines, and lines-over-tone
                 layers = render_layers(scene, out / f"shot-{i:02d}", hold)
                 entry.update(layers)

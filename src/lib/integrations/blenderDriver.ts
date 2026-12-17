@@ -120,10 +120,17 @@ async function appendPanels(context:DriverContext,shots:ShotOut[],where:{locatio
  const dir=await ensureDir(path.join(context.workspace,"panels"));
  const manifest=path.join(dir,"panels.json");
  const cur=await exists(manifest)?await readJson<{status?:string;panels:PanelEntry[];errors?:string[]}>(manifest):{status:"succeeded",panels:[],errors:[]};
- let index=cur.panels.reduce((m,p)=>Math.max(m,p.index),0);
- for(const s of shots)cur.panels.push({index:++index,lines:s.lines??null,tone:s.tone||s.file,flat:s.flat||s.file,scene:context.stepIndex+1,
+ // a re-run step (resume, retry) replaces the panels it made before, in place, instead of adding copies
+ const scene=context.stepIndex+1;
+ const at=cur.panels.findIndex(p=>p.scene===scene);
+ const kept=cur.panels.filter(p=>p.scene!==scene);
+ const fresh:PanelEntry[]=[];
+ for(const s of shots)fresh.push({index:0,lines:s.lines??null,tone:s.tone||s.file,flat:s.flat||s.file,scene,
   ...(s.shot?{shot:s.shot}:{}),...(s.heads?{heads:s.heads}:{}),...(s.line?{line:s.line}:{}),
   ...(s.style?{style:s.style}:{}),...(s.render?{render:s.render}:{}),...(s.mood?{mood:s.mood}:{}),...(s.mask?{mask:s.mask}:{}),...(s.masks?{masks:s.masks}:{}),...(s.albedo?{albedo:s.albedo}:{}),...(s.linesFull?{linesFull:s.linesFull}:{}),...where});
+ const insertAt=at<0?kept.length:at; // every panel before the first old one belongs to another step
+ cur.panels=[...kept.slice(0,insertAt),...fresh,...kept.slice(insertAt)];
+ cur.panels.forEach((p,i)=>{p.index=i+1;});
  cur.status="succeeded";
  await writeJson(manifest,cur);
 }

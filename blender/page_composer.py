@@ -119,8 +119,10 @@ def image(path):
     return img
 
 
-def art_material(name, tone_path, mode, page_w, page_h, cell=7.0):
-    """Manhwa: the colour render as is. Manga: B/W screentone from the tone render's brightness."""
+def art_material(name, tone_path, mode, page_w, page_h, cell=7.0, ink=False):
+    """Manhwa: the colour art as is. Manga: B/W at page resolution. With ink=True the art is an
+    ink plan from scene_builder (grey levels: 0 solid black, 1/3 hatching, 2/3 dot tone, 1 paper);
+    otherwise screentone steps are cut from the render's brightness."""
     mat = bpy.data.materials.new(name)
     mat.use_nodes = True
     nt = mat.node_tree
@@ -134,7 +136,7 @@ def art_material(name, tone_path, mode, page_w, page_h, cell=7.0):
     if mode != "manga":
         nt.links.new(tex.outputs["Color"], em.inputs["Color"])
         return mat
-    tex.image.colorspace_settings.name = "sRGB"
+    tex.image.colorspace_settings.name = "Non-Color" if ink else "sRGB"
 
     def m(op, a, b=None, clamp=False):
         n = nt.nodes.new("ShaderNodeMath")
@@ -151,10 +153,6 @@ def art_material(name, tone_path, mode, page_w, page_h, cell=7.0):
 
     bw = nt.nodes.new("ShaderNodeRGBToBW")
     nt.links.new(tex.outputs["Color"], bw.inputs[0])
-    # linear -> perceptual brightness, then levels: paper white above 0.8, solid black below 0.1
-    light = m("POWER", bw.outputs[0], 1 / 2.2)
-    level = m("DIVIDE", m("SUBTRACT", light, 0.1), 0.7, clamp=True)
-    dark = m("SUBTRACT", 1.0, level)
     coord = nt.nodes.new("ShaderNodeTexCoord")
     sep = nt.nodes.new("ShaderNodeSeparateXYZ")
     nt.links.new(coord.outputs["Window"], sep.inputs[0])
@@ -165,6 +163,25 @@ def art_material(name, tone_path, mode, page_w, page_h, cell=7.0):
     fu = m("SUBTRACT", m("FRACT", u), 0.5)
     fv = m("SUBTRACT", m("FRACT", v), 0.5)
     dist = m("SQRT", m("ADD", m("MULTIPLY", fu, fu), m("MULTIPLY", fv, fv)))
+    if ink:
+        g = bw.outputs[0]
+        black = m("LESS_THAN", g, 1 / 6)
+        hatch_zone = m("MULTIPLY", m("SUBTRACT", 1.0, black), m("LESS_THAN", g, 0.5))
+        tone_zone = m("MULTIPLY", m("GREATER_THAN", g, 0.5), m("LESS_THAN", g, 5 / 6))
+        # hatching: parallel 45 degree pen strokes; tone: ~22% dots on the same screen
+        strokes = m("LESS_THAN", m("FRACT", m("DIVIDE", m("SUBTRACT", px, py), cell * 1.3)), 0.34)
+        dots = m("LESS_THAN", dist, 0.265)
+        ink_amt = m("ADD", m("ADD", black, m("MULTIPLY", hatch_zone, strokes)), m("MULTIPLY", tone_zone, dots), clamp=True)
+        paper = m("SUBTRACT", 1.0, ink_amt)
+        comb = nt.nodes.new("ShaderNodeCombineColor")
+        for k in range(3):
+            nt.links.new(paper, comb.inputs[k])
+        nt.links.new(comb.outputs[0], em.inputs["Color"])
+        return mat
+    # linear -> perceptual brightness, then levels: paper white above 0.8, solid black below 0.1
+    light = m("POWER", bw.outputs[0], 1 / 2.2)
+    level = m("DIVIDE", m("SUBTRACT", light, 0.1), 0.7, clamp=True)
+    dark = m("SUBTRACT", 1.0, level)
     # stepped tones like cut screentone: paper, 20%, 40%, solid black
     stepped = m("ADD", m("ADD", m("MULTIPLY", m("GREATER_THAN", dark, 0.38), 0.2),
                          m("MULTIPLY", m("GREATER_THAN", dark, 0.62), 0.2)),
@@ -274,14 +291,15 @@ def compose_page(cfg, page, n, out, font):
         img = image(src)
         focus = [(hd["x"], hd["y"]) for hd in panel.get("heads") or [] if hd.get("visible")]
         crop = P.cover_crop(img.size[0], img.size[1], w, h, focus)
-        quad(f"Panel{k}", x, y, w, h, 0.01, art_material(f"Art{k}", src, mode, W, H), art, crop)
+        quad(f"Panel{k}", x, y, w, h, 0.01, art_material(f"Art{k}", src, mode, W, H, ink=panel.get("style") == "manga"), art, crop)
         if panel.get("lines"):
             quad(f"Lines{k}", x, y, w, h, 0.02, lines_material(f"LinesMat{k}", panel["lines"]), lines_col, crop)
         if border:
             for bx, by, bw, bh in ((x - border, y - border, w + 2 * border, border), (x - border, y + h, w + 2 * border, border),
                                    (x - border, y, border, h), (x + w, y, border, h)):
                 quad(f"Frame{k}", bx, by, bw, bh, 0.03, black, frames)
-        layout["panels"].append({"index": slot["index"], "rect": [x, y, w, h], "crop": crop, "source": src, "lines": panel.get("lines")})
+        layout["panels"].append({"index": slot["index"], "rect": [x, y, w, h], "crop": crop, "source": src, "lines": panel.get("lines"),
+                                 "style": panel.get("style")})
         line = panel.get("line")
         if not line or not line.get("text"):
             continue

@@ -74,6 +74,8 @@ Baseline: `main` at 349a217. Paths are relative to the repository root.
 
 - This round: `blenderDriver.ts` (animation.render, pages.compose; panels carry head positions and lines), `mediaDrivers.ts` (video.assemble cuts rendered clips), `robloxDriver.ts` (roblox.buildCutscene), `handoffDrivers.ts` (Krita pages headless or via the bridge; Clip Studio PSD pages), `actions.ts`, `catalog.ts` (lettering font, kritarunner, font family), `proc.ts` (env), `director.ts` (+ tests: three productions), `scene_builder.py` (head screen positions per shot), `krita/blocktales_bridge/bridge.py` (pages action), `krita/README.md`, docs.
 
+- Comic styles round (2026-12-17). New: `blender/npr_logic.py` (cel shading for manhwa, ink plan for manga, focus lines; numpy, no bpy), `blender/tests/test_npr_logic.py` (6 tests). Modified: `blender/scene_builder.py` (albedo and character-mask passes, comic key/rim light, `style` option, Freestyle line-weight modifiers, bolder comic lines), `blender/page_composer.py` (manga ink plan to black / hatching / dot tone / white at page resolution), `blenderDriver.ts` (passes the mode's style to scene.render; panels carry `style` and the plain `render`), `actions.ts` (verified labels), `IMPLEMENTATION_STATUS.md`, `NEXT_STEPS.md`. Everything else preserved.
+
 ## Preserved unchanged
 Job store, settings store, Ollama client, CharacterSpec parser and tests, probe catalogue, the characters/jobs/status
 API routes, layout, styles, Next/Tailwind/TS config, CI workflow.

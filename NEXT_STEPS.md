@@ -9,7 +9,7 @@ git pull            # main
 npm install
 npm run typecheck
 npm run test:unit   # expect 44 pass
-npm run test:python # expect 23 pass (needs Python on PATH; the PSD test needs numpy)
+npm run test:python # expect 29 pass (needs Python on PATH; the PSD test needs numpy)
 npm run build
 npm run dev         # open http://127.0.0.1:3000
 ```

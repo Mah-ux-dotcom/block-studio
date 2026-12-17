@@ -5,7 +5,7 @@ blender --background --python scene_builder.py -- <scene.json> <output_dir>
 scene.json:
   {"preset": "street|park|bedroom|living_room|kitchen|classroom|office|cafe|shop|hallway",
    "timeOfDay": "day|dusk|night", "quality": "standard", "width": 1280, "height": 720,
-   "seed": 7, "lineArt": false,
+   "seed": 7, "lineArt": false, "style": "manga|manhwa|null",
    "angles": [0, 45],                       # establishing shots around the location
    "characters": [{"blend": "<built character .blend>", "name": "Mara", "spot": 0, "facing": null}],
    "shots": [{"shot": "wide|medium|close", "target": 0, "yaw": 20, "angle": "eye|low|high"}]}
@@ -14,7 +14,10 @@ Locations are generated from a set-dressing kit (procedural materials, furniture
 street props) with no downloaded assets. Characters are appended from their MPFB build
 (.blend: rig, body, clothes, hair) and stood on the floor at the location's character spots.
 Writes bg-NN.png (establishing angles), shot-NN.png (character shots), scene.blend and
-scene-report.json.
+scene-report.json. With lineArt each shot is split into tone, lines and flat layers; with a
+comic style the tone layer is restyled from extra albedo and character-mask passes
+(npr_logic.py): webtoon cel shading for manhwa, an ink plan (black / hatching / tone / white)
+for manga. The plain render is kept as shot-NN-render.png.
 """
 from __future__ import annotations
 
@@ -30,6 +33,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import bpy  # type: ignore
 from mathutils import Vector  # type: ignore
 
+import npr_logic as N  # noqa: E402
 import set_library as S  # noqa: E402
 import set_locations as L  # noqa: E402
 
@@ -182,8 +186,29 @@ def setup_lines(scene, thickness):
     ls.select_by_visibility = True
     ls.select_by_edge_types = True
     ls.select_silhouette = ls.select_border = ls.select_crease = True
-    ls.linestyle.color = (0.0, 0.0, 0.0)
-    ls.linestyle.thickness = thickness
+    style = ls.linestyle
+    style.color = (0.0, 0.0, 0.0)
+    style.thickness = thickness
+    style.thickness_position = "CENTER"
+    try:  # ink-like weight: thicker near the camera, varying with stroke direction, tapered ends
+        if not style.thickness_modifiers:
+            near = style.thickness_modifiers.new("BT_Near", "DISTANCE_FROM_CAMERA")
+            near.range_min, near.range_max = 0.8, 9.0
+            near.value_min, near.value_max = 1.6, 0.6
+            near.mapping, near.blend = "LINEAR", "MULTIPLY"
+            pen = style.thickness_modifiers.new("BT_Pen", "CALLIGRAPHY")
+            pen.orientation = math.radians(60)
+            pen.thickness_min, pen.thickness_max = thickness * 0.5, thickness * 1.6
+            pen.blend, pen.influence = "MULTIPLY", 0.35
+            taper = style.thickness_modifiers.new("BT_Taper", "ALONG_STROKE")
+            taper.mapping, taper.blend, taper.value_min, taper.value_max = "CURVE", "MULTIPLY", 0.0, 1.0
+            pts = taper.curve.curves[0].points
+            pts[0].location, pts[1].location = (0.0, 0.25), (1.0, 0.25)
+            pts.new(0.15, 1.0)
+            pts.new(0.85, 1.0)
+            taper.curve.update()
+    except Exception as exc:  # line weight is a refinement; plain lines still work
+        print("line weight modifiers skipped:", exc)
 
 
 def holdout_material():
@@ -218,6 +243,185 @@ def render_layers(scene, base, hold):
     scene.render.filepath = files.setdefault("flat", str(base) + "-flat.png")
     bpy.ops.render.render(write_still=True)
     return files
+
+
+def surface_colour(mat):
+    """(linked socket or None, RGBA) for a material's own colour, read from its shader."""
+    if not mat.use_nodes or not mat.node_tree:
+        return None, tuple(mat.diffuse_color)
+    out = next((n for n in mat.node_tree.nodes if n.type == "OUTPUT_MATERIAL" and n.is_active_output), None) \
+        or next((n for n in mat.node_tree.nodes if n.type == "OUTPUT_MATERIAL"), None)
+    if out is None or not out.inputs["Surface"].links:
+        return None, tuple(mat.diffuse_color)
+    node, seen = out.inputs["Surface"].links[0].from_node, 0
+    while node.type == "MIX_SHADER" and seen < 6:  # follow the most opaque branch
+        nxt = node.inputs[2].links or node.inputs[1].links
+        if not nxt:
+            break
+        node, seen = nxt[0].from_node, seen + 1
+    if node.type == "BSDF_HAIR_PRINCIPLED" and getattr(node, "parametrization", "") == "MELANIN":
+        r, g, b = N.melanin_srgb(node.inputs["Melanin"].default_value, node.inputs["Melanin Redness"].default_value)
+        return None, (r ** 2.2, g ** 2.2, b ** 2.2, 1.0)
+    for key in ("Base Color", "Color"):
+        sock = node.inputs.get(key)
+        if sock is not None:
+            if sock.links:
+                return sock.links[0].from_socket, tuple(sock.default_value)
+            return None, tuple(sock.default_value)
+    return None, tuple(mat.diffuse_color)
+
+
+def swap_emission(materials, colour_for):
+    """Point each material's output at an emission of colour_for(mat) -> socket|RGBA; returns undo."""
+    undo = []
+    for mat in materials:
+        if not mat.use_nodes or not mat.node_tree:
+            continue
+        nt = mat.node_tree
+        out = next((n for n in nt.nodes if n.type == "OUTPUT_MATERIAL" and n.is_active_output), None) \
+            or next((n for n in nt.nodes if n.type == "OUTPUT_MATERIAL"), None)
+        if out is None:
+            continue
+        old = out.inputs["Surface"].links[0].from_socket if out.inputs["Surface"].links else None
+        old_vol = out.inputs["Volume"].links[0].from_socket if out.inputs["Volume"].links else None
+        if old_vol is not None:
+            nt.links.remove(out.inputs["Volume"].links[0])
+        em = nt.nodes.new("ShaderNodeEmission")
+        c = colour_for(mat)
+        if isinstance(c, tuple):
+            em.inputs["Color"].default_value = c
+        else:
+            nt.links.new(c, em.inputs["Color"])
+        nt.links.new(em.outputs[0], out.inputs["Surface"])
+        undo.append((nt, out, em, old, old_vol))
+    return undo
+
+
+def restore_materials(undo):
+    for nt, out, em, old, old_vol in undo:
+        nt.nodes.remove(em)
+        if old is not None:
+            nt.links.new(old, out.inputs["Surface"])
+        if old_vol is not None:
+            nt.links.new(old_vol, out.inputs["Volume"])
+
+
+def read_png(path):
+    img = bpy.data.images.load(str(path))
+    w, h = img.size
+    buf = N.np.empty(w * h * 4, dtype=N.np.float32)
+    img.pixels.foreach_get(buf)
+    bpy.data.images.remove(img)
+    return buf.reshape(h, w, 4)[::-1]
+
+
+def write_png(path, arr):
+    h, w = arr.shape[:2]
+    if arr.ndim == 2:
+        arr = N.np.dstack([arr, arr, arr, N.np.ones_like(arr)])
+    elif arr.shape[2] == 3:
+        arr = N.np.dstack([arr, N.np.ones((h, w), dtype=N.np.float32)])
+    img = bpy.data.images.new("BT_Out", w, h, alpha=True)
+    img.pixels.foreach_set(N.np.ascontiguousarray(arr[::-1], dtype=N.np.float32).ravel())
+    img.filepath_raw = str(path)
+    img.file_format = "PNG"
+    img.save()
+    bpy.data.images.remove(img)
+
+
+def comic_key_light(scene, target, cam_loc, side=1.0):
+    """A strong side key (and a cool rim from behind) for comic shots, so light and shadow split
+    cleanly across faces the way inked and cel-shaded art draws them."""
+    key = bpy.data.objects.get("BT_ComicKey")
+    if key is None:
+        # the room's own lights become fill: dimmed, so the key decides where shadows fall
+        for light in [o for o in bpy.data.objects if o.type == "LIGHT"]:
+            light.data.energy *= 0.45
+        if scene.world and scene.world.use_nodes:
+            for node in scene.world.node_tree.nodes:
+                if node.type == "BACKGROUND":
+                    node.inputs["Strength"].default_value *= 0.5
+        key = bpy.data.objects.new("BT_ComicKey", bpy.data.lights.new("BT_ComicKey", "AREA"))
+        key.data.energy, key.data.size, key.data.color = 420.0, 0.5, (1.0, 0.95, 0.88)
+        scene.collection.objects.link(key)
+        rim = bpy.data.objects.new("BT_ComicRim", bpy.data.lights.new("BT_ComicRim", "AREA"))
+        rim.data.energy, rim.data.size, rim.data.color = 90.0, 0.4, (0.75, 0.85, 1.0)
+        scene.collection.objects.link(rim)
+    rim = bpy.data.objects["BT_ComicRim"]
+    to_cam = Vector((cam_loc.x - target.x, cam_loc.y - target.y, 0))
+    if to_cam.length < 1e-4:
+        to_cam = Vector((0, -1, 0))
+    to_cam.normalize()
+    a = math.radians(70 * side)
+    side_dir = Vector((to_cam.x * math.cos(a) - to_cam.y * math.sin(a), to_cam.x * math.sin(a) + to_cam.y * math.cos(a), 0))
+    key.location = target + side_dir * 2.2 + Vector((0, 0, 1.1))
+    rim.location = target - to_cam * 1.8 - side_dir * 0.6 + Vector((0, 0, 0.9))
+    for light in (key, rim):
+        light.rotation_euler = (target - light.location).to_track_quat("-Z", "Y").to_euler()
+
+
+def render_passes(scene, base, char_objs):
+    """Albedo (each material's own colour, unlit) and character-mask renders for comic styles."""
+    mats = {s.material for o in bpy.data.objects if o.type in {"MESH", "CURVES", "CURVE"}
+            for s in o.material_slots if s.material}
+    cast = {s.material for o in char_objs for s in o.material_slots if s.material}
+    saved = (scene.cycles.samples, scene.cycles.use_denoising, scene.render.use_freestyle, scene.world,
+             scene.view_settings.view_transform, scene.view_settings.look, scene.view_settings.exposure)
+    files = {}
+    try:
+        scene.cycles.samples, scene.cycles.use_denoising, scene.render.use_freestyle = 8, False, False
+        scene.view_settings.view_transform, scene.view_settings.exposure = "Standard", 0.0
+        try:
+            scene.view_settings.look = "None"
+        except TypeError:
+            pass
+        undo = swap_emission(mats, lambda m: (surface_colour(m)[0] or surface_colour(m)[1]))
+        try:
+            scene.render.filepath = files.setdefault("albedo", str(base) + "-albedo.png")
+            bpy.ops.render.render(write_still=True)
+        finally:
+            restore_materials(undo)
+        scene.world = None
+        undo = swap_emission(mats, lambda m: (1, 1, 1, 1) if m in cast else (0, 0, 0, 1))
+        try:
+            scene.render.filepath = files.setdefault("mask", str(base) + "-mask.png")
+            bpy.ops.render.render(write_still=True)
+        finally:
+            restore_materials(undo)
+    finally:
+        (scene.cycles.samples, scene.cycles.use_denoising, scene.render.use_freestyle, scene.world,
+         scene.view_settings.view_transform, scene.view_settings.look, scene.view_settings.exposure) = saved
+    return files
+
+
+def stylize(layers, passes, style, shot_kind, heads, seed):
+    """Replace the shot's tone layer with the comic look; mask manhwa lines to the cast."""
+    import shutil
+    tone = Path(layers["tone"])
+    plain = tone.with_name(tone.name.replace("-tone.png", "-render.png"))
+    shutil.copyfile(tone, plain)
+    lit = read_png(plain)[..., :3]
+    albedo = read_png(passes["albedo"])[..., :3]
+    mask = N.luminance(read_png(passes["mask"])[..., :3])
+    h, w = mask.shape
+    if style == "manhwa":
+        art = N.manhwa_colour(lit, albedo, mask, shot=shot_kind)
+    else:
+        vis = [hd for hd in heads if hd.get("visible")]
+        focus = (vis[0]["x"] * w, vis[0]["y"] * h) if vis else (w / 2, h * 0.4)
+        art = N.manga_levels(lit, albedo, mask, shot_kind, focus, seed)
+    write_png(tone, art)
+    lines = read_png(layers["lines"]) if layers.get("lines") else None
+    if lines is not None and (style == "manhwa" or shot_kind == "close"):
+        lines[..., 3] *= N.line_mask(mask, 3.0 * max(h, w) / 1280)  # backgrounds stay soft / clean
+        write_png(layers["lines"], lines)
+    if lines is not None:  # preview: lines over the styled art
+        rgb = art if art.ndim == 3 else N.np.dstack([art] * 3)
+        a = lines[..., 3:4]
+        write_png(layers["flat"], rgb * (1 - a) + lines[..., :3] * a)
+    else:
+        write_png(layers["flat"], art)
+    return {"render": str(plain), **passes}
 
 
 def room_bounds():
@@ -298,7 +502,8 @@ def main():
             rig.location = (x, y, floor_height(x, y) - low)
             rig.rotation_euler = (0, 0, math.radians(facing))
             _, head = character_feet_and_head(rig, objs)
-            placed.append({"rig": rig, "head": head, "facing": facing, "name": ch.get("name") or f"Character {i + 1}"})
+            placed.append({"rig": rig, "head": head, "facing": facing, "name": ch.get("name") or f"Character {i + 1}",
+                           "objs": objs})
             report["characters"].append({"name": ch.get("name"), "at": [round(x, 2), round(y, 2)], "facing": facing})
 
         scene = bpy.context.scene
@@ -311,9 +516,14 @@ def main():
         scene.render.resolution_x = int(cfg.get("width", 1280))
         scene.render.resolution_y = int(cfg.get("height", 720))
         line_art = bool(cfg.get("lineArt"))
+        style = cfg.get("style") if cfg.get("style") in ("manga", "manhwa") else None
+        if style:
+            line_art = True
+            report["style"] = style
         hold = None
         if line_art:
-            setup_lines(scene, max(1.0, scene.render.resolution_y / 600))
+            # comic styles ink bolder outlines, like the webtoon / manga references
+            setup_lines(scene, max(1.0, scene.render.resolution_y / 600) * (1.5 if style else 1.0))
             hold = holdout_material()
         cam = bpy.data.objects.new("BT_Cam", bpy.data.cameras.new("BT_Cam"))
         scene.collection.objects.link(cam)
@@ -369,6 +579,8 @@ def main():
             cam.location = clamp(target + front * dist + Vector((0, 0, ANGLE_HEIGHT.get(shot.get("angle", "eye"), 0.0))))
             cam.data.lens = SHOT_LENS[kind]
             aim(cam, target)
+            if style and placed:
+                comic_key_light(scene, target, cam.location, 1.0 if i % 2 else -1.0)
             path = out / f"shot-{i:02d}.png"
             entry = {"file": str(path), "shot": kind, "target": shot.get("target", 0),
                      "heads": head_positions(scene, cam, placed)}
@@ -376,6 +588,15 @@ def main():
                 entry["line"] = shot["line"]
             if line_art:  # separate layers for pages, Krita and Clip Studio: tone, lines, and lines-over-tone
                 layers = render_layers(scene, out / f"shot-{i:02d}", hold)
+                if style:
+                    try:
+                        passes = render_passes(scene, out / f"shot-{i:02d}",
+                                               [o for p in placed for o in p["objs"]])
+                        entry.update(stylize(layers, passes, style, kind, entry["heads"],
+                                             int(cfg.get("seed", 7)) + i))
+                        entry["style"] = style
+                    except Exception as exc:  # keep the plain layers rather than lose the shot
+                        report["warnings"].append(f"Shot {i}: {style} styling failed ({exc}); kept the plain render.")
                 entry.update(layers)
                 entry["file"] = layers["flat"]
             else:

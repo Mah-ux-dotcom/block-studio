@@ -1,6 +1,6 @@
 # Implementation status
 
-Updated: 2026-12-16. "Run" means the code was executed; anything else is labelled.
+Updated: 2026-12-17. "Run" means the code was executed; anything else is labelled.
 
 ## How it was tested
 
@@ -16,8 +16,8 @@ model, Roblox Studio, Clip Studio Paint and Ollama (their download hosts are blo
 | Mode | What one prompt produces | Where it lands in the job folder |
 |---|---|---|
 | **Roblox** | Voices (Piper) → dialogue track → per scene a **Roblox-style animation rendered by Blender** (blocky R15-style avatars dressed from each character, walk-ins, idle, talking mouths, head turns, gestures, blinking, camera cuts per line) → **finished MP4** with the voices and burned-in subtitles → per scene a **Roblox Studio cutscene** (set, coloured R15 rigs, actor and camera scripts with the same shot list) | `final/blender/animation.mp4`, `final/roblox/*.luau` |
-| **Manga** | MPFB characters → shots per scene with line art → **Blender page composer**: right-to-left pages, stepped B/W screentone, frames, balloons with tails on the speaker, lettering → **Krita** pages with editable balloons and lettering → **Clip Studio** layered PSD pages | `final/blender/page-NN.png`, `final/krita/page-NN.kra` + Krita's PNG, `final/clip-studio/page-NN.psd` |
-| **Manhwa** | Same, as a full-colour vertical webtoon strip (800 px wide, full-bleed wides, inset close-ups, scroll spacing) | same folders |
+| **Manga** | MPFB characters → shots per scene with line art and an **ink plan** (solid blacks, hatched shadows, dot tone, focus lines behind close-ups) → **Blender page composer**: right-to-left pages inked at print resolution, frames, balloons with tails on the speaker, lettering → **Krita** pages with editable balloons and lettering → **Clip Studio** layered PSD pages | `final/blender/page-NN.png`, `final/krita/page-NN.kra` + Krita's PNG, `final/clip-studio/page-NN.psd` |
+| **Manhwa** | Same, as a full-colour vertical webtoon strip (800 px wide, full-bleed wides, inset close-ups, scroll spacing) with **cel-shaded** characters (flat colour, one hard warm red-brown shadow tone, highlights, bold outlines) over a soft-focus background | same folders |
 
 **End-to-end runs through the app** (one prompt each, quality draft, the Mara and Kai prompt from the
 prompt box; every step approved through the job queue):
@@ -46,6 +46,7 @@ frames, balloons, lettering), with `comic/layout.json` describing panels, crops,
 | MPFB2 probe + asset catalogue | Probe runs on real MPFB2. Catalogue matching tested with a fixture. |
 | Manga/Manhwa panels (`panels.render`) | Run: Freestyle line layer (transparent), tone layer, preview per panel; wide/medium/close; eye/low/high angles. |
 | **Page composer** (`pages.compose`) | Run on Blender 5.3 with real shots (café, Mara and Kai, three lines): a manga page and a manhwa strip. Pages are built as a flat Blender scene and rendered layer by layer. Screentone is made in the shader from the tone render (paper white, 20 %, 40 %, solid black, 45° dot screen). Crops keep the speakers' heads in frame. Balloons sit above the speaker with a tail toward the mouth (head positions come from the shot camera). Lettering uses Blender's font unless a font file is set. Layered PSD written per page and read back with psd-tools (names, Multiply blend, bounds, pixels). Run as a job through the app in manga and manhwa mode (see below). |
+| **Comic styles** (`scene.render` in manga/manhwa mode) | Run on Blender 5.3 (Cycles) with the café, Mara and Kai, and as part of the app runs below. Each shot gets two extra quick renders, *albedo* (every material's own colour, unlit) and a *character mask*, so the lighting can be divided out (`blender/npr_logic.py`, numpy, unit-tested). A side key light and a cool rim light are placed per shot and the room's lights dimmed so faces split into light and shadow. **Manhwa:** flat colour, one hard shadow tinted warm red-brown, a darker contact shadow, glossy highlights, outlines on the characters only, the room blurred more for close-ups, and a soft glow on bright lamps. **Manga:** dark colours (black hair, dark clothes) solid black with a white sheen where light hits, shadows hatched, mid colours in dot tone, light surfaces paper white, a lighter background, and focus lines behind close-ups; the composer turns this plan into ink at page resolution. Lines get weight from Freestyle modifiers (thicker near the camera, pen-angle variation, tapered ends). The plain render is kept as `shot-NN-render.png`. `"style":"none"` in a scene.render step keeps the plain 3D look. **Limits:** it restyles 3D renders; it does not redraw anatomy, faces or gestures the way an artist does (see Known limits). |
 | Pages (`pages.assemble`, older grid) | Run: manga grid pages and a 1080 px manhwa strip. Kept as the fallback when Blender is off. |
 | **Roblox animation** (`animation.render` + `video.assemble`) | Run in Blender 5.3 (Cycles): two avatars dressed from their specs walk in, talk to each other with moving mouths, head turns and gestures, and blink; the camera cuts per line (establishing, close-ups, two-shot, closing wide). Frames were cut with the voiced dialogue and subtitles through the app's own FFmpeg graph; sync checked (subtitles at 3.0 s, 4.7 s, 6.43 s after a 3 s walk-in). EEVEE is used first (needs a GPU; your iGPU) and falls back to Cycles. |
 | **Roblox Studio cutscene** (`roblox.buildCutscene`) | Luau generated, unit-tested and **compiled with luau-compile 0.7** (setup chunk plus both embedded scripts); luau-analyze reports only Roblox globals it doesn't know. Builds a blockout set, R15 rigs from HumanoidDescription with body colours and blocky hair, a server Script (walk-ins with Roblox's default R15 walk/idle animations, speech bubbles, wave/point gestures) and a camera LocalScript. **Not run in Roblox Studio.** The rig creation, animation ids and Script.Source writing are the parts to check first. |
@@ -69,7 +70,8 @@ frames, balloons, lettering), with `comic/layout.json` describing panels, crops,
 - Tattoos, jewellery, armour.
 - Location layouts are fixed per location type (with random variation in buildings and props); there is no free-form layout from text such as "a sofa by the window".
 - Characters stand; sitting, holding props and interacting with furniture are not implemented.
-- Screentone is generated from the render's brightness; hand-placed tone and effects (speed lines, sparkles) are still done in Clip Studio / Krita.
+- Comic looks are made from 3D renders: proportions, faces and poses are the MPFB models', not stylised hand-drawn anatomy (exaggerated muscles, sharp jaws, big expressive eyes, dynamic poses as in the reference pages). Faces are smooth with no drawn features beyond what Freestyle finds. Strand hair inks as many fine strands, not as drawn locks. This is the main gap to the references; finishing passes in Clip Studio / Krita (the layered PSD and .kra) are where an artist adds it. A local AI redraw stage (Stable Diffusion with ControlNet from these renders) could close more of the gap but is not implemented and would be slow on an iGPU.
+- Speed lines for action, sparkles and sound effects (SFX lettering) are not generated; focus lines are, behind manga close-ups.
 - Balloon placement is rule-based (above the speaker, beside the head when there is no room); it does not avoid other characters, so check busy panels.
 - Clothing colour is applied as a multiply tint; patterned textures stay patterned.
 
@@ -78,6 +80,6 @@ frames, balloons, lettering), with `comic/layout.json` describing panels, crops,
 ```
 npm run typecheck
 npm run test:unit      # 44 tests
-npm run test:python    # 23 tests (bpy-free; the PSD test needs numpy, psd-tools optional)
+npm run test:python    # 29 tests (bpy-free; the PSD test needs numpy, psd-tools optional)
 npm run build
 ```

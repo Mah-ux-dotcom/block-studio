@@ -413,57 +413,6 @@ def _shot_camera(beat, marks, heads, loc, bounds):
     return start, clamp(start.lerp(target, 0.08)), target, 45
 
 
-def _blocked(scene, depsgraph, target, pos, skip):
-    """True when set geometry (not a character) sits between the shot target and the camera.
-    Rays leave from the target and from points beside and below it, so a pole beside the
-    line of sight also counts."""
-    view = pos - target
-    dist = view.length
-    if dist < 1e-3:
-        return False
-    side = view.cross(Vector((0, 0, 1)))
-    side = side.normalized() * 0.35 if side.length > 1e-6 else Vector()
-    for off in (Vector(), side, -side, Vector((0, 0, -0.6))):
-        origin = target + off
-        ray = pos - origin
-        left = ray.length
-        direction = ray.normalized()
-        while left > 0.05:
-            hit, loc, _n, _i, obj, _m = scene.ray_cast(depsgraph, origin, direction, distance=left)
-            if not hit:
-                break
-            if obj is not None and (obj.name in skip or (obj.parent and obj.parent.name in skip)):
-                step = (loc - origin).length + 0.02
-                origin = origin + direction * step
-                left -= step
-                continue
-            return True
-    return False
-
-
-def unblock_camera(scene, target, pos, skip, also=()):
-    """Swing the camera around the target (and then pull it in) until nothing in the set
-    hides the subject (and the other points in `also`, e.g. every head in a two-shot).
-    Returns the new position, or the original if no clear view is found."""
-    depsgraph = bpy.context.evaluated_depsgraph_get()
-    def blocked(cand):
-        return any(_blocked(scene, depsgraph, t, cand, skip) for t in (target, *also))
-    if not blocked(pos):
-        return pos
-    rel = pos - target
-    for deg in (15, -15, 30, -30, 45, -45, 65, -65, 90, -90):
-        a = math.radians(deg)
-        cand = target + Vector((rel.x * math.cos(a) - rel.y * math.sin(a),
-                                rel.x * math.sin(a) + rel.y * math.cos(a), rel.z))
-        if not blocked(cand):
-            return cand
-    for k in (0.75, 0.55, 0.4):
-        cand = target + rel * k
-        if not blocked(cand):
-            return cand
-    return pos
-
-
 def key_camera(cam, frame, pos, target, lens):
     cam.location = pos
     cam.rotation_euler = (target - pos).to_track_quat("-Z", "Y").to_euler()
@@ -573,7 +522,8 @@ def main():
             f0 = int(round(b["start"] * fps)) + 1
             f1 = max(f0, int(round(b["end"] * fps)))
             p0, p1, target, lens = shot_camera(b, [c["mark"] for c in cast], heads, loc, bounds, vertical)
-            fixed = unblock_camera(scene, target, p0, skip, heads if b["shot"] != "close" else ())
+            fixed = SB.unblock_camera(scene, target, p0, lambda o: o.name in skip or (o.parent is not None and o.parent.name in skip),
+                                      heads if b["shot"] != "close" else ())
             if fixed is not p0:
                 p1 = fixed + (p1 - p0)
                 p0 = fixed

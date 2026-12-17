@@ -172,6 +172,17 @@ class CleanRound4(unittest.TestCase):
         self.assertLess(out[:10, :10].std(), rgb[:10, :10].std() * 0.5)
         self.assertTrue(np.allclose(out[28:32, 28:32], rgb[28:32, 28:32], atol=1e-4))
 
+    def test_background_stays_sharp(self):
+        """Clearing texture must not blur: a thin drawn detail line in the background survives."""
+        rng = np.random.default_rng(1)
+        rgb = np.clip(0.65 + rng.normal(0, 0.03, (60, 60, 3)), 0, 1).astype(np.float32)
+        rgb[:, 30:32] = 0.35                      # a 2 px painted detail line
+        cast = np.zeros((60, 60), np.float32)
+        out = F.clean_background(F.clean_colour(rgb, saturation=1.0, contrast=1.0), cast)
+        contrast = out[:, 26:28].mean() - out[:, 30:32].mean()
+        self.assertGreater(contrast, 0.22)        # was ~0.3 in the input: the line keeps most of its contrast
+        self.assertLess(out[5:25, 2:20].std(), rgb[5:25, 2:20].std())  # and the grain is still reduced
+
     def test_scene_lines_ink_the_background(self):
         rgb = np.full((80, 80, 3), 0.7, np.float32)
         rgb[:, 40:] = 0.55                        # a soft painted wall edge

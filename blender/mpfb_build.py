@@ -217,8 +217,72 @@ def aim_bone(rig, bone_name, world_direction):
 def _turn_local(rig, pb, axis, degrees):
     """Rotate a pose bone about one of its own axes ('X' bend, 'Y' twist) around its head."""
     from mathutils import Matrix  # type: ignore
+    bpy.context.view_layer.update()  # pb.matrix is stale right after an assignment until the pose updates
     pb.matrix = pb.matrix @ Matrix.Rotation(math.radians(degrees), 4, axis)
     bpy.context.view_layer.update()
+
+
+def _dir(rig, pb):
+    return (rig.matrix_world @ pb.tail - rig.matrix_world @ pb.head).normalized()
+
+
+def close_fingers(rig, side, keep=0.3):
+    """Bring the fingers together: a rest pose spreads them like a star, which reads as a claw once curled.
+    Each finger's base turns about its own spread axis (Z) toward the middle finger until only `keep` of
+    its spread is left. The direction is measured, so any rig orientation works."""
+    mid = rig.pose.bones.get(f"finger3-1.{side}")
+    if mid is None:
+        return {}
+    out = {}
+    for f in (2, 4, 5):
+        pb = rig.pose.bones.get(f"finger{f}-1.{side}")
+        if pb is None:
+            continue
+        spread = math.degrees(_dir(rig, pb).angle(_dir(rig, mid)))
+        if spread < 2:
+            continue
+        _turn_local(rig, pb, "Z", 3)
+        sign = -1 if math.degrees(_dir(rig, pb).angle(_dir(rig, mid))) > spread else 1
+        _turn_local(rig, pb, "Z", -3)
+        turn = sign * min(spread * (1 - keep), 20)
+        _turn_local(rig, pb, "Z", turn)
+        out[f] = round(turn, 1)
+    return out
+
+
+def tuck_thumb(rig, side, share=0.65, limit=40):
+    """Rest the thumb along the side of the index finger instead of hooking out from the palm: a small
+    search over the thumb's first two joints (bend X, spread Z) for the turn that brings its tip nearest
+    the index finger's middle knuckle, applied part way (`share`) so the hand stays loose rather than
+    pinching. Returns the turns and the tip's distance to that knuckle before and after, in hand widths."""
+    tip = rig.pose.bones.get(f"finger1-3.{side}")
+    knuckle = rig.pose.bones.get(f"finger2-2.{side}")
+    index, pinky = rig.pose.bones.get(f"finger2-1.{side}"), rig.pose.bones.get(f"finger5-1.{side}")
+    joints = [pb for pb in (rig.pose.bones.get(f"finger1-{j}.{side}") for j in (1, 2)) if pb is not None]
+    if not (tip and knuckle and joints and index and pinky):
+        return None
+    w = rig.matrix_world
+    width = max(((w @ pinky.head) - (w @ index.head)).length, 1e-4)
+
+    def gap():
+        return ((w @ tip.tail) - (w @ knuckle.head)).length / width
+
+    before = gap()
+    turns = []
+    for pb in joints:  # base joint first, then the next with the base already placed
+        start = pb.matrix.copy()
+        best = (gap(), 0, 0)
+        for x in range(-limit, limit + 1, 5):
+            for z in range(-limit, limit + 1, 5):
+                pb.matrix = start
+                _turn_local(rig, pb, "X", x)
+                _turn_local(rig, pb, "Z", z)
+                best = min(best, (gap(), x, z))
+        pb.matrix = start
+        _turn_local(rig, pb, "X", best[1] * share)
+        _turn_local(rig, pb, "Z", best[2] * share)
+        turns.append((round(best[1] * share, 1), round(best[2] * share, 1)))
+    return {"turns": turns, "gap_before": round(before, 2), "gap_after": round(gap(), 2)}
 
 
 def relax_hands(rig, side):
@@ -258,18 +322,17 @@ def relax_hands(rig, side):
     _turn_local(rig, index, "X", 15)
     sign = 1 if inward() < before else -1
     _turn_local(rig, index, "X", -15)
+    closed = close_fingers(rig, side)
     curled = 0
-    for f in (2, 3, 4, 5):
-        for j, a in ((1, 5), (2, 18), (3, 12)):
+    for f in (2, 3, 4, 5):  # an even rest curl that deepens a little toward the little finger
+        for j, a in ((1, 8), (2, 20), (3, 12)):
             pb = rig.pose.bones.get(f"finger{f}-{j}.{side}")
             if pb is not None:
-                _turn_local(rig, pb, "X", sign * (a + (f - 2) * 3))
+                _turn_local(rig, pb, "X", sign * (a + (f - 2) * 4))
                 curled += 1
-    for j, a in ((2, 10), (3, 12)):  # thumb: just off straight
-        pb = rig.pose.bones.get(f"finger1-{j}.{side}")
-        if pb is not None:
-            _turn_local(rig, pb, "X", sign * a)
-    return {"twist_degrees": round(twist, 1), "curl_sign": sign, "joints_curled": curled}
+    thumb = tuck_thumb(rig, side)
+    return {"twist_degrees": round(twist, 1), "curl_sign": sign, "joints_curled": curled,
+            "spread_closed": closed, "thumb": thumb}
 
 
 # Target world directions per bone, applied parent -> child. Character faces -Y,

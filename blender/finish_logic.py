@@ -63,7 +63,7 @@ def guided(rgb, r=4, eps=0.004):
     return np.clip(out, 0, 1)
 
 
-def clean_colour(rgb, r=4, eps=0.004, saturation=1.12, contrast=1.06):
+def clean_colour(rgb, r=2, eps=0.002, saturation=1.12, contrast=1.06):
     """The finished colour layer: smoothed (guided), a little more saturated and contrasty, as inked
     and coloured webtoon panels are."""
     sm = guided(rgb, r, eps)
@@ -173,9 +173,10 @@ def ink(rgb, contour=None, strength=1.0, sigma=0.9, k=1.6, threshold=0.016, min_
     return alpha.astype(np.float32)
 
 
-def clean_background(rgb, cast, r=6, eps=0.006):
-    """Flatten the background's painted texture (stone grain, brush noise) into clean areas, keeping its
-    edges and broad light; the characters (cast) keep the lighter smoothing of clean_colour."""
+def clean_background(rgb, cast, r=3, eps=0.0015):
+    """Clear the background's painted texture (stone grain, brush noise) while keeping it sharp: a small
+    radius and a low eps flatten grain inside areas but leave every drawn edge and line, so a wide shot
+    reads as clean line art rather than a blurred photo. The characters (cast) keep clean_colour alone."""
     if cast is None:
         return rgb
     flat = guided(rgb, r, eps)

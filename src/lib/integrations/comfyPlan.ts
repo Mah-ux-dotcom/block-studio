@@ -45,6 +45,25 @@ const SHOT: Record<string, string> = {
 };
 
 const TIME: Record<string, string> = { day: "daytime, sunlight", dusk: "sunset, golden hour", night: "night, city lights" };
+/** Indoors the light words must not open the room up to a sky or a city. */
+const TIME_INDOOR: Record<string, string> = { day: "indoors, daylight", dusk: "indoors, warm evening light", night: "indoors, night, dark room, dim warm lamp light, dark windows" };
+const INDOOR_NEGATIVE = "outdoors, cityscape, skyline, sky, street";
+const NIGHT_INDOOR_NEGATIVE = "sunlight, daytime, bright sky, sunset";
+
+/** Location presets that are rooms (the rest are outside). */
+export function isIndoor(location?: string): boolean {
+ return !!location && /^(hallway|classroom|cafe|shop|office|kitchen|living_room|bedroom)$/.test(location);
+}
+
+/** Wide shots: figures are small, so hair-length words make stray locks; keep colour and style only. */
+export function wideShotTags(tags: string): string {
+ return tags.replace(/\b(?:long|medium|short)\s+hair\b/g, "hair");
+}
+
+/** Redraw strength per panel: wide shots are redrawn less, so small figures keep Blender's shapes. */
+export function panelDenoise(base: number, shot?: string): number {
+ return shot === "wide" ? Math.max(0.2, Math.round((base - 0.13) * 100) / 100) : base;
+}
 
 export interface RedrawPanel {
  shot?: string; heads?: { name: string; visible?: boolean }[]; line?: { speaker: string; text: string };
@@ -54,13 +73,16 @@ export interface RedrawPanel {
 /** Positive and negative prompt for one panel. `cast` maps character names to their tags. */
 export function panelPrompt(mode: ComicMode, panel: RedrawPanel, cast: Record<string, string>, extra = "") {
  const style = STYLE[mode];
+ const indoor = isIndoor(panel.location);
  const visible = (panel.heads || []).filter(h => h.visible !== false).map(h => h.name);
  const names = visible.length ? visible : panel.line ? [panel.line.speaker] : [];
- const people = names.map(n => cast[n]).filter(Boolean);
+ const wide = panel.shot === "wide";
+ const people = names.map(n => cast[n]).filter(Boolean).map(t => wide ? wideShotTags(t) : t);
  const count = people.length > 1 ? `${people.length}people` : "";
  const parts = [style.positive, SHOT[panel.shot || "medium"] || SHOT.medium, count, ...people.map(p => `(${p})`),
-  panel.location ? panel.location.replace(/_/g, " ") : "", panel.timeOfDay ? TIME[panel.timeOfDay] || "" : "", extra];
- return { positive: parts.filter(Boolean).join(", "), negative: style.negative };
+  panel.location ? panel.location.replace(/_/g, " ") : "", panel.timeOfDay ? (indoor ? TIME_INDOOR : TIME)[panel.timeOfDay] || "" : indoor ? "indoors" : "", extra];
+ const negative = [style.negative, indoor ? INDOOR_NEGATIVE : "", indoor && panel.timeOfDay === "night" ? NIGHT_INDOOR_NEGATIVE : ""].filter(Boolean).join(", ");
+ return { positive: parts.filter(Boolean).join(", "), negative };
 }
 
 /** ComfyUI lists a combo input either as [options] or, in newer versions, as ["COMBO", {options}]. */

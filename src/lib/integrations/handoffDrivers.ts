@@ -7,7 +7,7 @@ import { dataRoot, ensureDir, exists, readJson, writeJson } from "../jobs/worksp
 import { runProcess, tail } from "./proc";
 import type { DriverContext } from "../jobs/worker";
 import { ComfyClient, pngSize } from "./comfyClient";
-import { panelPrompt, pickModel, redrawQuality, redrawWorkflow, workingSize, type ComicMode } from "./comfyPlan";
+import { panelDenoise, panelPrompt, pickModel, redrawQuality, redrawWorkflow, workingSize, type ComicMode } from "./comfyPlan";
 import type { PanelEntry as JobPanel } from "./blenderDriver";
 
 interface PanelEntry{index:number;lines:string|null;tone:string;flat:string;redraw?:string;blender?:{tone:string;lines:string|null}}
@@ -277,7 +277,7 @@ async function kritaRedraw(context:DriverContext){
  const cast:Record<string,string>={};
  for(const c of (Array.isArray(p.characters)?p.characters:[]) as {name?:string;tags?:string}[])if(c.name&&c.tags)cast[c.name]=c.tags;
  const keepLines=o.redrawKeepLines==="yes";
- await context.log("Redrawing "+doc.panels.length+" panel(s) in Krita's AI engine ("+client.base+"): "+checkpoint+(controlnet?" + "+controlnet:"")+", strength "+denoise+", "+q.steps+" steps at "+q.longSide+" px.");
+ await context.log("Redrawing "+doc.panels.length+" panel(s) in Krita's AI engine ("+client.base+"): "+checkpoint+(controlnet?" + "+controlnet:"")+", strength "+denoise+" (wide shots "+panelDenoise(denoise,"wide")+"), "+q.steps+" steps at "+q.longSide+" px.");
  const dir=await ensureDir(path.join(context.workspace,"panels","redraw"));
  const stacks:{index:number;render:string;lines:string|null;redraw:string;kra:string}[]=[];
  const kraDir=await ensureDir(path.join(context.workspace,"final","krita","panels"));
@@ -291,7 +291,7 @@ async function kritaRedraw(context:DriverContext){
   const linesName=controlnet&&base.lines&&await exists(base.lines)?await client.upload(base.lines,tag+"-lines.png"):null;
   const prompt=panelPrompt(mode,panel,cast,String(o.redrawPrompt||""));
   const wf=redrawWorkflow({checkpoint,controlnet,colourImage:colourName,linesImage:linesName,positive:prompt.positive,negative:prompt.negative,
-   width:ws.width,height:ws.height,outWidth:size.width,outHeight:size.height,seed:1000+panel.index,steps:q.steps,cfg:6.5,denoise,
+   width:ws.width,height:ws.height,outWidth:size.width,outHeight:size.height,seed:1000+panel.index,steps:q.steps,cfg:6.5,denoise:panelDenoise(denoise,panel.shot),
    lineStrength:0.85,prefix:tag});
   const started=Date.now();
   const id=await client.queue(wf);

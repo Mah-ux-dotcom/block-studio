@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import { characterTags, comboOptions, panelPrompt, pickModel, redrawWorkflow, workingSize } from "./comfyPlan";
+import { characterTags, isIndoor, panelDenoise, wideShotTags, comboOptions, panelPrompt, pickModel, redrawWorkflow, workingSize } from "./comfyPlan";
 import { ComfyClient, pngSize } from "./comfyClient";
 import { compatibleControlNets } from "./handoffDrivers";
 // @ts-expect-error plain JS test helper
@@ -71,4 +71,17 @@ test("ComfyUI client: clear errors when the server is missing or refuses",async(
  await assert.rejects(new ComfyClient("http://127.0.0.1:9",2000).ping(),/Cannot reach ComfyUI/);
  const fake=await startFakeComfy({failPrompt:true});
  try{await assert.rejects(new ComfyClient(fake.url).queue({}),/answered 400/);}finally{fake.server.close();}
+});
+
+test("redraw fixes: indoor night, wide-shot hair, wide-shot strength",()=>{
+ const cafe=panelPrompt("manhwa",{shot:"medium",location:"cafe",timeOfDay:"night"},{});
+ assert.doesNotMatch(cafe.positive,/city lights/);assert.match(cafe.positive,/dark room/);
+ assert.match(cafe.negative,/skyline/);assert.match(cafe.negative,/sunlight/);
+ const street=panelPrompt("manhwa",{shot:"medium",location:"street",timeOfDay:"night"},{});
+ assert.match(street.positive,/city lights/);assert.doesNotMatch(street.negative,/skyline/);
+ assert.ok(isIndoor("living_room"));assert.ok(!isIndoor("park"));
+ const wide=panelPrompt("manhwa",{shot:"wide",heads:[{name:"Mara"}]},{Mara:"1girl, red long hair, wavy hair"});
+ assert.match(wide.positive,/\(1girl, red hair, wavy hair\)/);
+ assert.equal(wideShotTags("1boy, black short hair"),"1boy, black hair");
+ assert.equal(panelDenoise(0.58,"wide"),0.45);assert.equal(panelDenoise(0.58,"close"),0.58);assert.equal(panelDenoise(0.25,"wide"),0.2);
 });

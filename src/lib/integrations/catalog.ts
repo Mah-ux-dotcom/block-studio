@@ -16,7 +16,9 @@ export const INTEGRATIONS: IntegrationDefinition[] = [
  {key:"redrawControlNet",label:"Line-art ControlNet",placeholder:"empty: one with lineart in its name",help:"ControlNet that makes the drawing follow Blender's Line Art."},
  {key:"redrawStrength",label:"Redraw strength (0.2–0.9)",placeholder:"0.58 manhwa / 0.62 manga",help:"Higher: more redrawn, less like the 3D render; lower: closer to Blender."},
  {key:"redrawKeepLines",label:"Keep Blender lines over the redraw",placeholder:"no / yes",help:"yes: Blender's Line Art is laid over the redrawn panels."},
- {key:"redrawPrompt",label:"Extra style words",placeholder:"e.g. dramatic lighting, thick outlines",help:"Added to every panel's prompt."}]},
+ {key:"redrawPrompt",label:"Extra style words",placeholder:"e.g. dramatic lighting, thick outlines",help:"Added to every panel's prompt."},
+ {key:"redrawFinish",label:"Finish the redraw (clean ink + colour layers)",placeholder:"on / off",help:"on: each redrawn panel is split into clean line art and cleaned colour, plus flats, shadow and highlight layers for Krita and Clip Studio; the pages put the ink on its own Lines layer."},
+ {key:"redrawLineWeight",label:"Ink line weight",placeholder:"1.25",help:"Thicker (1.6) or finer (0.9) lines from the finishing pass."}]},
 { id:"piper",name:"Piper TTS",purpose:"Local text-to-speech for dialogue and narration.",modes:["roblox","custom"],setup:["Install Piper: the Windows release (piper.exe) or pip install piper-tts.","Download a voice: both the .onnx and its .onnx.json (e.g. en_US-lessac-medium) from the rhasspy/piper-voices page on Hugging Face.","Set the voice model path below (keep the .onnx.json next to it)."],testKind:"executable",defaultCommand:"piper",options:[{key:"voiceModel",label:"Voice model (.onnx)",placeholder:"C:\\voices\\en_US-lessac-medium.onnx",help:"Default voice for dialogue lines."}]},
 { id:"ffmpeg",name:"FFmpeg",purpose:"Video/audio assembly, subtitles, mixing and page/strip output.",modes:["roblox","manga","manhwa","custom"],setup:["Install a full FFmpeg build.","Set ffmpeg.exe path or add it to PATH."],testKind:"executable",defaultCommand:"ffmpeg"}
 ];

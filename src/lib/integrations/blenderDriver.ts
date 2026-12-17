@@ -9,7 +9,7 @@ import { listSets, setSlug, setsDir } from "../sets/library";
 import { fetchSource, parseSource } from "../sets/sources";
 import { estimateTimeline, sliceTimeline, type ClipInfo, type Cue } from "./animationPlan";
 
-const script=(name:string)=>path.resolve(process.cwd(),"blender",name);
+export const script=(name:string)=>path.resolve(process.cwd(),"blender",name);
 const uuid=/^[a-f0-9-]{36}$/i;
 const charactersDir=()=>path.join(dataRoot(),"characters");
 export const buildsDir=(characterId:string)=>{if(!uuid.test(characterId))throw new Error("Invalid character id.");return path.join(charactersDir(),"builds",characterId);};
@@ -20,7 +20,7 @@ async function blenderExecutable(){
 }
 
 /** Run a BlockTales Blender script headless. Never uses --factory-startup: that would disable MPFB2. */
-async function runBlender(context:DriverContext,args:string[],label:string,timeoutMs:number){
+export async function runBlender(context:DriverContext,args:string[],label:string,timeoutMs:number){
  const exe=await blenderExecutable();
  const r=await runProcess(context,exe,["--background",...args],{timeoutMs,label:"Blender ("+label+")"});
  if(r.code!==0)throw new Error("Blender exited with code "+r.code+" during "+label+". Output: "+tail(r.stdout+r.stderr));

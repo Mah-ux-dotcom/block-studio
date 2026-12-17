@@ -1,0 +1,90 @@
+"""Split redrawn panels into comic layers (runs inside Blender for its PNG reader and numpy).
+
+  blender --background --python finish_panels.py -- <request.json>
+
+request.json: {"panels": [{"index": 1, "redraw": "<AI redraw png>", "lines": "<Blender lines png|null>",
+"out": "<folder>"}], "lineWeight": 1.25, "saturation": 1.12}
+Writes per panel, in its folder: ink.png (black lines on transparent), colour.png (clean colour, no lines),
+flats.png, shadow.png (tint on transparent, for Multiply), highlight.png (white on transparent, for Screen)
+and finished.png (lines over colour). Writes finish-result.json next to the request.
+"""
+from __future__ import annotations
+
+import json
+import sys
+import traceback
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+import bpy  # type: ignore
+import numpy as np
+
+import finish_logic as F  # noqa: E402
+
+
+def read_png(path):
+    img = bpy.data.images.load(str(path))
+    w, h = img.size
+    buf = np.empty(w * h * 4, dtype=np.float32)
+    img.pixels.foreach_get(buf)
+    bpy.data.images.remove(img)
+    return buf.reshape(h, w, 4)[::-1]
+
+
+def write_png(path, rgba):
+    h, w = rgba.shape[:2]
+    if rgba.shape[2] == 3:
+        rgba = np.dstack([rgba, np.ones((h, w), np.float32)])
+    img = bpy.data.images.new("BT_Finish", w, h, alpha=True)
+    img.pixels.foreach_set(np.ascontiguousarray(rgba[::-1], dtype=np.float32).ravel())
+    img.filepath_raw = str(path)
+    img.file_format = "PNG"
+    img.save()
+    bpy.data.images.remove(img)
+
+
+def layer(colour, alpha):
+    h, w = alpha.shape
+    return np.dstack([np.broadcast_to(np.array(colour, np.float32), (h, w, 3)), alpha]).astype(np.float32)
+
+
+def finish(panel, opts):
+    out = Path(panel["out"])
+    out.mkdir(parents=True, exist_ok=True)
+    rgb = read_png(panel["redraw"])[..., :3]
+    contour = None
+    if panel.get("lines") and Path(panel["lines"]).exists():
+        bl = read_png(panel["lines"])
+        if bl.shape[:2] == rgb.shape[:2]:
+            contour = bl[..., 3]
+    ink = F.ink(rgb, contour, weight=float(opts.get("lineWeight", 1.25)))
+    colour = F.clean_colour(rgb, saturation=float(opts.get("saturation", 1.12)))
+    cel = F.cel(rgb)
+    files = {
+        "ink": out / "ink.png", "colour": out / "colour.png", "flats": out / "flats.png",
+        "shadow": out / "shadow.png", "highlight": out / "highlight.png", "finished": out / "finished.png",
+    }
+    write_png(files["ink"], layer((0.0, 0.0, 0.0), ink))
+    write_png(files["colour"], colour)
+    write_png(files["flats"], cel["flats"])
+    write_png(files["shadow"], layer(cel["shadowTint"], cel["shadow"]))
+    write_png(files["highlight"], layer((1.0, 1.0, 1.0), cel["highlight"]))
+    write_png(files["finished"], F.composite(colour, ink))
+    return {"index": panel["index"], **{k: str(v) for k, v in files.items()},
+            "inkCoverage": round(float((ink > 0.5).mean()), 4)}
+
+
+def main():
+    req_path = Path(sys.argv[sys.argv.index("--") + 1])
+    req = json.loads(req_path.read_text(encoding="utf8"))
+    try:
+        result = {"ok": True, "panels": [finish(p, req) for p in req["panels"]]}
+    except Exception as exc:
+        result = {"ok": False, "error": f"{type(exc).__name__}: {exc}", "traceback": traceback.format_exc()[-3000:]}
+    (req_path.parent / "finish-result.json").write_text(json.dumps(result, indent=2), encoding="utf8")
+    print("FINISH_STATUS=" + ("ok" if result["ok"] else "failed"))
+
+
+if __name__ == "__main__":
+    main()

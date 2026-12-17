@@ -8,9 +8,10 @@ import { runProcess, tail } from "./proc";
 import type { DriverContext } from "../jobs/worker";
 import { ComfyClient, pngSize } from "./comfyClient";
 import { panelDenoise, panelPrompt, pickModel, redrawQuality, redrawWorkflow, workingSize, type ComicMode } from "./comfyPlan";
-import type { PanelEntry as JobPanel } from "./blenderDriver";
+import { runBlender, script as blenderScript, type PanelEntry as JobPanel } from "./blenderDriver";
 
-interface PanelEntry{index:number;lines:string|null;tone:string;flat:string;redraw?:string;blender?:{tone:string;lines:string|null}}
+interface PanelEntry{index:number;lines:string|null;tone:string;flat:string;redraw?:string;blender?:{tone:string;lines:string|null};
+ finish?:{ink:string;colour:string;flats:string;shadow:string;highlight:string;finished:string;raw:string}}
 async function panelLayers(context:DriverContext){
  const manifest=path.join(context.workspace,"panels","panels.json");
  if(!await exists(manifest))throw new Error("This step needs rendered panels: run a Blender panels.render step first.");
@@ -57,7 +58,10 @@ async function clipHandoff(context:DriverContext){
  for(const p of panels){
   const dir=await ensureDir(path.join(target,"panel-"+String(p.index).padStart(2,"0")));
   const tone=p.blender?.tone||p.tone,lines=p.blender?.lines??p.lines;
-  for(const [layer,src] of [["1-tone",tone],["2-lines",lines],["3-redraw",p.redraw]] as const){if(!src||!await exists(src))continue;const dst=path.join(dir,layer+".png");await fs.copyFile(src,dst);files.push(dst);}
+  const f=p.finish;
+  const layers:[string,string|null|undefined][]=f?[["1-tone",tone],["2-lines",lines],["3-redraw",f.raw],["4-flats",f.flats],["5-shadow-multiply",f.shadow],["6-highlight-screen",f.highlight],["7-colour",f.colour],["8-ink",f.ink]]
+   :[["1-tone",tone],["2-lines",lines],["3-redraw",p.redraw]];
+  for(const [layer,src] of layers){if(!src||!await exists(src))continue;const dst=path.join(dir,layer+".png");await fs.copyFile(src,dst);files.push(dst);}
  }
  // composed pages (pages.compose): one layered PSD per page opens directly in Clip Studio Paint
  const comic=path.join(context.workspace,"comic");const psds:string[]=[];
@@ -82,7 +86,8 @@ async function clipHandoff(context:DriverContext){
   "3. File → Shortcut settings → Auto actions → give `Finish` a shortcut, e.g. Ctrl+Shift+F9.",
   "4. In BlockTales, Studios & integrations → Clip Studio Paint: set Open pages = yes and Auto Action shortcut = Ctrl+Shift+F9.",
   "Next jobs open the pages in Clip Studio and press the shortcut once per page. Save each page yourself (.clip) after checking it.","",
-  "## Per panel (folder panel-NN)","With AI redraw on, `3-redraw.png` is the redrawn panel (the pages already use it); `1-tone.png` and `2-lines.png` are Blender's originals for reference or to paint details back.","1. File → Import → Image… → `1-tone.png`. Set the layer's Expression colour to Gray; use it as the tone base.",
+  "## Per panel (folder panel-NN)","With AI redraw on, `3-redraw.png` is the redrawn panel; `1-tone.png` and `2-lines.png` are Blender's originals for reference or to paint details back.",
+  "With finishing on, the redraw is also split as an artist colours: `4-flats.png` (one colour per area; use it as the fill reference layer), `5-shadow-multiply.png` (set the layer to Multiply), `6-highlight-screen.png` (Screen), `7-colour.png` (the cleaned colour the pages use) and `8-ink.png` (the line art: black on transparent; set its Expression colour to Gray or turn it into a vector layer with Layer → Convert layer). Stack them in that order with 8-ink on top.","1. File → Import → Image… → `1-tone.png`. Set the layer's Expression colour to Gray; use it as the tone base.",
   "2. File → Import → Image… → `2-lines.png` (transparent). Keep it above the tone layer; set blending to Multiply.",
   "3. Group the two layers, then position and scale the group inside your panel border (Frame Border tools).",
   "4. Ink over the line layer on a NEW layer; never paint on the imported layers so they can be re-rendered.","",
@@ -279,7 +284,7 @@ async function kritaRedraw(context:DriverContext){
  const keepLines=o.redrawKeepLines==="yes";
  await context.log("Redrawing "+doc.panels.length+" panel(s) in Krita's AI engine ("+client.base+"): "+checkpoint+(controlnet?" + "+controlnet:"")+", strength "+denoise+" (wide shots "+panelDenoise(denoise,"wide")+"), "+q.steps+" steps at "+q.longSide+" px.");
  const dir=await ensureDir(path.join(context.workspace,"panels","redraw"));
- const stacks:{index:number;render:string;lines:string|null;redraw:string;kra:string}[]=[];
+ const stacks:{index:number;render:string;lines:string|null;redraw:string;kra:string;finish?:NonNullable<PanelEntry["finish"]>}[]=[];
  const kraDir=await ensureDir(path.join(context.workspace,"final","krita","panels"));
  for(const [k,panel] of doc.panels.entries()){
   if(await context.isCancelled())throw new Error("Cancelled.");
@@ -302,8 +307,31 @@ async function kritaRedraw(context:DriverContext){
   doc.panels[k]={...panel,blender:base,redraw:dest,redrawKeepLines:keepLines};
   stacks.push({index:panel.index,render:base.tone,lines:base.lines,redraw:dest,kra:path.join(kraDir,"panel-"+String(panel.index).padStart(2,"0")+".kra")});
  }
+ // finishing: split each redraw as an artist colours it (ink, clean colour, flats, shadow, highlight);
+ // the pages then use the clean colour with the ink on its own Lines layer
+ const finishOn=String(o.redrawFinish||"on")!=="off";
+ const finished=new Map<number,NonNullable<PanelEntry["finish"]>>();
+ if(finishOn){
+  const finDir=await ensureDir(path.join(context.workspace,"panels","finish"));
+  const freq=path.join(finDir,"finish-request.json");
+  await writeJson(freq,{lineWeight:Number(o.redrawLineWeight)||1.25,saturation:1.12,panels:doc.panels.filter(x=>x.redraw).map(x=>({index:x.index,redraw:x.redraw,
+   lines:x.blender?.lines??null,out:path.join(finDir,"panel-"+String(x.index).padStart(2,"0"))}))});
+  try{
+   await runBlender(context,["--python",blenderScript("finish_panels.py"),"--",freq],"line and colour finishing",30*60*1000);
+   const fr=await readJson<{ok:boolean;error?:string;panels?:{index:number;ink:string;colour:string;flats:string;shadow:string;highlight:string;finished:string;inkCoverage:number}[]}>(path.join(finDir,"finish-result.json"));
+   if(!fr.ok)throw new Error(fr.error||"no result");
+   for(const f of fr.panels||[]){
+    const k=doc.panels.findIndex(x=>x.index===f.index);if(k<0)continue;
+    const raw=String(doc.panels[k].redraw);
+    finished.set(f.index,{ink:f.ink,colour:f.colour,flats:f.flats,shadow:f.shadow,highlight:f.highlight,finished:f.finished,raw});
+    doc.panels[k]={...doc.panels[k],redraw:f.colour,lines:f.ink,redrawKeepLines:true,finish:finished.get(f.index)} as typeof doc.panels[number];
+   }
+   await context.log("Finishing: clean ink and colour for "+finished.size+" panel(s) (ink coverage "+(fr.panels||[]).map(f=>Math.round(f.inkCoverage*1000)/10+"%").join(", ")+"); flats, shadow and highlight kept as separate layers.");
+  }catch(e){await context.log("Finishing skipped, pages use the raw redraw: "+(e instanceof Error?e.message:String(e)),"warn");}
+ }
  await writeJson(manifest,doc);
- await context.addOutputs("redraw",stacks.map(s=>s.redraw));
+ await context.addOutputs("redraw",stacks.map(s=>finished.get(s.index)?.finished||s.redraw));
+ for(const s of stacks){const f=finished.get(s.index);if(f)Object.assign(s,{finish:f});}
  // one layered .kra per panel (Blender render, Blender lines, Redraw) for touch-ups in Krita
  const req=path.join(kraDir,"krita-redraw-request.json");
  await writeJson(req,{panels:stacks});

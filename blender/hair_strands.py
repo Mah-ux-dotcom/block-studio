@@ -120,8 +120,76 @@ def hair_material(name, srgb, melanin=None):
     return mat
 
 
+def _group_points(basemesh, name, min_weight=0.5):
+    """World positions (rest pose, masks off) of a basemesh vertex group, e.g. helper eyelashes."""
+    vg = basemesh.vertex_groups.get(name)
+    if vg is None:
+        return []
+    masks = [m for m in basemesh.modifiers if m.type == "MASK"]
+    for m in masks:
+        m.show_viewport = False
+    bpy.context.view_layer.update()
+    depsgraph = bpy.context.evaluated_depsgraph_get()
+    ev = basemesh.evaluated_get(depsgraph)
+    me = ev.to_mesh()
+    try:
+        if len(me.vertices) != len(basemesh.data.vertices):
+            return []
+        return [ev.matrix_world @ me.vertices[v.index].co for v in basemesh.data.vertices
+                if any(g.group == vg.index and g.weight > min_weight for g in v.groups)]
+    finally:
+        ev.to_mesh_clear()
+        for m in masks:
+            m.show_viewport = True
+
+
+def _parent_to_head(obj, rig):
+    head = rig.data.bones.get("head") if rig else None
+    if head is None:
+        return False
+    bpy.context.view_layer.update()
+    world = obj.matrix_world.copy()
+    obj.parent = rig
+    obj.parent_type = "BONE"
+    obj.parent_bone = "head"
+    bpy.context.view_layer.update()
+    obj.matrix_world = world
+    return True
+
+
+def _curves_object(name, paths, radii, material, basemesh):
+    curves = bpy.data.hair_curves.new(name)
+    curves.add_curves([len(pth) for pth in paths])
+    curves.position_data.foreach_set("vector", [c for pth in paths for q in pth for c in q])
+    rad = curves.attributes.get("radius") or curves.attributes.new("radius", "FLOAT", "POINT")
+    rad.data.foreach_set("value", radii)
+    curves.materials.append(material)
+    obj = bpy.data.objects.new(name, curves)
+    for coll in basemesh.users_collection:
+        coll.objects.link(obj)
+    return obj
+
+
+def eye_centres(basemesh):
+    """{side: (centre, radius)} of the eyes from MPFB's eye helper geometry."""
+    out = {}
+    for side in ("l", "r"):
+        pts = _group_points(basemesh, f"helper-{side}-eye")
+        if pts:
+            c = sum(pts, Vector()) / len(pts)
+            out[side] = (c, max((q - c).length for q in pts))
+    return out
+
+
 def grow(cap, basemesh, rig, hair: dict, srgb, quality="standard", seed=11):
-    """Create the strand-hair object. Returns (object, details)."""
+    """Create the strand-hair object. Returns (object, details).
+
+    Thousands of strands grow from the scalp. Guide strands are grown first; every other
+    strand is pulled toward its nearest guide along its length, so strands gather into
+    locks with pointed tips (how drawn manhwa/manga hair reads). Roots are thick enough to
+    hide the scalp and taper to fine tips. With hair["bangs"] the fringe falls over the
+    forehead down to the eyebrows instead of sweeping to the temples."""
+    from mathutils.kdtree import KDTree  # type: ignore
     params = BL.strand_params(hair, quality)
     rng = random.Random(seed)
     centre, radii = _head_ellipsoid(basemesh, rig)
@@ -132,9 +200,6 @@ def grow(cap, basemesh, rig, hair: dict, srgb, quality="standard", seed=11):
     lo_len, hi_len = params["length"]
     back = Vector((0, 1, 0))  # MPFB characters face -Y
     down = Vector((0, 0, -1))
-    # clumps: strands near each other share a small offset, which reads as locks of hair
-    clumps = [(p, Vector((rng.uniform(-1, 1), rng.uniform(-1, 1), rng.uniform(-1, 1))) * 0.006)
-              for p, _ in rng.sample(roots, min(300, len(roots)))]
     depsgraph = bpy.context.evaluated_depsgraph_get()
     bvh = BVHTree.FromObject(basemesh, depsgraph)
     mw = basemesh.matrix_world
@@ -148,36 +213,34 @@ def grow(cap, basemesh, rig, hair: dict, srgb, quality="standard", seed=11):
             return None, None
         return mw @ loc, (nmat @ nrm).normalized()
 
+    eyes = eye_centres(basemesh)
+    brow_z = (max(c.z + r * 1.6 for c, r in eyes.values()) if eyes else centre.z - radii.z * 0.25)
+    bangs = bool(hair.get("bangs")) and hair.get("length", "short") != "bald"
     front = [r for r, _ in roots if r.y < centre.y - radii.y * 0.5]
     hairline_z = min(r.z for r in front) if front else centre.z
     face_plane = centre.y - radii.y * 0.2
-    positions = []
-    radius_vals = []
     layer_lo, layer_hi = params["layer"]
     hug_floor = centre.z - radii.z * 0.35  # below this, long hair falls freely
-    for root, normal in roots:
-        length = rng.uniform(lo_len, hi_len)
+
+    def path(root, normal, length, layer, phase):
         seg = length / (npts - 1)
         side = 1.0 if root.x >= centre.x else -1.0
-        # flow: back over the crown, down-and-back at the sides, sideways at the fringe
+        fringe = root.y < centre.y - radii.y * 0.55
         flow = (back * 0.8 + Vector((side * 0.3, 0, 0)) + down * 0.3).normalized()
-        if root.y < centre.y - radii.y * 0.55:  # fringe: part to the sides, toward the ears
-            flow = (back * 0.6 + Vector((side * 1.0, 0, 0))).normalized()
+        if fringe:  # fringe: part to the sides toward the ears, or fall forward as bangs
+            flow = ((Vector((side * 0.35, -0.6, 0)) + down * 1.0) if bangs
+                    else (back * 0.6 + Vector((side * 1.0, 0, 0)))).normalized()
         tangent = (flow - normal * flow.dot(normal)).normalized()
         d = (normal * params["lift"] + tangent * params["flow"]).normalized()
-        nearest = min(clumps, key=lambda c: (c[0] - root).length_squared)[1]
-        layer = rng.uniform(layer_lo, layer_hi)
         p = root
-        phase = rng.uniform(0, 6.283)
+        pts = []
         for k in range(npts):
             t = k / (npts - 1)
-            q = p + nearest * t
+            q = p
             if params["curl"]:
                 ang = phase + t * params["curl_turns"] * 6.283
                 q = q + (tangent.cross(normal) * math.cos(ang) + normal * math.sin(ang)) * params["curl"] * t
-            positions.extend(q)
-            radius_vals.append(0.0004 * (1 - 0.7 * t))
-            # step: bend toward gravity; above the hug line stay on a layer just off the head
+            pts.append(q)
             d = (d + down * params["gravity"] * seg * 6).normalized()
             p = p + d * seg
             loc, nrm = surface(p)
@@ -186,33 +249,120 @@ def grow(cap, basemesh, rig, hair: dict, srgb, quality="standard", seed=11):
             out_dist = (p - loc).dot(nrm)
             if p.z > hug_floor:
                 p = loc + nrm * (layer * min(1.0, 0.3 + t * 2))
-                d = (d - nrm * d.dot(nrm)).normalized()  # keep the direction along the head
+                d = (d - nrm * d.dot(nrm)).normalized()
                 if p.y < face_plane and p.z < hairline_z + 0.02:
-                    # at the forehead: go round to the temples instead of down over the face
-                    d = Vector((side, 0.7, 0.0)).normalized()
+                    if bangs and fringe and p.z > brow_z:
+                        d = (d + down * 0.5).normalized()      # bangs keep falling to the brows
+                    elif bangs and fringe:
+                        d = Vector((side, 0.2, -0.2)).normalized()  # tips flick aside at brow level
+                        p = Vector((p.x, p.y, max(p.z, brow_z - 0.004)))
+                    else:
+                        d = Vector((side, 0.7, 0.0)).normalized()  # round to the temples
             else:
                 if out_dist < layer:
                     p = loc + nrm * layer
-                # nothing hangs in front of the face: keep falling hair behind the ear plane
                 if p.y < face_plane and abs(p.x - centre.x) < radii.x * 1.15:
                     p = Vector((p.x, face_plane, p.z))
-    curves = bpy.data.hair_curves.new("BT_HairStrands")
-    curves.add_curves([npts] * len(roots))
-    curves.position_data.foreach_set("vector", positions)
-    rad = curves.attributes.get("radius") or curves.attributes.new("radius", "FLOAT", "POINT")
-    rad.data.foreach_set("value", radius_vals)
-    curves.materials.append(hair_material("BT_HairStrands", srgb, BL.hair_melanin(hair.get("color"))))
-    obj = bpy.data.objects.new("BT_HairStrands", curves)
-    for coll in basemesh.users_collection:
-        coll.objects.link(obj)
-    head = rig.data.bones.get("head") if rig else None
-    if head is not None:
-        bpy.context.view_layer.update()
-        world = obj.matrix_world.copy()
-        obj.parent = rig
-        obj.parent_type = "BONE"
-        obj.parent_bone = "head"
-        bpy.context.view_layer.update()
-        obj.matrix_world = world
-    return obj, {"strands": len(roots), "points_per_strand": npts, "length_m": [lo_len, hi_len],
-                 "style": hair.get("style", "straight"), "parented_to": "head bone" if head else "none"}
+        return pts
+
+    # guides: one per lock
+    n_guides = min(params["locks"], len(roots))
+    guide_roots = rng.sample(roots, n_guides)
+    guides = []
+    tree = KDTree(n_guides)
+    for gi, (root, normal) in enumerate(guide_roots):
+        length = rng.uniform(lo_len, hi_len)
+        guides.append(path(root, normal, length, rng.uniform(layer_lo, layer_hi) * 1.3, rng.uniform(0, 6.283)))
+        tree.insert(root, gi)
+    tree.balance()
+    clump = params["clump"]
+    paths, radius_vals = [], []
+    for root, normal in roots:
+        own = path(root, normal, rng.uniform(lo_len, hi_len), rng.uniform(layer_lo, layer_hi), rng.uniform(0, 6.283))
+        _, gi, _ = tree.find(root)
+        g = guides[gi]
+        offset = root - g[0]
+        pts = []
+        for k, q in enumerate(own):
+            t = k / (npts - 1)
+            w = clump * t ** 0.6
+            target = g[k] + offset * (1 - w)
+            pts.append(q * (1 - w) + target * w)
+            radius_vals.append(params["root_radius"] * (1 - 0.92 * t ** 1.2))
+        paths.append(pts)
+    obj = _curves_object("BT_HairStrands", paths, radius_vals,
+                         hair_material("BT_HairStrands", srgb, BL.hair_melanin(hair.get("color"))), basemesh)
+    parented = _parent_to_head(obj, rig)
+    return obj, {"strands": len(roots), "locks": n_guides, "points_per_strand": npts, "length_m": [lo_len, hi_len],
+                 "style": hair.get("style", "straight"), "bangs": bangs,
+                 "parented_to": "head bone" if parented else "none"}
+
+
+def grow_brows_and_lashes(basemesh, rig, srgb, hair_color=None, quality="standard", stern=False, seed=5):
+    """Eyebrows (short strands lying on the brow ridge, thick at the inner end) and upper
+    eyelashes (from MPFB's eyelash helper line), as hair curves on the head bone.
+    Returns ([objects], details)."""
+    rng = random.Random(seed)
+    eyes = eye_centres(basemesh)
+    if not eyes:
+        return [], {"skipped": "no eye helper geometry"}
+    depsgraph = bpy.context.evaluated_depsgraph_get()
+    bvh = BVHTree.FromObject(basemesh, depsgraph)
+    mw = basemesh.matrix_world
+    mwi = mw.inverted()
+    nmat = mw.to_3x3().inverted().transposed()
+
+    def surface(point):
+        loc, nrm, _, _ = bvh.find_nearest(mwi @ point)
+        return (mw @ loc, (nmat @ nrm).normalized()) if loc is not None else (None, None)
+
+    mid_x = sum(c.x for c, _ in eyes.values()) / len(eyes)
+    per_brow = int({"draft": 260, "standard": 420, "high": 600, "maximum": 800}.get(quality, 420))
+    brow_paths, brow_radii = [], []
+    for side, (c, r) in eyes.items():
+        outward = 1.0 if c.x > mid_x else -1.0
+        for _ in range(per_brow):
+            u = rng.random()                          # 0 inner end .. 1 outer tail
+            x = c.x + outward * (-0.75 + 2.1 * u) * r
+            arch = math.sin(min(u, 0.85) / 0.85 * math.pi * 0.75) * r * (0.12 if stern else 0.35)
+            tilt = (0.25 - u * 0.25) * r if stern else 0.0  # stern: inner end low, angled down
+            z = c.z + r * 1.45 + arch - tilt + rng.uniform(-0.18, 0.18) * r * (1.0 - 0.6 * u)
+            root, nrm = surface(Vector((x, c.y - r * 2.0, z)))
+            if root is None:
+                continue
+            along = Vector((outward, 0, 0.35 - 0.5 * u)).normalized()
+            along = (along - nrm * along.dot(nrm)).normalized()
+            length = r * rng.uniform(0.35, 0.6)
+            pts = [root + nrm * 0.0004 + along * length * t + nrm * 0.0008 * t for t in (0.0, 0.5, 1.0)]
+            brow_paths.append(pts)
+            thick = 0.00022 * (1.25 - 0.7 * u)
+            brow_radii += [thick, thick * 0.7, thick * 0.2]
+    lash_paths, lash_radii = [], []
+    for side, (c, r) in eyes.items():
+        # MPFB has two eyelash helper rings; the upper lash line is the one sitting higher
+        rings = [g for g in (_group_points(basemesh, f"helper-{side}-eyelashes-{n}") for n in (1, 2)) if g]
+        if not rings:
+            continue
+        line = max(rings, key=lambda g: sum(q.z for q in g) / len(g))
+        mean_z = sum(q.z for q in line) / len(line)
+        line = [q for q in line if q.z >= mean_z - r * 0.15]
+        for q in line:
+            for _ in range(3):
+                outv = (q - c).normalized()
+                tip = (outv + Vector((0, -0.6, 0.6))).normalized()
+                length = r * rng.uniform(0.22, 0.32)
+                base = q + Vector((rng.uniform(-1, 1), 0, rng.uniform(-1, 1))) * r * 0.05
+                lash_paths.append([base, base + tip * length * 0.5, base + (tip + Vector((0, 0, 0.4))).normalized() * length])
+                lash_radii += [0.00018, 0.00012, 0.00003]
+    made = []
+    colour = BL.hair_melanin(hair_color)
+    if brow_paths:
+        brows = _curves_object("BT_Brows", brow_paths, brow_radii, hair_material("BT_Brows", srgb, colour), basemesh)
+        _parent_to_head(brows, rig)
+        made.append(brows)
+    if lash_paths:
+        lashes = _curves_object("BT_Lashes", lash_paths, lash_radii,
+                                hair_material("BT_Lashes", (0.03, 0.025, 0.02), (1.0, 0.0)), basemesh)
+        _parent_to_head(lashes, rig)
+        made.append(lashes)
+    return made, {"brow_strands": len(brow_paths), "lashes": len(lash_paths), "stern": stern}

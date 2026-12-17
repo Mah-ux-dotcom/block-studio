@@ -97,7 +97,7 @@ def avatar_look(spec: dict) -> dict:
     return look
 
 
-def plan_beats(lines, cast, intro=INTRO_SECONDS, outro=OUTRO_SECONDS, seed=3):
+def plan_beats(lines, cast, intro=INTRO_SECONDS, outro=OUTRO_SECONDS, seed=3, max_shot=None):
     """Beats on the video clock. Each beat: start, end, shot, subject, speaker, text.
 
     Shots: an establishing wide while the cast walks in, then per line a close-up of the
@@ -126,9 +126,33 @@ def plan_beats(lines, cast, intro=INTRO_SECONDS, outro=OUTRO_SECONDS, seed=3):
                       "angle": rng.choice((-1, 1)) * rng.uniform(8, 18)})
         t = nxt
         previous = speaker
+    if max_shot and len(names) > 1:
+        beats = split_long_beats(beats, len(names), max_shot)
     last = beats[-1]["end"]
     beats.append({"start": last, "end": last + outro, "shot": "wide", "subject": None, "speaker": None, "text": ""})
     return beats
+
+
+def split_long_beats(beats, cast_size, max_shot=2.6):
+    """Short-video pacing: a line shot longer than max_shot seconds is cut into pieces that
+    alternate speaker close-up, listener reaction close-up and two-shot (the voice carries on)."""
+    out = []
+    for b in beats:
+        length = b["end"] - b["start"]
+        if b["shot"] == "establishing" or b.get("speech") is None or length <= max_shot * 1.3:
+            out.append(b)
+            continue
+        pieces = max(2, int(round(length / max_shot)))
+        step = length / pieces
+        listener = ((b["subject"] or 0) + 1) % cast_size
+        cycle = [("close", b["subject"]), ("close", listener), ("two_shot", b["subject"])]
+        for k in range(pieces):
+            shot, subject = cycle[k % len(cycle)] if b["shot"] == "close" else (("two_shot", b["subject"]) if k % 2 == 0 else ("close", b["subject"]))
+            piece = dict(b, start=b["start"] + k * step, end=b["start"] + (k + 1) * step, shot=shot, subject=subject)
+            if k:
+                piece["angle"] = -b.get("angle", 10)
+            out.append(piece)
+    return out
 
 
 def duration(beats):
@@ -156,3 +180,34 @@ def blink(t, seed=0):
 def shift_srt_seconds(entries, offset):
     """Shift timeline entries (start/end seconds) by offset for the final video's subtitles."""
     return [dict(e, start=float(e["start"]) + offset, end=float(e["end"]) + offset) for e in entries]
+
+
+HAPPY = ("yeah", "yes", "great", "love", "haha", "lol", "awesome", "cool", "thanks", "nice", "fun", "best", "happy", "yay")
+SAD = ("sorry", "sad", "cry", "miss", "lost", "alone", "no one", "hurt", "afraid", "scared")
+
+
+def mood(text):
+    """(smile -1..1, brows -1..1) for a line: happy words or '!' smile, '?' lifts the brows,
+    sad words frown."""
+    t = (text or "").lower()
+    smile, brows = 0.15, 0.0
+    if any(w in t for w in HAPPY) or t.rstrip().endswith("!"):
+        smile, brows = 0.85, 0.3
+    if any(w in t for w in SAD):
+        smile, brows = -0.7, -0.4
+    if t.rstrip().endswith("?"):
+        brows = max(brows, 0.65)
+    return smile, brows
+
+
+def expression(beats, index, t):
+    """(smile, brows) for character `index` at time t: the speaker shows the line's mood,
+    listeners mirror it more softly; eased in over 0.25 s at each beat."""
+    for b in beats:
+        if b["start"] <= t < b["end"] and b.get("text"):
+            smile, brows = mood(b["text"])
+            if b.get("speaker") != index:
+                smile, brows = smile * 0.6, brows * 0.5
+            k = min(1.0, (t - b["start"]) / 0.25)
+            return 0.15 + (smile - 0.15) * k, brows * k
+    return 0.15, 0.0

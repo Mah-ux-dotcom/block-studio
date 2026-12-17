@@ -69,3 +69,40 @@ class AnimLogicTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class PacingAndMoodTest(unittest.TestCase):
+    def test_long_lines_are_cut_into_short_shots(self):
+        lines = [{"speaker": "Mara", "text": "This is a very long line that goes on and on for a while.", "start": 0.0, "end": 7.5}]
+        beats = A.plan_beats(lines, ["Mara", "Kai"], max_shot=2.6)
+        middle = beats[1:-1]
+        self.assertGreaterEqual(len(middle), 3)
+        self.assertTrue(all(b["end"] - b["start"] <= 2.6 * 1.3 for b in middle))
+        # speaker close-up, then the listener's reaction
+        self.assertEqual((middle[0]["shot"], middle[0]["subject"]), ("close", 0))
+        self.assertEqual((middle[1]["shot"], middle[1]["subject"]), ("close", 1))
+        # the voice still belongs to the speaker in every piece, and the pieces are contiguous
+        self.assertTrue(all(b["speaker"] == 0 for b in middle))
+        for a, b in zip(middle, middle[1:]):
+            self.assertAlmostEqual(a["end"], b["start"])
+
+    def test_short_lines_and_single_cast_are_not_split(self):
+        self.assertEqual(len(A.plan_beats(LINES, ["Mara", "Kai"], max_shot=2.6)), len(A.plan_beats(LINES, ["Mara", "Kai"])))
+        long = [{"speaker": "Mara", "text": "x", "start": 0.0, "end": 9.0}]
+        self.assertEqual(len(A.plan_beats(long, ["Mara"], max_shot=2.6)), 3)
+
+    def test_mood_from_words(self):
+        self.assertGreater(A.mood("Yeah, that's awesome!")[0], 0.5)
+        self.assertLess(A.mood("I'm sorry, I miss her.")[0], 0)
+        self.assertGreater(A.mood("Did you see the new kid?")[1], 0.5)
+        self.assertEqual(A.mood(""), (0.15, 0.0))
+
+    def test_expression_eases_in_and_listeners_mirror_softly(self):
+        beats = [{"start": 0.0, "end": 2.0, "text": "Awesome!", "speaker": 0, "shot": "close", "subject": 0}]
+        s0, _ = A.expression(beats, 0, 0.0)
+        s_speaker, _ = A.expression(beats, 0, 1.0)
+        s_listener, _ = A.expression(beats, 1, 1.0)
+        self.assertAlmostEqual(s0, 0.15)
+        self.assertAlmostEqual(s_speaker, 0.85)
+        self.assertLess(s_listener, s_speaker)
+        self.assertEqual(A.expression(beats, 0, 5.0), (0.15, 0.0))

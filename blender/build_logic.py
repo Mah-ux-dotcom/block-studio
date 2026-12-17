@@ -111,6 +111,43 @@ def proportion_target_files(proportions: dict):
     return out
 
 
+# Comic sculpt: MPFB detail targets that mould the face and body toward manhwa / manga
+# drawing conventions (V-shaped jaw, pointed chin, high cheekbones, long neck, narrow nose,
+# sharper eyes; broad shoulders and a V torso on men). All files ship with MPFB2.
+_SHARP_FACE = [("chin/chin-prominent-incr", 0.5), ("chin/chin-width-decr", 0.45), ("chin/chin-triangle", 0.35),
+               ("chin/chin-height-incr", 0.25), ("head/head-invertedtriangular", 0.45),
+               ("head/head-scale-vert-incr", 0.2),
+               ("cheek/l-cheek-bones-incr", 0.45), ("cheek/r-cheek-bones-incr", 0.45),
+               ("cheek/l-cheek-volume-decr", 0.5), ("cheek/r-cheek-volume-decr", 0.5),
+               ("neck/neck-scale-vert-incr", 0.55), ("neck/measure-neck-height-incr", 0.45),
+               ("nose/nose-point-width-decr", 0.5), ("nose/nose-scale-horiz-decr", 0.35),
+               ("mouth/mouth-scale-horiz-decr", 0.2),
+               ("eyes/l-eye-corner2-up", 0.4), ("eyes/r-eye-corner2-up", 0.4)]
+COMIC_SCULPT = {
+    "male": _SHARP_FACE + [("eyes/l-eye-height2-decr", 0.35), ("eyes/r-eye-height2-decr", 0.35),
+                           ("eyebrows/eyebrows-angle-down", 0.4), ("eyebrows/eyebrows-trans-down", 0.3),
+                           ("torso/measure-shoulder-dist-incr", 0.6), ("torso/torso-vshape-incr", 0.6),
+                           ("torso/measure-napetowaist-dist-incr", 0.25)],
+    "female": _SHARP_FACE + [("eyes/l-eye-scale-incr", 0.35), ("eyes/r-eye-scale-incr", 0.35),
+                             ("torso/measure-napetowaist-dist-incr", 0.2)],
+}
+# macro nudges for the same look: taller, leaner, more muscular men; slimmer women
+COMIC_MACROS = {"male": {"muscle": 0.78, "weight": 0.42, "height_scale": 1.05},
+                "female": {"muscle": 0.55, "weight": 0.38, "height_scale": 1.03}}
+
+
+def sculpt_targets(spec: dict):
+    """[(relative target path, weight)] for spec["sculpt"] ("manhwa"/"manga"; anything else: none).
+    spec["sculptStrength"] (0..1.5, default 1) scales every weight."""
+    style = str((spec or {}).get("sculpt") or "").lower()
+    if style not in ("manhwa", "manga", "comic"):
+        return []
+    gender = "female" if (spec or {}).get("gender") == "female" else "male"
+    raw = (spec or {}).get("sculptStrength")
+    k = max(0.0, min(1.5, float(1.0 if raw is None else raw)))
+    return [(rel + ".target.gz", round(min(1.0, w * k), 3)) for rel, w in COMIC_SCULPT[gender] if w * k > 0.01]
+
+
 def _gender_score(name: str, gender: str) -> int:
     n = name.lower()
     is_female = "female" in n
@@ -262,15 +299,16 @@ def hair_keep_from(length: str) -> float:
 # Parameters for procedural hair strands grown from the scalp (Blender hair curves).
 # length in metres; gravity is how fast strands bend down; lift is how far they
 # rise off the scalp before following it; flow pulls strands toward the back.
+# locks: guide strands the others gather around; clump: how strongly (0..1, toward the tips)
 HAIR_STRANDS = {
-    "short": {"count": 30000, "points": 6, "length": (0.035, 0.06), "gravity": 0.3, "lift": 0.08, "flow": 1.0,
-              "layer": (0.003, 0.012)},
-    "medium": {"count": 26000, "points": 10, "length": (0.13, 0.20), "gravity": 1.0, "lift": 0.05, "flow": 0.8,
-               "layer": (0.004, 0.02)},
-    "long": {"count": 26000, "points": 16, "length": (0.32, 0.45), "gravity": 1.3, "lift": 0.05, "flow": 0.7,
-             "layer": (0.004, 0.025)},
+    "short": {"count": 30000, "points": 7, "length": (0.04, 0.075), "gravity": 0.45, "lift": 0.05, "flow": 1.0,
+              "layer": (0.003, 0.014), "locks": 140, "clump": 0.8, "root_radius": 0.0007},
+    "medium": {"count": 32000, "points": 12, "length": (0.13, 0.20), "gravity": 1.0, "lift": 0.05, "flow": 0.8,
+               "layer": (0.004, 0.022), "locks": 150, "clump": 0.75, "root_radius": 0.0007},
+    "long": {"count": 34000, "points": 18, "length": (0.32, 0.45), "gravity": 1.3, "lift": 0.05, "flow": 0.7,
+             "layer": (0.004, 0.026), "locks": 160, "clump": 0.7, "root_radius": 0.00065},
 }
-QUALITY_STRAND_SCALE = {"draft": 0.35, "standard": 0.7, "high": 1.0, "maximum": 1.3}
+QUALITY_STRAND_SCALE = {"draft": 0.6, "standard": 0.85, "high": 1.0, "maximum": 1.3}
 
 
 def strand_params(hair: dict, quality: str = "standard") -> dict:

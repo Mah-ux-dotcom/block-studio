@@ -101,6 +101,10 @@ def face_material(name, skin, w, h):
     mouth.name = mouth.label = "Mouth"
     blink = nt.nodes.new("ShaderNodeValue")
     blink.name = blink.label = "Blink"
+    smile = nt.nodes.new("ShaderNodeValue")  # -1 frown .. 0 flat .. 1 grin
+    smile.name = smile.label = "Smile"
+    brow = nt.nodes.new("ShaderNodeValue")   # -1 knitted .. 1 raised
+    brow.name = brow.label = "Brows"
 
     def mnode(op, a, b):
         n = nt.nodes.new("ShaderNodeMath")
@@ -117,10 +121,24 @@ def face_material(name, skin, w, h):
                  _ellipse(nt, sep, -0.2 * w, 0.06 * h, 0.075 * w, 0.11 * h, open_eye))
     shine = mnode("MAXIMUM", _ellipse(nt, sep, 0.18 * w, 0.1 * h, 0.025 * w, 0.035 * h, open_eye),
                   _ellipse(nt, sep, -0.22 * w, 0.1 * h, 0.025 * w, 0.035 * h, open_eye))
-    brows = mnode("MAXIMUM", _ellipse(nt, sep, 0.2 * w, 0.24 * h, 0.1 * w, 0.022 * h),
-                  _ellipse(nt, sep, -0.2 * w, 0.24 * h, 0.1 * w, 0.022 * h))
+    brow_z = mnode("ADD", 0.24 * h, mnode("MULTIPLY", brow.outputs[0], 0.05 * h))
+    brows = mnode("MAXIMUM", _ellipse(nt, sep, 0.2 * w, brow_z, 0.1 * w, 0.022 * h),
+                  _ellipse(nt, sep, -0.2 * w, brow_z, 0.1 * w, 0.022 * h))
     mouth_h = mnode("ADD", 0.025 * h, mnode("MULTIPLY", mouth.outputs[0], 0.08 * h))
-    mouth_mask = _ellipse(nt, sep, 0.0, -0.22 * h, 0.15 * w, mouth_h)
+    talk_mask = _ellipse(nt, sep, 0.0, -0.22 * h, 0.15 * w, mouth_h)
+    # smile: a crescent (lower rim of an ellipse); frown: the upper rim, lower on the face
+    grin = mnode("MULTIPLY", _ellipse(nt, sep, 0.0, -0.2 * h, 0.2 * w, 0.1 * h),
+                 mnode("SUBTRACT", 1.0, _ellipse(nt, sep, 0.0, -0.165 * h, 0.22 * w, 0.1 * h)))
+    frown = mnode("MULTIPLY", _ellipse(nt, sep, 0.0, -0.32 * h, 0.17 * w, 0.08 * h),
+                  mnode("SUBTRACT", 1.0, _ellipse(nt, sep, 0.0, -0.35 * h, 0.19 * w, 0.08 * h)))
+    happy = mnode("GREATER_THAN", smile.outputs[0], 0.4)
+    sad = mnode("LESS_THAN", smile.outputs[0], -0.4)
+    flat = mnode("MULTIPLY", mnode("SUBTRACT", 1.0, happy), mnode("SUBTRACT", 1.0, sad))
+    resting = mnode("MAXIMUM", mnode("MAXIMUM", mnode("MULTIPLY", grin, happy), mnode("MULTIPLY", frown, sad)),
+                    mnode("MULTIPLY", _ellipse(nt, sep, 0.0, -0.22 * h, 0.15 * w, 0.025 * h), flat))
+    talking = mnode("GREATER_THAN", mouth.outputs[0], 0.02)
+    mouth_mask = mnode("MAXIMUM", mnode("MULTIPLY", talk_mask, talking),
+                       mnode("MULTIPLY", resting, mnode("SUBTRACT", 1.0, talking)))
     front = mnode("LESS_THAN", sep.outputs["Y"], -0.2 * w)
     dark = mnode("MULTIPLY", mnode("MAXIMUM", mnode("MAXIMUM", eyes, brows), mouth_mask), front)
     white = mnode("MULTIPLY", shine, front)
@@ -316,6 +334,9 @@ def pose_character(rig, face, t, idx, beats, walk, mark, facing_end, partner, fp
         pb["Head"].rotation_euler.x = math.radians(3) * nod
     face.node_tree.nodes["Mouth"].outputs[0].default_value = A.mouth_open(t, rng_seed) if speaking else 0.0
     face.node_tree.nodes["Blink"].outputs[0].default_value = A.blink(t, rng_seed)
+    smile_v, brow_v = A.expression(beats, idx, t)
+    face.node_tree.nodes["Smile"].outputs[0].default_value = smile_v
+    face.node_tree.nodes["Brows"].outputs[0].default_value = brow_v
     rig.keyframe_insert("location")
     rig.keyframe_insert("rotation_euler")
     for name in ("UpperTorso", "Head", "LeftUpperArm", "RightUpperArm", "LeftLowerArm", "RightLowerArm",
@@ -323,6 +344,8 @@ def pose_character(rig, face, t, idx, beats, walk, mark, facing_end, partner, fp
         pb[name].keyframe_insert("rotation_euler")
     face.node_tree.nodes["Mouth"].outputs[0].keyframe_insert("default_value")
     face.node_tree.nodes["Blink"].outputs[0].keyframe_insert("default_value")
+    face.node_tree.nodes["Smile"].outputs[0].keyframe_insert("default_value")
+    face.node_tree.nodes["Brows"].outputs[0].keyframe_insert("default_value")
 
 
 def constant_interpolation(obj):
@@ -340,8 +363,16 @@ def constant_interpolation(obj):
 
 
 # ---------------------------------------------------------------- cameras
-def shot_camera(beat, marks, heads, loc, bounds):
-    """(start position, end position, target, lens) for a beat; end is a slow push-in."""
+def shot_camera(beat, marks, heads, loc, bounds, vertical=False):
+    """(start position, end position, target, lens) for a beat; end is a slow push-in.
+    Vertical (9:16) frames are narrow, so wides and two-shots use wider lenses."""
+    start, end, target, lens = _shot_camera(beat, marks, heads, loc, bounds)
+    if vertical:
+        lens = {"establishing": lens * 0.7, "wide": lens * 0.7}.get(beat["shot"], 22 if beat["shot"] == "two_shot" else 36)
+    return start, end, target, lens
+
+
+def _shot_camera(beat, marks, heads, loc, bounds):
     centre = sum(heads, Vector()) / len(heads) if heads else loc.focus
     def clamp(p):
         if not bounds:
@@ -380,6 +411,57 @@ def shot_camera(beat, marks, heads, loc, bounds):
     start = clamp(subject + d * 2.3 + Vector((0, 0, -0.05)))
     target = subject + Vector((0, 0, -0.18))
     return start, clamp(start.lerp(target, 0.08)), target, 45
+
+
+def _blocked(scene, depsgraph, target, pos, skip):
+    """True when set geometry (not a character) sits between the shot target and the camera.
+    Rays leave from the target and from points beside and below it, so a pole beside the
+    line of sight also counts."""
+    view = pos - target
+    dist = view.length
+    if dist < 1e-3:
+        return False
+    side = view.cross(Vector((0, 0, 1)))
+    side = side.normalized() * 0.35 if side.length > 1e-6 else Vector()
+    for off in (Vector(), side, -side, Vector((0, 0, -0.6))):
+        origin = target + off
+        ray = pos - origin
+        left = ray.length
+        direction = ray.normalized()
+        while left > 0.05:
+            hit, loc, _n, _i, obj, _m = scene.ray_cast(depsgraph, origin, direction, distance=left)
+            if not hit:
+                break
+            if obj is not None and (obj.name in skip or (obj.parent and obj.parent.name in skip)):
+                step = (loc - origin).length + 0.02
+                origin = origin + direction * step
+                left -= step
+                continue
+            return True
+    return False
+
+
+def unblock_camera(scene, target, pos, skip, also=()):
+    """Swing the camera around the target (and then pull it in) until nothing in the set
+    hides the subject (and the other points in `also`, e.g. every head in a two-shot).
+    Returns the new position, or the original if no clear view is found."""
+    depsgraph = bpy.context.evaluated_depsgraph_get()
+    def blocked(cand):
+        return any(_blocked(scene, depsgraph, t, cand, skip) for t in (target, *also))
+    if not blocked(pos):
+        return pos
+    rel = pos - target
+    for deg in (15, -15, 30, -30, 45, -45, 65, -65, 90, -90):
+        a = math.radians(deg)
+        cand = target + Vector((rel.x * math.cos(a) - rel.y * math.sin(a),
+                                rel.x * math.sin(a) + rel.y * math.cos(a), rel.z))
+        if not blocked(cand):
+            return cand
+    for k in (0.75, 0.55, 0.4):
+        cand = target + rel * k
+        if not blocked(cand):
+            return cand
+    return pos
 
 
 def key_camera(cam, frame, pos, target, lens):
@@ -425,6 +507,8 @@ def main():
         kit = S.Kit(random.Random(int(cfg.get("seed", 7))))
         loc = L.LOCATIONS[preset](kit, tod == "night")
         elev, strength, color = SB.SUN[tod]
+        if cfg.get("look", "golden") == "golden" and tod == "day":
+            elev, color = 24, (1.0, 0.86, 0.68)  # low warm sun, long shadows: the story-video look
         if strength > 0:
             sun = bpy.data.objects.new("BT_Sun", bpy.data.lights.new("BT_Sun", "SUN"))
             sun.data.energy, sun.data.color = strength * (1.4 if loc.interior else 1.0), color
@@ -439,7 +523,9 @@ def main():
         if not chars:
             raise ValueError("No characters given.")
         names = [c["name"] for c in chars]
-        beats = A.plan_beats(cfg.get("lines", []) or [], names, intro, outro)
+        beats = A.plan_beats(cfg.get("lines", []) or [], names, intro, outro,
+                             max_shot=float(cfg.get("maxShot", 2.6 if cfg.get("vertical") else 0)) or None)
+        vertical = bool(cfg.get("vertical"))
         total = A.duration(beats)
         frames = max(1, int(round(total * fps)))
         scene.frame_start, scene.frame_end = 1, frames
@@ -477,10 +563,16 @@ def main():
         cam.data.dof.use_dof = True
         cam.data.dof.aperture_fstop = 2.8
         shots = []
+        skip = {c["rig"].name for c in cast} | {"BT_AnimCam"}
         for b in beats:
             f0 = int(round(b["start"] * fps)) + 1
             f1 = max(f0, int(round(b["end"] * fps)))
-            p0, p1, target, lens = shot_camera(b, [c["mark"] for c in cast], heads, loc, bounds)
+            p0, p1, target, lens = shot_camera(b, [c["mark"] for c in cast], heads, loc, bounds, vertical)
+            fixed = unblock_camera(scene, target, p0, skip, heads if b["shot"] != "close" else ())
+            if fixed is not p0:
+                p1 = fixed + (p1 - p0)
+                p0 = fixed
+                report["warnings"].append(f"camera moved for a clear view at frame {f0}")
             key_camera(cam, f0, p0, target, lens)
             key_camera(cam, f1, p1, target, lens)
             shots.append({"from": f0, "to": f1, "shot": b["shot"], "subject": names[b["subject"]] if b.get("subject") is not None else None, "text": b["text"]})
@@ -490,7 +582,7 @@ def main():
         cam.data.dof.focus_object = focus
         for b in beats:
             f0 = int(round(b["start"] * fps)) + 1
-            _, _, target, _ = shot_camera(b, None, heads, loc, bounds)
+            _, _, target, _ = shot_camera(b, None, heads, loc, bounds, vertical)
             focus.location = target
             focus.keyframe_insert("location", frame=f0)
         constant_interpolation(cam)
@@ -502,6 +594,12 @@ def main():
         scene.render.use_file_extension = True
         if loc.interior is False and tod == "day":
             scene.view_settings.exposure = -1.0
+        for look_name in ("AgX - Punchy", "AgX - Medium High Contrast"):  # saturated, contrasty colour
+            try:
+                scene.view_settings.look = look_name
+                break
+            except TypeError:
+                continue
         bpy.ops.wm.save_as_mainfile(filepath=str(out / "animation.blend"), copy=True)
         if cfg.get("render", True):
             try:

@@ -59,12 +59,52 @@ export function editDecision(clips: ClipInfo[], cues: Cue[]) {
  return { clips: placed, subtitles, duration: t };
 }
 
+/** One caption per word, short-video style: each cue's words share its time in proportion to their length. */
+export function wordCaptions(cues: Cue[]): { start: number; end: number; text: string }[] {
+ const out: { start: number; end: number; text: string }[] = [];
+ for (const c of cues) {
+  const words = c.text.split(/\s+/).filter(Boolean);
+  if (!words.length) continue;
+  const weights = words.map(w => w.replace(/[^\p{L}\p{N}]/gu, "").length + 1.5);
+  const total = weights.reduce((a, b) => a + b, 0);
+  let t = c.start;
+  words.forEach((w, i) => {
+   const d = (c.end - c.start) * weights[i] / total;
+   out.push({ start: +t.toFixed(3), end: +(t + d).toFixed(3), text: w });
+   t += d;
+  });
+ }
+ return out;
+}
+
+function assTime(t: number) {
+ const cs = Math.max(0, Math.round(t * 100));
+ const h = Math.floor(cs / 360000), m = Math.floor(cs / 6000) % 60, s = Math.floor(cs / 100) % 60, c = cs % 100;
+ return `${h}:${String(m).padStart(2, "0")}:${String(s).padStart(2, "0")}.${String(c).padStart(2, "0")}`;
+}
+
+/** ASS subtitles: big bold white words with a thick black outline, centred low in the frame. */
+export function toAss(words: { start: number; end: number; text: string }[], width: number, height: number) {
+ const size = Math.round(Math.min(width, height) * 0.11);
+ const esc = (t: string) => t.replace(/[{}]/g, "").replace(/\\/g, "");
+ return [
+  "[Script Info]", "ScriptType: v4.00+", `PlayResX: ${width}`, `PlayResY: ${height}`, "WrapStyle: 2", "",
+  "[V4+ Styles]",
+  "Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding",
+  `Style: Word,Arial Black,${size},&H00FFFFFF,&H00FFFFFF,&H00000000,&H64000000,-1,0,0,0,100,100,0,0,1,${Math.max(2, Math.round(size * 0.09))},${Math.max(1, Math.round(size * 0.05))},2,20,20,${Math.round(height * 0.36)},1`,
+  "", "[Events]", "Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text",
+  ...words.map(w => `Dialogue: 0,${assTime(w.start)},${assTime(w.end)},Word,,0,0,0,,{\\fad(40,0)}${esc(w.text)}`),
+  "",
+ ].join("\n");
+}
+
 /**
  * FFmpeg filter graph for the finished video: clip k is input k (an image sequence) and the
  * dialogue track is input `audioInput`. Each clip's audio is its slice of the dialogue,
  * delayed by the clip's intro and padded or cut to the clip's length; clips play back to back.
  */
-export function muxGraph(clips: { length: number; audioOffset: number; audio: { from: number; to: number } | null }[], audioInput: number | null, subtitles: string | null) {
+export function muxGraph(clips: { length: number; audioOffset: number; audio: { from: number; to: number } | null }[], audioInput: number | null, subtitles: string | null,
+ look: { glow?: boolean; height?: number } = {}) {
  const parts: string[] = [];
  clips.forEach((c, k) => {
   parts.push(`[${k}:v]setpts=PTS-STARTPTS,format=yuv420p[v${k}]`);
@@ -78,6 +118,16 @@ export function muxGraph(clips: { length: number; audioOffset: number; audio: { 
  });
  const inputs = clips.map((_, k) => `[v${k}][a${k}]`).join("");
  parts.push(`${inputs}concat=n=${clips.length}:v=1:a=1[vc][ac]`);
- parts.push(subtitles ? `[vc]subtitles=${subtitles}:force_style='Fontsize=22,Outline=2,MarginV=28'[vout]` : `[vc]null[vout]`);
+ let v = "vc";
+ if (look.glow) {
+  // warm, saturated grade with a soft bloom on the bright parts (screen-blended blur), as in
+  // short-form Roblox story videos
+  const sigma = Math.max(4, Math.round((look.height || 720) * 0.012));
+  parts.push(`[vc]format=gbrp,split[gb][gs];[gs]curves=all='0/0 0.62/0 1/1',gblur=sigma=${sigma}[gg];[gb][gg]blend=all_mode=screen:all_opacity=0.55,eq=saturation=1.18:contrast=1.04,colorbalance=rs=0.03:gs=0.01:bs=-0.04,format=yuv420p[vl]`);
+  v = "vl";
+ }
+ if (!subtitles) parts.push(`[${v}]null[vout]`);
+ else if (subtitles.endsWith(".ass")) parts.push(`[${v}]subtitles=${subtitles}[vout]`);
+ else parts.push(`[${v}]subtitles=${subtitles}:force_style='Fontsize=22,Outline=2,MarginV=28'[vout]`);
  return parts.join(";");
 }

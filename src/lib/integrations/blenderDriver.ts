@@ -48,9 +48,14 @@ async function buildCharacter(context:DriverContext){
  const options={quality:context.job.plan.quality,pose:p.pose||"relaxed",rig:p.rig||"default",skin:p.skin||"procedural",
   renders:Array.isArray(p.renders)?p.renders:undefined,exports:Array.isArray(p.exports)?p.exports:undefined};
  const optionsPath=path.join(out,"options.json");
- await fs.copyFile(specPath,path.join(out,"spec.json"));
+ // comic modes mould the body and face toward manhwa/manga drawing (MPFB targets, see build_logic.COMIC_SCULPT);
+ // params.sculpt ("manhwa"|"manga"|"none") or the saved spec's own sculpt overrides the mode
+ const spec=await readJson<Record<string,unknown>>(specPath);
+ const mode=context.job.plan.mode;
+ const sculpt=p.sculpt!==undefined?String(p.sculpt):(spec.sculpt!==undefined?String(spec.sculpt):(mode==="manga"||mode==="manhwa"?mode:"none"));
+ await writeJson(path.join(out,"spec.json"),{...spec,sculpt:sculpt==="none"?null:sculpt});
  await writeJson(optionsPath,options);
- await context.log("Building character in Blender (quality "+options.quality+", pose "+options.pose+", rig "+options.rig+").");
+ await context.log("Building character in Blender (quality "+options.quality+", pose "+options.pose+", rig "+options.rig+(sculpt!=="none"?", "+sculpt+" sculpt":"")+").");
  await runBlender(context,["--python",script("character_engine.py"),"--","build",path.join(out,"spec.json"),out,optionsPath],"character build",90*60*1000);
  const reportPath=path.join(out,"character-stage-report.json");
  const report=await readJson<StageReport>(reportPath);
@@ -170,10 +175,12 @@ async function renderAnimation(context:DriverContext){
  const indices=Array.isArray(p.cues)?(p.cues as unknown[]).map(Number).filter(Number.isFinite):undefined;
  const slice=sliceTimeline(all,indices);
  if(!voiced&&slice)await context.log("No voiced dialogue in this job yet; timing the lines by their length. Run tts.lines and audio.assemble before this step to act to the real voices.","warn");
- const vertical=context.job.plan.mode==="manhwa";
- const fps=Math.min(60,Math.max(12,Number(p.fps)||(context.job.plan.quality==="draft"?24:30)));
- const config={location,timeOfDay:p.timeOfDay||"day",quality:context.job.plan.quality,fps,
-  width:Number(p.width)||(vertical?1080:(context.job.plan.quality==="draft"?640:1920)),height:Number(p.height)||(vertical?1920:(context.job.plan.quality==="draft"?360:1080)),
+ // short-video format by default (9:16, like TikTok / Shorts Roblox stories); params.aspect "wide" for 16:9
+ const vertical=p.aspect!=="wide";
+ const draft=context.job.plan.quality==="draft";
+ const fps=Math.min(60,Math.max(12,Number(p.fps)||(draft?24:30)));
+ const config={location,timeOfDay:p.timeOfDay||"day",quality:context.job.plan.quality,fps,vertical,
+  width:Number(p.width)||(vertical?(draft?432:1080):(draft?640:1920)),height:Number(p.height)||(vertical?(draft?768:1920):(draft?360:1080)),
   engine:p.engine||"auto",seed:Number(p.seed)||7,characters,lines:slice?.cues||[],intro:Number(p.intro??3),outro:Number(p.outro??2)};
  const out=await ensureDir(path.join(context.workspace,"animation",String(context.stepIndex+1).padStart(2,"0")+"-"+location));
  const cfgPath=path.join(out,"anim.json");await writeJson(cfgPath,config);

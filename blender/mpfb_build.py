@@ -554,6 +554,12 @@ def build(spec: dict, output_dir: str, options: dict | None = None) -> dict:
         macros = {"gender": BL.gender_to_macro(spec.get("gender")), "age": BL.age_years_to_macro(spec.get("age", 25)),
                   "muscle": BL.clamp01(spec.get("muscle", 0.5)), "weight": BL.clamp01(spec.get("weight", 0.5)),
                   "proportions": 0.5, "african": african, "asian": asian, "caucasian": caucasian}
+        comic = BL.COMIC_MACROS.get("female" if spec.get("gender") == "female" else "male") \
+            if spec.get("sculpt") in ("manhwa", "manga", "comic") else None
+        if comic:  # idealised comic proportions: MPFB's "proportions" macro at 1 is its idealised body
+            macros["muscle"] = max(macros["muscle"], comic["muscle"])
+            macros["weight"] = min(macros["weight"], comic["weight"])
+            macros["proportions"] = 1.0
         for key, value in macros.items():
             mp.HOP.set_value(key, float(value), entity_reference=basemesh)
         mp.TargetService.reapply_macro_details(basemesh)
@@ -561,6 +567,8 @@ def build(spec: dict, output_dir: str, options: dict | None = None) -> dict:
 
     with Stage(report, "height_fit") as st:
         target = float(spec.get("height", 1.7))
+        if spec.get("sculpt") in ("manhwa", "manga", "comic") and not spec.get("heightExact"):
+            target *= BL.COMIC_MACROS["female" if spec.get("gender") == "female" else "male"]["height_scale"]
         lo, hi, value = 0.0, 1.0, 0.5
         measured = []
         for _ in range(9):  # bisection on MPFB's height macro
@@ -581,14 +589,15 @@ def build(spec: dict, output_dir: str, options: dict | None = None) -> dict:
     with Stage(report, "detail_targets") as st:
         root = mp.LocationService.get_mpfb_data("targets")
         applied = []
-        for rel, weight in BL.proportion_target_files(spec.get("proportions", {})):
+        sculpt = BL.sculpt_targets(spec)
+        for rel, weight in BL.proportion_target_files(spec.get("proportions", {})) + sculpt:
             path = os.path.join(root, *rel.split("/"))
             if not os.path.exists(path):
                 st["missing"].append("target " + rel)
                 continue
             mp.TargetService.load_target(basemesh, path, weight=weight)
             applied.append({"target": rel, "weight": weight})
-        st["details"] = {"applied": applied}
+        st["details"] = {"applied": applied, "sculpt": spec.get("sculpt") or "none"}
 
     with Stage(report, "rig") as st:
         rig = mp.HumanService.add_builtin_rig(basemesh, rig_name)
@@ -674,6 +683,8 @@ def build(spec: dict, output_dir: str, options: dict | None = None) -> dict:
                         # dark scalp underlay so gaps between strands read as hair, not skin
                         set_region_materials(obj, {"hair": fabric_material("BT_HairScalp",
                                                                            tuple(c * 0.55 for c in color), "hair")})
+                        if spec.get("sculpt") in ("manhwa", "manga", "comic") and hair.get("bangs") is None:
+                            hair = dict(hair, bangs=True)  # comic heads: fringe over the forehead
                         strands, info = hair_strands.grow(obj, basemesh, rig, hair, color, quality)
                         if shell is not None:
                             shell.hide_render = True  # kept for game exports; strands replace it in renders
@@ -682,6 +693,22 @@ def build(spec: dict, output_dir: str, options: dict | None = None) -> dict:
                                            "exports carry the mesh hair cap instead.")
                     st["missing"].append("Hair: procedural fallback used (no matching hair asset installed).")
             st["details"] = details
+
+    with Stage(report, "brows_lashes") as st:
+        if not options.get("hairStrands", True):
+            st["status"] = "skipped"
+        else:
+            import hair_strands
+            hair = spec.get("hair", {}) or {}
+            brow_srgb = BL.HAIR_COLORS_SRGB.get(hair.get("color"), BL.HAIR_COLORS_SRGB["brown"])
+            if hair.get("length") == "bald":
+                brow_srgb = (0.12, 0.08, 0.05)
+            made, info = hair_strands.grow_brows_and_lashes(
+                basemesh, rig, brow_srgb, hair.get("color"), quality,
+                stern=spec.get("gender") != "female" and spec.get("sculpt") in ("manhwa", "manga", "comic"))
+            st["details"] = info
+            if made:
+                added_assets.append({"type": "BrowsLashes", "asset": "procedural strands", "objects": [o.name for o in made]})
 
     with Stage(report, "facial_hair") as st:
         fh = spec.get("facialHair", "none")

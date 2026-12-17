@@ -56,6 +56,8 @@ npm run dev         # open http://127.0.0.1:3000
 4. Start the server from the plugin and note its URL (usually http://127.0.0.1:8188).
 5. BlockTales → Studios & integrations → Krita: AI redraw = on, AI engine URL = that URL (model fields can stay empty: an anime model and a line-art ControlNet are picked by name).
 6. Run a manhwa job (draft). The plan shows "Redraw the panels in Krita's AI engine" before the pages. Check the log for seconds per panel, open `final/krita/panels/panel-01.kra` (three layers) and the finished strip. If it is too far from the render, lower Redraw strength (e.g. 0.45); if it still looks 3D, raise it (0.7).
+7. Panels with two characters say "regional prompts for … and …" in the log: each character's hair and clothes are prompted only inside their own outline. Check that hair colours stay on the right person. If your machine is slow, set *Prompt each character in their own area* = off (faster, but colours can swap again).
+8. Skin: characters default to the reference tan (`medium`). Write "fair skin", "olive skin", "dark skin" or "deep skin" in a character's description for another tone. The finishing pass paints each tone with the hard reddish-brown cel shadow. Rebuild characters made before this change (Characters → Build) so their 3D skin matches too.
 
 ## 3c. Imported backgrounds (sets)
 1. Download a scene: a furnished room or building from **Sketchfab** (filter "Downloadable"; many are CC-BY, credit the author), **BlenderKit** (save the scene as a .blend), **Poly Haven** (free CC0 models), CGTrader, or anywhere else. Formats: .blend, .glb/.gltf, .fbx, .obj, .usd, .dae, or a .zip of one.

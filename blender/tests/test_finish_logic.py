@@ -6,6 +6,7 @@ import numpy as np
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 import finish_logic as F  # noqa: E402
+import npr_logic as N  # noqa: E402
 
 
 def panel():
@@ -67,3 +68,58 @@ class FinishLogic(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class SkinAndSpecks(unittest.TestCase):
+    def test_components_and_drop_small(self):
+        a = np.zeros((40, 60), np.float32)
+        a[5:7, 5:55] = 1.0      # a long stroke (100 px)
+        a[20:22, 20:22] = 1.0   # a speck (4 px)
+        a[30:32, 40:43] = 1.0   # another speck
+        lab, areas = F.components(a > 0.5)
+        self.assertEqual(sorted(areas[areas > 0].tolist()), [4, 6, 100])
+        out = F.drop_small(a, 20)
+        self.assertGreater(out[6, 30], 0.9)
+        self.assertEqual(out[21, 21], 0.0)
+        self.assertEqual(out[31, 41], 0.0)
+
+    def test_background_specks_dropped_cast_kept(self):
+        rng = np.random.default_rng(1)
+        rgb = np.full((120, 120, 3), 0.8, np.float32)
+        for _ in range(60):  # stone texture: small dark flecks all over
+            y, x = rng.integers(2, 118, 2)
+            rgb[y:y + 2, x:x + 2] = 0.55
+        rgb[30:90, 50:70] = 0.35  # a character
+        cast = np.zeros((120, 120), np.float32)
+        cast[30:90, 50:70] = 1.0
+        a = F.ink(rgb, cast=cast)
+        bg = np.ones((120, 120), bool)
+        bg[20:100, 40:80] = False
+        self.assertLess((a[bg] > 0.5).mean(), 0.002)
+        self.assertGreater(a[60, 49:52].max(), 0.6)  # the character's outline
+
+    def test_skin_like(self):
+        cols = {"lit": (217, 165, 140), "shadow": (154, 94, 82), "red_hair": (200, 40, 30),
+                "white_shirt": (240, 238, 235), "black_hair": (25, 22, 24), "blue": (40, 60, 160)}
+        v = {k: float(F.skin_like(np.array(c, np.float32)[None, None] / 255)[0, 0]) for k, c in cols.items()}
+        self.assertGreater(v["lit"], 0.8)
+        self.assertGreater(v["shadow"], 0.5)
+        for k in ("red_hair", "white_shirt", "black_hair", "blue"):
+            self.assertLess(v[k], 0.1, k)
+
+    def test_skin_cel_matches_reference(self):
+        # an orange-ish, over-lit face with soft shading -> the reference tan with a hard cel shadow
+        h, w = 60, 80
+        grad = np.linspace(1.0, 0.55, w, dtype=np.float32)[None, :, None]
+        rgb = np.broadcast_to(np.array([0.92, 0.6, 0.42], np.float32) * grad, (h, w, 3)).copy()
+        skin = np.ones((h, w), np.float32)
+        out, wgt = F.skin_cel(rgb, skin, (0.85, 0.65, 0.55))
+        self.assertGreater(wgt[30, 40], 0.9)
+        lit, shade = out[30, 5], out[30, 70]
+        self.assertTrue(np.allclose(lit, [0.85, 0.65, 0.55], atol=0.08), lit)
+        ratio = shade / lit
+        self.assertTrue(np.allclose(ratio, F.SKIN_SHADOW, atol=0.08), ratio)
+        # the shadow edge is hard: a few pixels from lit to shadow
+        row = N.luminance(out[30])
+        steps = np.abs(np.diff(row))
+        self.assertGreater(steps.max(), 0.04)

@@ -3,7 +3,11 @@
   blender --background --python finish_panels.py -- <request.json>
 
 request.json: {"panels": [{"index": 1, "redraw": "<AI redraw png>", "lines": "<Blender lines png|null>",
-"out": "<folder>"}], "lineWeight": 1.25, "saturation": 1.12}
+"out": "<folder>",
+"cast": "<all-characters mask png|null>", "skins": [{"file": "<one character's skin mask png>", "tone": [r, g, b]}]}],
+"lineWeight": 1.25, "saturation": 1.12}
+With "cast" the background gets fewer, cleaner lines and the characters a bold outline; each "skins" entry
+recolours that character's skin in the reference manhwa cel style (lit tone + hard reddish-brown shadow).
 Writes per panel, in its folder: ink.png (black lines on transparent), colour.png (clean colour, no lines),
 flats.png, shadow.png (tint on transparent, for Multiply), highlight.png (white on transparent, for Screen)
 and finished.png (lines over colour). Writes finish-result.json next to the request.
@@ -44,6 +48,18 @@ def write_png(path, rgba):
     bpy.data.images.remove(img)
 
 
+def gray(path, shape):
+    """A mask PNG as 0..1 at the panel's size (nearest resampling if Blender rendered another size)."""
+    if not path or not Path(path).exists():
+        return None
+    m = read_png(path)[..., :3].max(-1)
+    if m.shape != shape[:2]:
+        ys = (np.arange(shape[0]) * m.shape[0] / shape[0]).astype(int)
+        xs = (np.arange(shape[1]) * m.shape[1] / shape[1]).astype(int)
+        m = m[ys][:, xs]
+    return m.astype(np.float32)
+
+
 def layer(colour, alpha):
     h, w = alpha.shape
     return np.dstack([np.broadcast_to(np.array(colour, np.float32), (h, w, 3)), alpha]).astype(np.float32)
@@ -58,8 +74,15 @@ def finish(panel, opts):
         bl = read_png(panel["lines"])
         if bl.shape[:2] == rgb.shape[:2]:
             contour = bl[..., 3]
-    ink = F.ink(rgb, contour, weight=float(opts.get("lineWeight", 1.25)))
+    cast = gray(panel.get("cast"), rgb.shape)
+    ink = F.ink(rgb, contour, weight=float(opts.get("lineWeight", 1.25)), cast=cast)
     colour = F.clean_colour(rgb, saturation=float(opts.get("saturation", 1.12)))
+    skin_px = 0.0
+    for sk in panel.get("skins") or []:
+        m = gray(sk.get("file"), rgb.shape)
+        if m is not None and sk.get("tone"):
+            colour, wgt = F.skin_cel(colour, m, sk["tone"])
+            skin_px += float((wgt > 0.5).mean())
     cel = F.cel(rgb)
     files = {
         "ink": out / "ink.png", "colour": out / "colour.png", "flats": out / "flats.png",
@@ -72,7 +95,7 @@ def finish(panel, opts):
     write_png(files["highlight"], layer((1.0, 1.0, 1.0), cel["highlight"]))
     write_png(files["finished"], F.composite(colour, ink))
     return {"index": panel["index"], **{k: str(v) for k, v in files.items()},
-            "inkCoverage": round(float((ink > 0.5).mean()), 4)}
+            "inkCoverage": round(float((ink > 0.5).mean()), 4), "skinCoverage": round(skin_px, 4)}
 
 
 def main():

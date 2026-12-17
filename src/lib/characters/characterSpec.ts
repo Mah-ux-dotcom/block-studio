@@ -62,7 +62,7 @@ export function parseCharacterSpec(description:string,base?:CharacterSpec):Chara
  if(has(s,/\b(fair skin|pale skin)\b/))spec.skinTone="fair";
  else if(has(s,/\blight skin\b/))spec.skinTone="light";
  else if(has(s,/\bolive skin\b/))spec.skinTone="olive";
- else if(has(s,/\bmedium skin\b/))spec.skinTone="medium";
+ else if(has(s,/\b(medium|tan|tanned) skin\b/))spec.skinTone="medium";
  else if(has(s,/\bdark skin\b/))spec.skinTone="dark";
  else if(has(s,/\bdeep skin\b/))spec.skinTone="deep";
  if(has(s,/\b(long|waist[- ]length|flowing)(?:\s+[a-z]+){0,2}\s+hair\b/)||has(s,/\bhair down to\b/))spec.hair.length="long";

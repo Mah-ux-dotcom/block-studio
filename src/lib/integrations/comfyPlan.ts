@@ -22,7 +22,8 @@ export function characterTags(spec: Pick<CharacterSpec, "gender" | "age" | "hair
  tags.push(hair.length === "bald" ? "bald" : [hair.color, length].filter(Boolean).join(" "));
  if (hair.style && hair.style !== "straight" && hair.length !== "bald") tags.push(`${hair.style} hair`);
  if (spec.facialHair && spec.facialHair !== "none") tags.push(spec.facialHair);
- if (spec.skinTone && !["medium", "unspecified"].includes(spec.skinTone)) tags.push(`${spec.skinTone} skin`);
+ const skinTag: Record<string, string> = { fair: "pale skin", light: "light skin", medium: "tan skin", tan: "tan skin", olive: "olive skin", dark: "dark skin", deep: "dark skin, very dark skin" };
+ if (spec.skinTone && skinTag[spec.skinTone]) tags.push(skinTag[spec.skinTone]);
  for (const c of (spec.clothing || []).slice(0, 4)) tags.push(c.toLowerCase());
  return tags.join(", ");
 }
@@ -76,21 +77,53 @@ export function panelDenoise(base: number, shot?: string): number {
 export interface RedrawPanel {
  shot?: string; heads?: { name: string; visible?: boolean }[]; line?: { speaker: string; text: string };
  location?: string; timeOfDay?: string; interior?: boolean; mood?: string;
+ /** one mask per character (Blender ID render), for regional prompting */
+ masks?: { name: string; file: string; skin?: string; coverage?: number }[];
 }
 
-/** Positive and negative prompt for one panel. `cast` maps character names to their tags. */
-export function panelPrompt(mode: ComicMode, panel: RedrawPanel, cast: Record<string, string>, extra = "") {
+/** Lit skin colour (sRGB 0..1) per skin tone; the same values as blender/build_logic.py. "medium", the
+ * default, is the warm tan of the manhwa references (lit #D9A58C; the finishing pass derives the
+ * reddish-brown cel shadow #9A5E52 from it). */
+export const SKIN_SRGB: Record<string, [number, number, number]> = {
+ fair: [0.93, 0.80, 0.72], light: [0.88, 0.72, 0.62], medium: [0.85, 0.65, 0.55], tan: [0.85, 0.65, 0.55],
+ olive: [0.69, 0.53, 0.38], dark: [0.45, 0.30, 0.21], deep: [0.28, 0.18, 0.13],
+};
+export function skinColour(tone?: string): [number, number, number] { return SKIN_SRGB[tone || "medium"] || SKIN_SRGB.medium; }
+
+/** Positive and negative prompt for one panel. `cast` maps character names to their tags. With
+ * `people: false` the character tags are left out (the base prompt of a regional redraw). */
+export function panelPrompt(mode: ComicMode, panel: RedrawPanel, cast: Record<string, string>, extra = "", people = true) {
  const style = STYLE[mode];
  const indoor = panel.interior ?? isIndoor(panel.location);
- const visible = (panel.heads || []).filter(h => h.visible !== false).map(h => h.name);
- const names = visible.length ? visible : panel.line ? [panel.line.speaker] : [];
- const wide = panel.shot === "wide";
- const people = names.map(n => cast[n]).filter(Boolean).map(t => wide ? wideShotTags(t) : t);
- const count = people.length > 1 ? `${people.length}people` : "";
- const parts = [style.positive, SHOT[panel.shot || "medium"] || SHOT.medium, count, ...people.map(p => `(${p})`), panel.mood && MOOD_TAGS[panel.mood] ? `(${MOOD_TAGS[panel.mood]}:1.2)` : "",
+ const names = panelNames(panel);
+ const tags = names.map(n => cast[n]).filter(Boolean).map(t => panel.shot === "wide" ? wideShotTags(t) : t);
+ const count = tags.length > 1 ? `${tags.length}people` : "";
+ const parts = [style.positive, SHOT[panel.shot || "medium"] || SHOT.medium, count, ...(people ? tags.map(p => `(${p})`) : []), panel.mood && MOOD_TAGS[panel.mood] ? `(${MOOD_TAGS[panel.mood]}:1.2)` : "",
   panel.location ? panel.location.replace(/_/g, " ") : "", panel.timeOfDay ? (indoor ? TIME_INDOOR : TIME)[panel.timeOfDay] || "" : indoor ? "indoors" : "", extra];
  const negative = [style.negative, indoor ? INDOOR_NEGATIVE : "", indoor && panel.timeOfDay === "night" ? NIGHT_INDOOR_NEGATIVE : ""].filter(Boolean).join(", ");
  return { positive: parts.filter(Boolean).join(", "), negative };
+}
+
+function panelNames(panel: RedrawPanel) {
+ const visible = (panel.heads || []).filter(h => h.visible !== false).map(h => h.name);
+ return visible.length ? visible : panel.line ? [panel.line.speaker] : [];
+}
+
+/** Regional prompts for a panel with two or more visible characters that each have a mask: the base
+ * prompt (style, shot, place, light; no character tags) covers the whole panel, and each character's
+ * tags apply only inside their own mask, so one character's hair colour cannot land on the other.
+ * Null when the panel needs no regions. */
+export function regionalPrompts(mode: ComicMode, panel: RedrawPanel, cast: Record<string, string>, extra = "") {
+ const masks = (panel.masks || []).filter(m => (m.coverage ?? 1) > 0.002);
+ const names = panelNames(panel).filter(n => cast[n] && masks.some(m => m.name === n));
+ if (names.length < 2) return null;
+ const style = STYLE[mode];
+ const mood = panel.mood && MOOD_TAGS[panel.mood] ? `(${MOOD_TAGS[panel.mood]}:1.2)` : "";
+ const regions = names.map(n => {
+  const t = panel.shot === "wide" ? wideShotTags(cast[n]) : cast[n];
+  return { name: n, mask: masks.find(m => m.name === n)!.file, positive: [style.positive.split(", ").slice(0, 3).join(", "), `(${t}:1.15)`, mood].filter(Boolean).join(", ") };
+ });
+ return { base: panelPrompt(mode, panel, cast, extra, false), regions };
 }
 
 /** ComfyUI lists a combo input either as [options] or, in newer versions, as ["COMBO", {options}]. */
@@ -124,6 +157,8 @@ export interface RedrawOptions {
  checkpoint: string; controlnet: string | null; colourImage: string; linesImage: string | null;
  positive: string; negative: string; width: number; height: number; outWidth: number; outHeight: number;
  seed: number; steps: number; cfg: number; denoise: number; lineStrength: number; prefix: string;
+ /** regional prompting: each character's prompt inside their mask (an uploaded white-on-black image) */
+ regions?: { mask: string; positive: string }[];
 }
 
 /** ComfyUI API-format workflow: img2img from the Blender render, guided by the Line Art. */
@@ -137,6 +172,16 @@ export function redrawWorkflow(o: RedrawOptions): Record<string, { class_type: s
   "6": { class_type: "VAEEncode", inputs: { pixels: ["5", 0], vae: ["1", 2] } },
  };
  let positive: unknown[] = ["2", 0], negative: unknown[] = ["3", 0];
+ for (const [k, r] of (o.regions || []).entries()) {
+  const id = (n: number) => String(30 + k * 4 + n);
+  w[id(0)] = { class_type: "LoadImage", inputs: { image: r.mask } };
+  w[id(1)] = { class_type: "ImageToMask", inputs: { image: [id(0), 0], channel: "red" } };
+  w[id(2)] = { class_type: "CLIPTextEncode", inputs: { text: r.positive, clip: ["1", 1] } };
+  w[id(3)] = { class_type: "ConditioningSetMask", inputs: { conditioning: [id(2), 0], mask: [id(1), 0], strength: 1, set_cond_area: "default" } };
+  const c = String(29 - k);
+  w[c] = { class_type: "ConditioningCombine", inputs: { conditioning_1: positive, conditioning_2: [id(3), 0] } };
+  positive = [c, 0];
+ }
  if (o.controlnet && o.linesImage) {
   // Line Art is black ink on transparent; LoadImage's mask is 1 where transparent, so
   // MaskToImage gives black lines on white, and ImageInvert the white-on-black a line-art ControlNet expects.
@@ -145,7 +190,7 @@ export function redrawWorkflow(o: RedrawOptions): Record<string, { class_type: s
   w["9"] = { class_type: "ImageInvert", inputs: { image: ["8", 0] } };
   w["10"] = { class_type: "ImageScale", inputs: { image: ["9", 0], upscale_method: "lanczos", width: o.width, height: o.height, crop: "disabled" } };
   w["11"] = { class_type: "ControlNetLoader", inputs: { control_net_name: o.controlnet } };
-  w["12"] = { class_type: "ControlNetApplyAdvanced", inputs: { positive: ["2", 0], negative: ["3", 0], control_net: ["11", 0], image: ["10", 0],
+  w["12"] = { class_type: "ControlNetApplyAdvanced", inputs: { positive, negative, control_net: ["11", 0], image: ["10", 0],
    strength: o.lineStrength, start_percent: 0, end_percent: 0.85 } };
   positive = ["12", 0]; negative = ["12", 1];
  }

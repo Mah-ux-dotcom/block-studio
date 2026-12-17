@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import { characterTags, isIndoor, panelDenoise, wideShotTags, comboOptions, panelPrompt, pickModel, redrawWorkflow, workingSize } from "./comfyPlan";
+import { characterTags, isIndoor, panelDenoise, wideShotTags, comboOptions, panelPrompt, pickModel, redrawWorkflow, workingSize, regionalPrompts, skinColour } from "./comfyPlan";
 import { ComfyClient, pngSize } from "./comfyClient";
 import { compatibleControlNets } from "./handoffDrivers";
 // @ts-expect-error plain JS test helper
@@ -13,7 +13,7 @@ const hana={gender:"female" as const,age:18,hair:{length:"long" as const,style:"
 
 test("character tags read like an anime model expects",()=>{
  assert.equal(characterTags(hana),"1girl, brown long hair, light skin, white blouse, blue skirt");
- assert.equal(characterTags({...hana,gender:"male",age:30,hair:{length:"bald",style:"straight",color:"black"},clothing:[],skinTone:"medium",facialHair:"beard"}),"1man, bald, beard");
+ assert.equal(characterTags({...hana,gender:"male",age:30,hair:{length:"bald",style:"straight",color:"black"},clothing:[],skinTone:"medium",facialHair:"beard"}),"1man, bald, beard, tan skin");
 });
 
 test("panel prompt: style, shot, the visible characters and the place",()=>{
@@ -84,4 +84,27 @@ test("redraw fixes: indoor night, wide-shot hair, wide-shot strength",()=>{
  assert.match(wide.positive,/\(1girl, red hair, wavy hair\)/);
  assert.equal(wideShotTags("1boy, black short hair"),"1boy, black hair");
  assert.equal(panelDenoise(0.58,"wide"),0.45);assert.equal(panelDenoise(0.58,"close"),0.58);assert.equal(panelDenoise(0.25,"wide"),0.2);
+});
+
+test("hair swap fix: each character's tags only inside their own mask",()=>{
+ const cast={Kai:"1man, black short hair, tan skin",Mara:"1woman, red long hair, tan skin"};
+ const masks=[{name:"Kai",file:"/w/shot-01-mask-1.png",skin:"/w/shot-01-skin-1.png",coverage:0.08},{name:"Mara",file:"/w/shot-01-mask-2.png",coverage:0.06}];
+ const panel={shot:"wide",heads:[{name:"Kai"},{name:"Mara"}],masks,mood:"nervous"};
+ const r=regionalPrompts("manhwa",panel,cast)!;
+ assert.doesNotMatch(r.base.positive,/red|black/);assert.match(r.base.positive,/2people/);
+ assert.deepEqual(r.regions.map(x=>x.name),["Kai","Mara"]);
+ assert.match(r.regions[0].positive,/black hair/);assert.doesNotMatch(r.regions[0].positive,/red/);
+ assert.match(r.regions[1].positive,/red hair/);assert.match(r.regions[1].positive,/nervous/);
+ // one character, or no masks: a single prompt as before
+ assert.equal(regionalPrompts("manhwa",{...panel,heads:[{name:"Kai"}]},cast),null);
+ assert.equal(regionalPrompts("manhwa",{...panel,masks:undefined},cast),null);
+ const wf=redrawWorkflow({checkpoint:"m",controlnet:"cn",colourImage:"c.png",linesImage:"l.png",positive:r.base.positive,negative:r.base.negative,
+  width:512,height:640,outWidth:1080,outHeight:1350,seed:1,steps:10,cfg:6,denoise:0.5,lineStrength:0.85,prefix:"t",
+  regions:r.regions.map((x,i)=>({mask:"m"+i+".png",positive:x.positive}))});
+ const masked=Object.values(wf).filter(n=>n.class_type==="ConditioningSetMask");
+ assert.equal(masked.length,2);
+ // the ControlNet takes the combined (base + regions) conditioning
+ const cn=wf["12"].inputs.positive as string[];assert.equal(wf[cn[0]].class_type,"ConditioningCombine");
+ assert.deepEqual(skinColour(),[0.85,0.65,0.55]);assert.deepEqual(skinColour("tan"),skinColour("medium"));
+ assert.match(characterTags({gender:"male",age:30,hair:{length:"short",style:"straight",color:"black"},clothing:[],skinTone:"medium"} as never),/tan skin/);
 });

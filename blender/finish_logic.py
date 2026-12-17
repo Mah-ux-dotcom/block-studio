@@ -73,17 +73,68 @@ def clean_colour(rgb, r=4, eps=0.004, saturation=1.12, contrast=1.06):
     return np.clip(sm, 0, 1).astype(np.float32)
 
 
-def ink(rgb, contour=None, strength=1.0, sigma=0.9, k=1.6, threshold=0.016, min_density=0.18, weight=1.25):
+def components(binary):
+    """Connected components (8-neighbour) of a boolean image: (labels, areas) where labels holds, for
+    each set pixel, the flat index of its component's root, and areas[i] the size of that component.
+    Numpy only: label propagation with pointer jumping (a few dozen passes even for long strokes)."""
+    h, w = binary.shape
+    big = h * w
+    lab = np.where(binary, np.arange(big, dtype=np.int64).reshape(h, w), big)
+    flat_b = binary.ravel()
+    for _ in range(400):
+        prev = lab
+        p = np.pad(lab, 1, constant_values=big)
+        m = lab.copy()
+        for dy in (-1, 0, 1):
+            for dx in (-1, 0, 1):
+                if dy or dx:
+                    m = np.minimum(m, p[1 + dy:1 + dy + h, 1 + dx:1 + dx + w])
+        m = np.where(binary, m, big)
+        f = m.ravel()
+        for _ in range(8):  # pointer jumping: follow each label to its own label
+            g = f.copy()
+            g[flat_b] = f[f[flat_b]]
+            if np.array_equal(g, f):
+                break
+            f = g
+        lab = f.reshape(h, w)
+        if np.array_equal(lab, prev):
+            break
+    areas = np.bincount(lab[binary], minlength=big)
+    return lab, areas
+
+
+def drop_small(alpha, min_area, cut=0.35):
+    """Remove ink marks smaller than min_area pixels (min_area: a number, or an image of per-pixel
+    minimums, e.g. larger on the background than on the characters)."""
+    b = alpha > cut
+    if not b.any():
+        return alpha
+    lab, areas = components(b)
+    size = np.where(b, areas[np.where(b, lab, 0)], 0)
+    # soft fringe pixels belong to the stroke they touch
+    keep = gauss((b & (size >= min_area)).astype(np.float32), 0.8) > 0.05
+    return (alpha * keep).astype(np.float32)
+
+
+def ink(rgb, contour=None, strength=1.0, sigma=0.9, k=1.6, threshold=0.016, min_density=0.18, weight=1.25,
+        cast=None, min_area=None):
     """Line art from a painting: dark edges (difference of Gaussians on the luminance), soft-thresholded
-    into ink, isolated specks removed. `contour` (0..1 alpha, e.g. Blender's lines) is merged in."""
+    into ink, isolated specks removed. `contour` (0..1 alpha, e.g. Blender's lines) is merged in.
+    `cast` (0..1, the characters' mask): outside it, on the background, only clear edges are inked and
+    marks must be longer, so stone, plaster and knit textures don't turn into ink specks; the
+    characters get a bold outline along the mask's edge where the drawing agrees."""
     lum = N.luminance(rgb)
+    h, w = lum.shape
+    bg = np.zeros_like(lum) if cast is None else 1.0 - np.clip(gauss(np.clip(cast, 0, 1), 4.0) * 2.0, 0, 1)
+    thr = threshold * (1.0 + 0.9 * bg)
     # positive on the dark side of an edge: where a pen line goes. Each colour channel counts too, so
     # red hair on a red door or a white shirt on a pale wall still gets its outline
     dog = None
     for ch in (lum, rgb[..., 0], rgb[..., 1], rgb[..., 2]):
         d = gauss(ch, sigma * k) - gauss(ch, sigma)
         dog = d if dog is None else np.maximum(dog, d * 0.8)
-    alpha = np.clip((dog - threshold) / (threshold * 1.5), 0, 1)
+    alpha = np.clip((dog - thr) / (thr * 1.5), 0, 1)
     # dark pixels that are already line-like in the drawing (black outlines, pupils) stay ink
     alpha = np.maximum(alpha, N.smoothstep(0.16, 0.06, lum) * (gauss(lum, 2.0) - lum > 0.02))
     # remove specks: keep ink only where some ink is around it (strokes, not noise)
@@ -92,13 +143,81 @@ def ink(rgb, contour=None, strength=1.0, sigma=0.9, k=1.6, threshold=0.016, min_
     # a little bolder: spread each stroke by a fraction of a pixel, then re-harden its edge
     alpha = np.clip(gauss(alpha, 0.6 * weight) * (1.0 + weight), 0, 1)
     alpha = np.clip(alpha * strength, 0, 1)
+    edge = gauss(np.abs(dog), 1.5)
     if contour is not None:
         # Blender's lines only where the drawing has an edge too: where the redraw changed a shape
-        # (hair, sleeves) the 3D line would draw a second, wrong outline
-        edge = gauss(np.abs(dog), 1.5)
+        # (hair, sleeves) the 3D line would draw a second, wrong outline. The agreement is judged over
+        # a stretch of line, not per pixel, so a kept line is whole instead of a row of dashes
         agree = N.smoothstep(threshold * 0.35, threshold * 0.9, edge)
+        agree = N.smoothstep(0.3, 0.55, gauss(agree, 3.0))
         alpha = np.maximum(alpha, np.clip(contour, 0, 1) * agree)
+    if cast is not None:
+        # outer contour: the mask's edge, a little heavier than the inner lines (as in webtoon panels)
+        m = np.clip(cast, 0, 1)
+        rim = np.clip(np.abs(gauss(m, 1.0 * weight) - m) * 4.0, 0, 1) * (gauss(m, 2.0) > 0.08)
+        agree = N.smoothstep(threshold * 0.25, threshold * 0.7, gauss(edge, 2.0))
+        alpha = np.maximum(alpha, N.smoothstep(0.25, 0.6, rim) * agree)
+    if min_area is None:
+        n = h * w
+        min_area = max(n * 0.00001, 6.0) * (1.0 - bg) + max(n * 0.00012, 60.0) * bg
+    alpha = drop_small(alpha, min_area)
     return alpha.astype(np.float32)
+
+
+# the reference manhwa skin: hard cel shadow = lit colour x this (lit #D9A58C -> shadow #9A5E52),
+# deep shadow (under the jaw, inside the hair) = lit x SKIN_DEEP (#6E3E3A)
+SKIN_SHADOW = (0.71, 0.57, 0.59)
+SKIN_DEEP = (0.51, 0.38, 0.42)
+
+
+def skin_like(rgb):
+    """0..1: how much a pixel looks like skin in a drawing (warm hue, moderate saturation, not dark);
+    leaves out white shirts, eye whites, black hair and saturated red hair."""
+    r, g, b = rgb[..., 0], rgb[..., 1], rgb[..., 2]
+    mx, mn = np.maximum(np.maximum(r, g), b), np.minimum(np.minimum(r, g), b)
+    sat = (mx - mn) / np.maximum(mx, 1e-4)
+    warm = N.smoothstep(-0.02, 0.03, r - g) * N.smoothstep(-0.05, 0.02, g - b)
+    # hue between red and yellow-orange: g sits between b and r, not hugging r (yellow) or b (red)
+    pos = (g - b) / np.maximum(r - b, 1e-4)
+    hue = N.smoothstep(0.05, 0.2, pos) * N.smoothstep(0.95, 0.8, pos)
+    return (warm * hue * N.smoothstep(0.06, 0.14, sat) * N.smoothstep(0.88, 0.72, sat)
+            * N.smoothstep(0.14, 0.24, mx)).astype(np.float32)
+
+
+def skin_cel(rgb, skin, lit, cut=0.8, deep=0.52, detail=0.08):
+    """Recolour a character's skin in the reference manhwa style: the lit colour, a hard reddish-brown
+    cel shadow where the drawing is darker than the lit level (x cut), a deeper shadow below `deep`.
+    `skin` (0..1) is where the character's skin is (Blender's skin mask); only skin-coloured pixels in
+    it change, so eyes, lips, brows and hair over the face keep the drawing's colour. The lit colour
+    follows the panel's light level (a night panel stays dark), not its hue. Returns (rgb, weight)."""
+    # open the mask first: thin fringes (anti-aliased hair strands over the face) are not skin
+    core = (gauss(np.clip(skin, 0, 1), 1.2) > 0.85).astype(np.float32)
+    region = np.clip(gauss(core, 2.0) * 1.6, 0, 1)
+    wgt = region * skin_like(rgb)
+    sel = wgt > 0.5
+    if sel.sum() < 30:
+        return rgb, np.zeros(rgb.shape[:2], np.float32)
+    L = N.luminance(rgb)
+    Ls = gauss(L, 1.6)
+    top = float(np.percentile(Ls[sel], 80))
+    lit = np.array(lit, np.float32)
+    # normal light gives the reference colour itself; only a clearly darker panel (night) dims it
+    level = float(np.clip(top / max(float(N.luminance(lit[None])[0]), 1e-3) / 0.8, 0.5, 1.0))
+    base = np.clip(lit * level, 0, 1)
+    ratio = Ls / max(top, 1e-3)
+    shade = N.smoothstep(cut + 0.025, cut - 0.025, ratio)
+    darker = N.smoothstep(deep + 0.03, deep - 0.03, ratio)
+    # cel edges are drawn shapes: smooth the shadow shape a little, then re-harden it
+    shade = N.smoothstep(0.4, 0.6, gauss(shade, 1.2))
+    darker = N.smoothstep(0.4, 0.6, gauss(darker, 1.2))
+    col = base * (1 - shade[..., None] * (1 - np.array(SKIN_SHADOW, np.float32)))
+    col = col * (1 - darker[..., None] * (1 - np.array(SKIN_DEEP, np.float32) / np.array(SKIN_SHADOW, np.float32)))
+    # a touch of the drawing's own small shading (nose, lips), clipped so it can't bring the noise back
+    fine = np.clip(L / np.maximum(gauss(L, 2.5), 1e-3), 1 - detail, 1 + detail)
+    col = np.clip(col * fine[..., None], 0, 1)
+    wgt = N.smoothstep(0.25, 0.75, gauss(wgt, 0.8))
+    out = rgb * (1 - wgt[..., None]) + col * wgt[..., None]
+    return out.astype(np.float32), wgt.astype(np.float32)
 
 
 def palette(rgb, k=14, iters=8, seed=3, sample=40000):

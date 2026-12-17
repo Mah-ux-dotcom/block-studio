@@ -7,7 +7,7 @@ import { dataRoot, ensureDir, exists, readJson, writeJson } from "../jobs/worksp
 import { runProcess, tail } from "./proc";
 import type { DriverContext } from "../jobs/worker";
 import { ComfyClient, pngSize } from "./comfyClient";
-import { panelDenoise, panelPrompt, pickModel, redrawQuality, redrawWorkflow, workingSize, type ComicMode } from "./comfyPlan";
+import { panelDenoise, panelPrompt, regionalPrompts, pickModel, skinColour, redrawQuality, redrawWorkflow, workingSize, type ComicMode } from "./comfyPlan";
 import { runBlender, script as blenderScript, type PanelEntry as JobPanel } from "./blenderDriver";
 
 interface PanelEntry{index:number;lines:string|null;tone:string;flat:string;redraw?:string;blender?:{tone:string;lines:string|null};
@@ -279,8 +279,11 @@ async function kritaRedraw(context:DriverContext){
  if(!controlnet)await context.log("No line-art ControlNet installed for "+checkpoint+": panels are redrawn from the render only, without following Blender's lines.","warn");
  const q=redrawQuality(context.job.plan.quality);
  const denoise=Math.min(0.9,Math.max(0.2,Number(p.strength||o.redrawStrength)||(mode==="manga"?0.62:0.58)));
- const cast:Record<string,string>={};
- for(const c of (Array.isArray(p.characters)?p.characters:[]) as {name?:string;tags?:string}[])if(c.name&&c.tags)cast[c.name]=c.tags;
+ const cast:Record<string,string>={};const skinTone:Record<string,string>={};
+ for(const c of (Array.isArray(p.characters)?p.characters:[]) as {name?:string;tags?:string;skin?:string}[]){
+  if(c.name&&c.tags)cast[c.name]=c.tags;
+  if(c.name)skinTone[c.name]=c.skin||"medium";
+ }
  const keepLines=o.redrawKeepLines==="yes";
  await context.log("Redrawing "+doc.panels.length+" panel(s) in Krita's AI engine ("+client.base+"): "+checkpoint+(controlnet?" + "+controlnet:"")+", strength "+denoise+" (wide shots "+panelDenoise(denoise,"wide")+"), "+q.steps+" steps at "+q.longSide+" px.");
  const dir=await ensureDir(path.join(context.workspace,"panels","redraw"));
@@ -294,8 +297,16 @@ async function kritaRedraw(context:DriverContext){
   const tag="bt-"+context.job.id.slice(0,8)+"-"+String(panel.index).padStart(2,"0");
   const colourName=await client.upload(colour,tag+"-colour.png");
   const linesName=controlnet&&base.lines&&await exists(base.lines)?await client.upload(base.lines,tag+"-lines.png"):null;
-  const prompt=panelPrompt(mode,panel,cast,String(o.redrawPrompt||""));
-  const wf=redrawWorkflow({checkpoint,controlnet,colourImage:colourName,linesImage:linesName,positive:prompt.positive,negative:prompt.negative,
+  // two or more characters: each one's tags only inside their own mask (no hair colour swaps)
+  const regional=o.redrawRegional==="off"?null:regionalPrompts(mode,panel,cast,String(o.redrawPrompt||""));
+  const regions:{mask:string;positive:string}[]=[];
+  if(regional)for(const [r,reg] of regional.regions.entries()){
+   if(!await exists(reg.mask)){regions.length=0;break;}
+   regions.push({mask:await client.upload(reg.mask,tag+"-mask-"+(r+1)+".png"),positive:reg.positive});
+  }
+  if(regions.length)await context.log("Panel "+(k+1)+": regional prompts for "+regional!.regions.map(r=>r.name).join(" and ")+".");
+  const prompt=regions.length?regional!.base:panelPrompt(mode,panel,cast,String(o.redrawPrompt||""));
+  const wf=redrawWorkflow({checkpoint,controlnet,colourImage:colourName,linesImage:linesName,positive:prompt.positive,negative:prompt.negative,regions,
    width:ws.width,height:ws.height,outWidth:size.width,outHeight:size.height,seed:1000+panel.index,steps:q.steps,cfg:6.5,denoise:panelDenoise(denoise,panel.shot),
    lineStrength:0.85,prefix:tag});
   const started=Date.now();
@@ -315,10 +326,12 @@ async function kritaRedraw(context:DriverContext){
   const finDir=await ensureDir(path.join(context.workspace,"panels","finish"));
   const freq=path.join(finDir,"finish-request.json");
   await writeJson(freq,{lineWeight:Number(o.redrawLineWeight)||1.25,saturation:1.12,panels:doc.panels.filter(x=>x.redraw).map(x=>({index:x.index,redraw:x.redraw,
-   lines:x.blender?.lines??null,out:path.join(finDir,"panel-"+String(x.index).padStart(2,"0"))}))});
+   lines:x.blender?.lines??null,out:path.join(finDir,"panel-"+String(x.index).padStart(2,"0")),
+   // the characters' mask (cleaner background ink, bold outline) and each one's skin in their tone
+   cast:x.mask??null,skins:(x.masks||[]).filter(m=>m.skin).map(m=>({file:m.skin,tone:skinColour(skinTone[m.name]),name:m.name}))}))});
   try{
    await runBlender(context,["--python",blenderScript("finish_panels.py"),"--",freq],"line and colour finishing",30*60*1000);
-   const fr=await readJson<{ok:boolean;error?:string;panels?:{index:number;ink:string;colour:string;flats:string;shadow:string;highlight:string;finished:string;inkCoverage:number}[]}>(path.join(finDir,"finish-result.json"));
+   const fr=await readJson<{ok:boolean;error?:string;panels?:{index:number;ink:string;colour:string;flats:string;shadow:string;highlight:string;finished:string;inkCoverage:number;skinCoverage?:number}[]}>(path.join(finDir,"finish-result.json"));
    if(!fr.ok)throw new Error(fr.error||"no result");
    for(const f of fr.panels||[]){
     const k=doc.panels.findIndex(x=>x.index===f.index);if(k<0)continue;
@@ -326,7 +339,7 @@ async function kritaRedraw(context:DriverContext){
     finished.set(f.index,{ink:f.ink,colour:f.colour,flats:f.flats,shadow:f.shadow,highlight:f.highlight,finished:f.finished,raw});
     doc.panels[k]={...doc.panels[k],redraw:f.colour,lines:f.ink,redrawKeepLines:true,finish:finished.get(f.index)} as typeof doc.panels[number];
    }
-   await context.log("Finishing: clean ink and colour for "+finished.size+" panel(s) (ink coverage "+(fr.panels||[]).map(f=>Math.round(f.inkCoverage*1000)/10+"%").join(", ")+"); flats, shadow and highlight kept as separate layers.");
+   await context.log("Finishing: clean ink and colour for "+finished.size+" panel(s) (ink coverage "+(fr.panels||[]).map(f=>Math.round(f.inkCoverage*1000)/10+"%").join(", ")+")"+((fr.panels||[]).some(f=>f.skinCoverage)?", skin cel-shaded in each character's tone":"")+"; flats, shadow and highlight kept as separate layers.");
   }catch(e){await context.log("Finishing skipped, pages use the raw redraw: "+(e instanceof Error?e.message:String(e)),"warn");}
  }
  await writeJson(manifest,doc);

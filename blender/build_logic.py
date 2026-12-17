@@ -15,7 +15,9 @@ QUALITY = {
 }
 
 SKIN_TONES_SRGB = {
-    "fair": (0.93, 0.80, 0.72), "light": (0.88, 0.72, 0.62), "medium": (0.76, 0.57, 0.45),
+    "fair": (0.93, 0.80, 0.72), "light": (0.88, 0.72, 0.62),
+    # medium (the default) is the warm manhwa tan of the reference panels: lit #D9A58C, shadow #9A5E52
+    "medium": (0.85, 0.65, 0.55), "tan": (0.85, 0.65, 0.55),
     "olive": (0.69, 0.53, 0.38), "dark": (0.45, 0.30, 0.21), "deep": (0.28, 0.18, 0.13),
 }
 HAIR_COLORS_SRGB = {

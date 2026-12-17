@@ -362,8 +362,13 @@ def comic_key_light(scene, target, cam_loc, side=1.0):
         light.rotation_euler = (target - light.location).to_track_quat("-Z", "Y").to_euler()
 
 
-def render_passes(scene, base, char_objs):
-    """Albedo (each material's own colour, unlit) and character-mask renders for comic styles."""
+ID_COLOURS = [(1, 0, 0, 1), (0, 1, 0, 1), (0, 0, 1, 1), (1, 1, 0, 1), (1, 0, 1, 1), (0, 1, 1, 1)]
+
+
+def render_passes(scene, base, char_objs, placed=None):
+    """Albedo (each material's own colour, unlit) and character-mask renders for comic styles; with
+    `placed`, also one mask per character (an ID render: each character's materials in its own colour),
+    so the AI redraw can prompt each character inside their own area."""
     mats = {s.material for o in bpy.data.objects if o.type in {"MESH", "CURVES", "CURVE"}
             for s in o.material_slots if s.material}
     cast = {s.material for o in char_objs for s in o.material_slots if s.material}
@@ -390,6 +395,58 @@ def render_passes(scene, base, char_objs):
             bpy.ops.render.render(write_still=True)
         finally:
             restore_materials(undo)
+        if placed and len(placed) <= len(ID_COLOURS):
+            owner, skin = {}, set()
+            for k, p in enumerate(placed):
+                meshes = [o for o in p["objs"] if o.type == "MESH"]
+                body = max(meshes, key=lambda o: len(o.data.vertices), default=None)
+                for o in p["objs"]:
+                    for sl in o.material_slots:
+                        if sl.material and sl.material not in owner:
+                            owner[sl.material] = k
+                            if "skin" in sl.material.name.lower():
+                                skin.add(sl.material)
+                if body is not None and not any(owner.get(m) == k for m in skin) and body.material_slots:
+                    skin.add(body.material_slots[0].material)  # MPFB skins are the body's first material
+
+            def id_colour(m):
+                if m not in owner:
+                    return (0, 0, 0, 1)
+                c = ID_COLOURS[owner[m]]
+                return (c[0] * 0.25, c[1] * 0.25, c[2] * 0.25, 1) if m in skin else c
+            undo = swap_emission(mats, id_colour)
+            try:
+                ids_path = str(base) + "-ids.png"
+                scene.render.filepath = ids_path
+                bpy.ops.render.render(write_still=True)
+            finally:
+                restore_materials(undo)
+            ids = read_png(ids_path)[..., :3]
+            peak = ids.max(-1)
+            hue = ids / N.np.maximum(peak, 1e-4)[..., None]
+            on = peak > 0.12
+            dim = peak < 0.8  # skin (the full ID colour reads 1.0, a quarter reads ~0.25-0.54)
+            files["masks"] = []
+            for k, p in enumerate(placed):
+                col = N.np.array(ID_COLOURS[k][:3], dtype=N.np.float32)
+                m = (N.np.abs(hue - col).sum(-1) < 0.5) & on
+                # skin pixels are whole: every neighbour is on this character and none is the full ID
+                # colour (that drops the dim anti-aliased fringes of hair strands)
+                pad_on = N.np.pad(m, 1)
+                pad_full = N.np.pad(m & ~dim, 1)
+                h, w = m.shape
+                inside = N.np.ones_like(m)
+                near_full = N.np.zeros_like(m)
+                for dy in range(3):
+                    for dx in range(3):
+                        inside &= pad_on[dy:dy + h, dx:dx + w]
+                        near_full |= pad_full[dy:dy + h, dx:dx + w]
+                sk = m & dim & inside & ~near_full
+                path, spath = str(base) + f"-mask-{k + 1}.png", str(base) + f"-skin-{k + 1}.png"
+                for f, a in ((path, m), (spath, sk)):
+                    a = a.astype(N.np.float32)
+                    write_png(f, N.np.dstack([a, a, a]))
+                files["masks"].append({"name": p["name"], "file": path, "skin": spath, "coverage": round(float(m.mean()), 4)})
     finally:
         (scene.cycles.samples, scene.cycles.use_denoising, scene.render.use_freestyle, scene.world,
          scene.view_settings.view_transform, scene.view_settings.look, scene.view_settings.exposure) = saved
@@ -404,7 +461,7 @@ def comic_layers(scene, cam, base, placed, report, i):
     scene.render.image_settings.color_mode = "RGB"
     scene.render.filepath = files.setdefault("tone", str(base) + "-tone.png")
     bpy.ops.render.render(write_still=True)
-    files.update(render_passes(scene, base, [o for p in placed for o in p["objs"]]))
+    files.update(render_passes(scene, base, [o for p in placed for o in p["objs"]], placed))
     files["lines"] = str(base) + "-lines.png"
     files["flat"] = str(base) + "-flat.png"
     mask = N.luminance(read_png(files["mask"])[..., :3])

@@ -1,7 +1,7 @@
 // Fake ComfyUI for tests: enough of the HTTP API to upload, queue, poll and download.
 // The "redraw" is the uploaded colour image returned unchanged.
 import http from "node:http";
-export function startFakeComfy({ checkpoints = ["animeModel_v1.safetensors"], controlnets = ["control_v11p_sd15_lineart.pth"], failPrompt = false } = {}) {
+export function startFakeComfy({ checkpoints = ["animeModel_v1.safetensors"], controlnets = ["control_v11p_sd15_lineart.pth"], failPrompt = false, port = 0 } = {}) {
  const uploads = new Map(); const prompts = new Map(); const seen = [];
  const server = http.createServer(async (req, res) => {
   const chunks = []; for await (const c of req) chunks.push(c); const body = Buffer.concat(chunks);
@@ -31,5 +31,5 @@ export function startFakeComfy({ checkpoints = ["animeModel_v1.safetensors"], co
   if (url.pathname === "/interrupt") return json({});
   json({ error: "not found" }, 404);
  });
- return new Promise(resolve => server.listen(0, "127.0.0.1", () => resolve({ url: `http://127.0.0.1:${server.address().port}`, server, prompts, uploads, seen })));
+ return new Promise(resolve => server.listen(port, "127.0.0.1", () => resolve({ url: `http://127.0.0.1:${server.address().port}`, server, prompts, uploads, seen })));
 }

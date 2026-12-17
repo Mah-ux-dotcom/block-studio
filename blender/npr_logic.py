@@ -9,6 +9,7 @@ shade() divides the lighting out of the render, so each style decides itself how
 shadow look:
   manhwa_colour()  webtoon cel shading: flat colour, one hard shadow tone tinted warm
                    red-brown, a glossy highlight, sharp characters over a soft blurred room
+  draw_strokes()   ink line art (from Blender's Line Art strokes) with tapered, weighted lines
   manga_levels()   ink plan for black-and-white pages, as four grey levels the page composer
                    turns into ink at print resolution: 0 solid black, 1/3 hatching,
                    2/3 dot screentone, 1 paper white; close-ups get focus lines behind the cast
@@ -167,3 +168,48 @@ def clean_levels(levels, sigma=1.2):
 def line_mask(mask, grow_px):
     """Character coverage grown by a few pixels, for keeping outlines on the cast only."""
     return np.clip(blur(mask.astype(np.float32), max(grow_px, 0.6)) * 4.0, 0, 1)
+
+
+def stroke_widths(n, base, seed=0, taper=0.18, wobble=0.12):
+    """Pen pressure along a stroke of n points: thin at both ends, full in the middle, a slight wobble."""
+    if n < 2:
+        return np.full(n, base * 0.6, dtype=np.float32)
+    t = np.linspace(0.0, 1.0, n)
+    ends = np.minimum(t, 1 - t) / max(taper, 1e-3)
+    profile = 0.35 + 0.65 * np.clip(ends, 0, 1) ** 0.7
+    rng = np.random.default_rng(seed)
+    wob = 1 + wobble * np.sin(t * math.pi * rng.uniform(1, 3) + rng.uniform(0, 6.28))
+    return (base * profile * wob).astype(np.float32)
+
+
+def draw_strokes(h, w, strokes, aa=0.75):
+    """Rasterise ink strokes: each is (points N x 2 in pixels, radii N). Returns coverage H x W in 0..1."""
+    cov = np.zeros((h, w), dtype=np.float32)
+    for pts, rad in strokes:
+        pts = np.asarray(pts, dtype=np.float32)
+        rad = np.asarray(rad, dtype=np.float32)
+        for i in range(len(pts) - 1):
+            (x0, y0), (x1, y1) = pts[i], pts[i + 1]
+            r0, r1 = float(rad[i]), float(rad[i + 1])
+            rm = max(r0, r1) + aa + 1
+            bx0, bx1 = int(max(min(x0, x1) - rm, 0)), int(min(max(x0, x1) + rm + 1, w))
+            by0, by1 = int(max(min(y0, y1) - rm, 0)), int(min(max(y0, y1) + rm + 1, h))
+            if bx0 >= bx1 or by0 >= by1:
+                continue
+            yy, xx = np.mgrid[by0:by1, bx0:bx1].astype(np.float32)
+            dx, dy = x1 - x0, y1 - y0
+            ll = dx * dx + dy * dy
+            t = np.clip(((xx - x0) * dx + (yy - y0) * dy) / ll, 0, 1) if ll > 1e-6 else np.zeros_like(xx)
+            d = np.hypot(xx - (x0 + t * dx), yy - (y0 + t * dy))
+            r = r0 + (r1 - r0) * t
+            c = np.clip((r + aa * 0.5 - d) / aa, 0, 1)
+            np.maximum(cov[by0:by1, bx0:bx1], c, out=cov[by0:by1, bx0:bx1])
+    return cov
+
+
+def silhouette(mask, width):
+    """Outer contour of a mask as ink coverage about `width` pixels thick (bold cast outline)."""
+    m = (mask > 0.5).astype(np.float32)
+    grown = blur(m, max(width * 0.6, 0.6))
+    edge = np.clip((grown - 0.02) * 6, 0, 1) * np.clip((1 - m) + (1 - blur(m, 0.8)) * 2, 0, 1)
+    return np.clip(edge, 0, 1)

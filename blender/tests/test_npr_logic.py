@@ -65,6 +65,23 @@ class NprTests(unittest.TestCase):
         self.assertGreater((out[bg] == N.WHITE).mean(), 0.5)       # on mostly white paper
         self.assertEqual(out[60, 70], N.WHITE)                     # the character is untouched
 
+    def test_strokes_taper_and_draw(self):
+        w = N.stroke_widths(21, 4.0, seed=1)
+        self.assertLess(w[0], w[10])
+        self.assertLess(w[-1], w[10])
+        cov = N.draw_strokes(60, 100, [(np.array([[10, 30], [90, 30]]), np.array([3.0, 3.0]))])
+        self.assertAlmostEqual(float(cov[30, 50]), 1.0)
+        self.assertEqual(float(cov[10, 50]), 0.0)
+        self.assertEqual(float(cov[30, 2]), 0.0)
+
+    def test_silhouette_outlines_outside_the_mask(self):
+        mask = np.zeros((60, 60), dtype=np.float32)
+        mask[20:40, 20:40] = 1
+        edge = N.silhouette(mask, 3.0)
+        self.assertGreater(edge[30, 18], 0.5)    # just outside the edge
+        self.assertLess(edge[30, 30], 0.05)      # not inside the figure
+        self.assertLess(edge[5, 5], 0.05)        # not far away
+
     def test_melanin_colours(self):
         dark, light = N.melanin_srgb(0.95), N.melanin_srgb(0.1)
         self.assertLess(sum(dark), sum(light))

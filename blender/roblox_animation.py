@@ -302,16 +302,18 @@ def pose_character(rig, face, t, idx, beats, walk, mark, facing_end, partner, fp
         to = partner - pos
         want = math.degrees(math.atan2(to.x, -to.y))
         diff = (want - facing + 180) % 360 - 180
-        pb["Head"].rotation_euler.y = math.radians(max(-35, min(35, diff)))  # the head bone points up: yaw is about its Y
+        # the head bone points up: a turn is about its Y only (no roll); small, so heads stay square
+        # on the shoulders the way Roblox avatars look; the body does most of the turning
+        pb["Head"].rotation_euler.y = math.radians(max(-12, min(12, diff * 0.4)))
     if speaking:
-        pb["Head"].rotation_euler.x = math.radians(4) * math.sin(t * 2 * math.pi * 1.6 + idx)
+        pb["Head"].rotation_euler.x = math.radians(1.5) * math.sin(t * 2 * math.pi * 1.6 + idx)
         g = 0.5 + 0.5 * math.sin(t * 2 * math.pi * 0.45 + idx * 1.7)  # slow hand gestures
         arm = "Right" if idx % 2 == 0 else "Left"
         pb[arm + "UpperArm"].rotation_euler.x = -math.radians(10 + 30 * g)
         pb[arm + "LowerArm"].rotation_euler.x = -math.radians(20 + 45 * g)
     elif not walking:
         nod = max(0.0, math.sin(t * 2 * math.pi * 0.35 + idx * 3)) ** 8
-        pb["Head"].rotation_euler.x = math.radians(7) * nod
+        pb["Head"].rotation_euler.x = math.radians(3) * nod
     face.node_tree.nodes["Mouth"].outputs[0].default_value = A.mouth_open(t, rng_seed) if speaking else 0.0
     face.node_tree.nodes["Blink"].outputs[0].default_value = A.blink(t, rng_seed)
     rig.keyframe_insert("location")

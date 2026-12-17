@@ -33,6 +33,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import bpy  # type: ignore
 from mathutils import Vector  # type: ignore
 
+import lineart as LA  # noqa: E402
 import npr_logic as N  # noqa: E402
 import set_library as S  # noqa: E402
 import set_locations as L  # noqa: E402
@@ -394,6 +395,31 @@ def render_passes(scene, base, char_objs):
     return files
 
 
+def comic_layers(scene, cam, base, placed, report, i):
+    """Colour render, albedo and mask passes, and Line Art ink for one comic shot."""
+    files = {}
+    scene.render.use_freestyle = False
+    scene.render.film_transparent = False
+    scene.render.image_settings.color_mode = "RGB"
+    scene.render.filepath = files.setdefault("tone", str(base) + "-tone.png")
+    bpy.ops.render.render(write_still=True)
+    files.update(render_passes(scene, base, [o for p in placed for o in p["objs"]]))
+    files["lines"] = str(base) + "-lines.png"
+    files["flat"] = str(base) + "-flat.png"
+    mask = N.luminance(read_png(files["mask"])[..., :3])
+    try:
+        objs = LA.setup(scene, [p["rig"].users_collection[0] for p in placed])
+        cov, n = LA.draw(scene, cam, objs, mask, seed=i)
+        report.setdefault("lineArt", []).append({"shot": i, "strokes": n})
+    except Exception as exc:  # Line Art unavailable: fall back to the cast silhouette only
+        report["warnings"].append(f"Shot {i}: Line Art failed ({exc}); only character outlines were inked.")
+        cov = N.silhouette(mask, 2.6 * max(mask.shape) / 1280)
+    ink = N.np.zeros(cov.shape + (4,), dtype=N.np.float32)
+    ink[..., 3] = cov
+    write_png(files["lines"], ink)
+    return files
+
+
 def stylize(layers, passes, style, shot_kind, heads, seed):
     """Replace the shot's tone layer with the comic look; mask manhwa lines to the cast."""
     import shutil
@@ -521,9 +547,8 @@ def main():
             line_art = True
             report["style"] = style
         hold = None
-        if line_art:
-            # comic styles ink bolder outlines, like the webtoon / manga references
-            setup_lines(scene, max(1.0, scene.render.resolution_y / 600) * (1.5 if style else 1.0))
+        if line_art and not style:  # plain line art: Freestyle; comic styles ink with Line Art below
+            setup_lines(scene, max(1.0, scene.render.resolution_y / 600))
             hold = holdout_material()
         cam = bpy.data.objects.new("BT_Cam", bpy.data.cameras.new("BT_Cam"))
         scene.collection.objects.link(cam)
@@ -587,11 +612,13 @@ def main():
             if shot.get("line"):
                 entry["line"] = shot["line"]
             if line_art:  # separate layers for pages, Krita and Clip Studio: tone, lines, and lines-over-tone
-                layers = render_layers(scene, out / f"shot-{i:02d}", hold)
+                if style:
+                    layers = comic_layers(scene, cam, out / f"shot-{i:02d}", placed, report, i)
+                else:
+                    layers = render_layers(scene, out / f"shot-{i:02d}", hold)
                 if style:
                     try:
-                        passes = render_passes(scene, out / f"shot-{i:02d}",
-                                               [o for p in placed for o in p["objs"]])
+                        passes = {"albedo": layers.pop("albedo"), "mask": layers.pop("mask")}
                         entry.update(stylize(layers, passes, style, kind, entry["heads"],
                                              int(cfg.get("seed", 7)) + i))
                         entry["style"] = style

@@ -105,16 +105,19 @@ export const LOCATIONS=["street","park","bedroom","living_room","kitchen","class
 
 /** Scene shots join the job's panel list, so pages.assemble, krita.compose and handoff.prepare use them. */
 export interface PanelHead{name:string;x:number;y:number;mouthX:number;mouthY:number;visible:boolean}
-export interface PanelEntry{index:number;lines:string|null;tone:string;flat:string;shot?:string;scene?:number;heads?:PanelHead[];line?:{speaker:string;text:string};style?:string;render?:string}
+export interface PanelEntry{index:number;lines:string|null;tone:string;flat:string;shot?:string;scene?:number;heads?:PanelHead[];line?:{speaker:string;text:string};style?:string;render?:string;
+ location?:string;timeOfDay?:string;
+ /** krita.redraw: the redrawn art (used by pages.compose instead of tone) and the Blender originals. */
+ redraw?:string;redrawKeepLines?:boolean;blender?:{tone:string;lines:string|null}}
 type ShotOut={file:string;tone?:string;lines?:string|null;flat?:string;shot?:string;heads?:PanelHead[];line?:{speaker:string;text:string};style?:string;render?:string};
-async function appendPanels(context:DriverContext,shots:ShotOut[]){
+async function appendPanels(context:DriverContext,shots:ShotOut[],where:{location?:string;timeOfDay?:string}={}){
  const dir=await ensureDir(path.join(context.workspace,"panels"));
  const manifest=path.join(dir,"panels.json");
  const cur=await exists(manifest)?await readJson<{status?:string;panels:PanelEntry[];errors?:string[]}>(manifest):{status:"succeeded",panels:[],errors:[]};
  let index=cur.panels.reduce((m,p)=>Math.max(m,p.index),0);
  for(const s of shots)cur.panels.push({index:++index,lines:s.lines??null,tone:s.tone||s.file,flat:s.flat||s.file,scene:context.stepIndex+1,
   ...(s.shot?{shot:s.shot}:{}),...(s.heads?{heads:s.heads}:{}),...(s.line?{line:s.line}:{}),
-  ...(s.style?{style:s.style}:{}),...(s.render?{render:s.render}:{})});
+  ...(s.style?{style:s.style}:{}),...(s.render?{render:s.render}:{}),...where});
  cur.status="succeeded";
  await writeJson(manifest,cur);
 }
@@ -146,7 +149,7 @@ async function renderScene(context:DriverContext){
  await context.addOutputs("backgrounds",report.renders);
  if(report.shots?.length){
   await context.addOutputs("shots",report.shots.map(s=>s.file));
-  await appendPanels(context,report.shots);
+  await appendPanels(context,report.shots,{location:preset,timeOfDay:String(config.timeOfDay)});
  }
  if(report.blend)await context.addOutputs("exports",[report.blend]);
  await context.log("Location built from "+(report.objects??"?")+" objects; "+report.renders.length+" background(s), "+(report.shots?.length||0)+" shot(s).");

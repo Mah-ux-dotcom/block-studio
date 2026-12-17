@@ -64,3 +64,11 @@ test("manga mode: shots carry their lines, then Blender pages, Krita and Clip St
  const shots=(r.steps[2].params as {shots:{line?:{speaker:string}}[]}).shots;
  assert.equal(shots[1].line?.speaker,"Mara");
 });
+
+test("with AI redraw on, panels are redrawn in Krita before the pages, with each character's tags",()=>{
+ const r=direct({prompt:PROMPT,mode:"manhwa",allowed:["blender","ffmpeg","krita","clipStudioPaint"],saved:[],built:new Set(),redraw:true});
+ assert.deepEqual(r.steps.map(s=>s.action),["character.build","character.build","scene.render","scene.render","krita.redraw","pages.compose","krita.compose","handoff.prepare"]);
+ const chars=(r.steps[4].params as {characters:{name:string;tags:string}[]}).characters;
+ assert.match(chars.find(c=>c.name==="Mara")!.tags,/1girl, red long hair/);
+ assert.equal(direct({prompt:PROMPT,mode:"manhwa",allowed:["blender","ffmpeg","clipStudioPaint"],saved:[],built:new Set(),redraw:true}).steps.some(s=>s.action==="krita.redraw"),false);
+});

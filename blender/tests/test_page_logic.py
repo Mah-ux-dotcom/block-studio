@@ -71,3 +71,15 @@ class PageLogicTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class HeadRoom(unittest.TestCase):
+    def test_close_up_keeps_the_whole_head(self):
+        # Mara's close-up: head centre 0.35, mouth 0.485 (hair top ~0.15) on a 1080x1350 render,
+        # into a 704x760 strip slot
+        heads = [{"x": 0.5, "y": 0.354, "mouthY": 0.485, "visible": True}, {"x": 2.9, "y": -0.1, "visible": False}]
+        pts = P.head_focus(heads)
+        u0, v0, u1, v1 = P.cover_crop(1080, 1350, 704, 760, pts)
+        top = 1.0 - v1  # from the image top
+        self.assertLess(top, 0.354 - 1.5 * (0.485 - 0.354))
+        self.assertGreater(1.0 - v0, 0.485)  # the mouth (and chin) still in

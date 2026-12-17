@@ -306,7 +306,7 @@ def compose_page(cfg, page, n, out, font_path=None):
         if redrawn:  # krita.redraw: the AI-redrawn panel replaces the 3D art
             src = panel["redraw"]
         img = image(src)
-        focus = [(hd["x"], hd["y"]) for hd in panel.get("heads") or [] if hd.get("visible")]
+        focus = P.head_focus(panel.get("heads"))
         crop = P.cover_crop(img.size[0], img.size[1], w, h, focus)
         quad(f"Panel{k}", x, y, w, h, 0.01, art_material(f"Art{k}", src, mode, W, H, ink=panel.get("style") == "manga" and not redrawn,
                                                          drawn=redrawn), art, crop)

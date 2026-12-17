@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import { characterTags, isIndoor, panelDenoise, wideShotTags, comboOptions, panelPrompt, pickModel, redrawWorkflow, workingSize, regionalPrompts, skinColour, faceBoxes, faceWorkflow, facePrompt } from "./comfyPlan";
+import { characterTags, isIndoor, panelDenoise, wideShotTags, comboOptions, panelPrompt, pickModel, redrawWorkflow, workingSize, regionalPrompts, skinColour, faceBoxes, faceWorkflow, facePrompt, expressionTags } from "./comfyPlan";
 import { ComfyClient, pngSize } from "./comfyClient";
 import { compatibleControlNets } from "./handoffDrivers";
 // @ts-expect-error plain JS test helper
@@ -123,4 +123,12 @@ test("face detail: small faces boxed and redrawn close up, pasted inside the cha
  assert.match(facePrompt("manhwa","1man, black hair","nervous"),/face focus.*black hair.*sweatdrop/);
  const rw=redrawWorkflow({checkpoint:"m",controlnet:null,colourImage:"c.png",linesImage:null,positive:"p",negative:"n",width:64,height:64,outWidth:64,outHeight:64,seed:1,steps:1,cfg:1,denoise:0.5,lineStrength:1,prefix:"t",vae:"v.safetensors"});
  assert.deepEqual(rw["14"].inputs.vae,["19",0]);assert.deepEqual(rw["6"].inputs.vae,["19",0]);
+});
+
+test("no smiling at a distance unless the prompt asks for it",()=>{
+ assert.match(expressionTags("wide",undefined).positive,/closed mouth/);assert.match(expressionTags("wide",undefined).negative,/smile/);
+ assert.equal(expressionTags("wide","smiling").negative,"");assert.match(expressionTags("wide","smiling").positive,/smile/);
+ assert.match(expressionTags("medium","angry").negative,/smile/);assert.equal(expressionTags("close",undefined).positive,"");
+ const p=panelPrompt("manhwa",{shot:"wide",heads:[{name:"A"}]},{A:"1man"});assert.match(p.negative,/smile/);assert.match(p.positive,/calm expression/);
+ assert.match(facePrompt("manhwa","1man",undefined,"wide"),/closed mouth/);
 });

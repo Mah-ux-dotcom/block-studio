@@ -103,6 +103,20 @@ def wrap(text, max_chars):
     return lines or [""]
 
 
+def head_focus(heads):
+    """Focus points for cover_crop from visible heads: each head's centre and the top of its hair
+    (about 1.5 x centre-to-mouth above the centre), so a close-up keeps the whole head in the panel."""
+    pts = []
+    for hd in heads or []:
+        if not hd.get("visible"):
+            continue
+        x, y = hd["x"], hd["y"]
+        pts.append((x, y))
+        if hd.get("mouthY") is not None and 0 <= x <= 1:
+            pts.append((x, max(0.0, y - 1.5 * (hd["mouthY"] - y))))
+    return pts
+
+
 def cover_crop(img_w, img_h, rect_w, rect_h, focus=None):
     """UV window (u0, v0, u1, v1) that fills rect_w x rect_h from the image without stretching.
 
@@ -123,7 +137,7 @@ def cover_crop(img_w, img_h, rect_w, rect_h, focus=None):
     top = 0.5 - span / 2  # top edge, measured from the image top
     if pts:
         highest = min(y for _, y in pts)
-        top = min(max(highest - 0.14 * span, 0.0), 1.0 - span)
+        top = min(max(highest - 0.06 * span, 0.0), 1.0 - span)
     return (0.0, 1.0 - top - span, 1.0, 1.0 - top)
 
 

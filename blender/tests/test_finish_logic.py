@@ -142,3 +142,37 @@ class Stains(unittest.TestCase):
         self.assertLess(st[50, 10], 0.1)
         out = F.fill(rgb, st)
         self.assertLess(abs(out[27, 27, 1] - out[27, 27, 2]), 0.08)
+
+
+class CleanRound4(unittest.TestCase):
+    def test_colour_lock_restores_lost_jeans_blue_only(self):
+        albedo = np.zeros((40, 40, 3), np.float32)
+        albedo[:, :20] = (0.15, 0.25, 0.6)        # blue jeans in the 3D design
+        albedo[:, 20:] = (0.4, 0.25, 0.15)        # a brown 3D wig ...
+        rgb = np.zeros_like(albedo)
+        rgb[:, :20] = (0.45, 0.45, 0.47)          # ... the redraw lost the blue
+        rgb[:, 20:] = (0.8, 0.15, 0.1)            # ... and drew the red hair the prompt asked for
+        cast = np.ones((40, 40), np.float32)
+        out = F.restore_colour(rgb, albedo, cast)
+        self.assertGreater(out[20, 8, 2] - out[20, 8, 0], 0.15)          # blue again
+        self.assertAlmostEqual(float(N.luminance(out[20:21, 8:9])[0, 0]), float(N.luminance(rgb[20:21, 8:9])[0, 0]), delta=0.06)
+        self.assertTrue(np.allclose(out[20, 32], rgb[20, 32], atol=0.02))  # red hair untouched
+
+    def test_background_flattened_characters_kept(self):
+        rng = np.random.default_rng(0)
+        rgb = np.clip(0.6 + rng.normal(0, 0.06, (60, 60, 3)), 0, 1).astype(np.float32)
+        cast = np.zeros((60, 60), np.float32)
+        cast[20:40, 20:40] = 1
+        out = F.clean_background(rgb, cast)
+        self.assertLess(out[:10, :10].std(), rgb[:10, :10].std() * 0.5)
+        self.assertTrue(np.allclose(out[28:32, 28:32], rgb[28:32, 28:32], atol=1e-4))
+
+    def test_scene_lines_ink_the_background(self):
+        rgb = np.full((80, 80, 3), 0.7, np.float32)
+        rgb[:, 40:] = 0.55                        # a soft painted wall edge
+        lines = np.zeros((80, 80), np.float32)
+        lines[:, 39:41] = 1                       # the 3D line on that edge
+        lines[10:12, 5:30] = 1                    # a 3D line the drawing dropped
+        a = F.ink(rgb, cast=np.zeros((80, 80), np.float32), scene_lines=lines)
+        self.assertGreater(a[40, 39:42].max(), 0.6)
+        self.assertLess(a[11, 15], 0.3)

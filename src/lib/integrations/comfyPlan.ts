@@ -53,6 +53,15 @@ export const MOOD_TAGS: Record<string, string> = {
  scared: "scared, wide eyes, trembling",
 };
 
+/** Faces at a distance: anime models smile by default, so unless the mood asks for a smile, wide and
+ * medium shots get a calm face and smiling goes in the negative prompt. */
+const SMILES = new Set(["smiling", "laughing"]);
+export function expressionTags(shot: string | undefined, mood: string | undefined) {
+ if (mood && MOOD_TAGS[mood]) return { positive: `(${MOOD_TAGS[mood]}:1.2)`, negative: SMILES.has(mood) ? "" : mood === "nervous" ? "big smile, grin, laughing" : "smile, grin, laughing, teeth" };
+ if (shot === "close") return { positive: "", negative: "" };
+ return { positive: "(closed mouth, calm expression:1.15)", negative: "smile, grin, laughing, open mouth, teeth" };
+}
+
 const TIME: Record<string, string> = { day: "daytime, sunlight", dusk: "sunset, golden hour", night: "night, city lights" };
 /** Indoors the light words must not open the room up to a sky or a city. */
 const TIME_INDOOR: Record<string, string> = { day: "indoors, daylight", dusk: "indoors, warm evening light", night: "indoors, night, dark room, dim warm lamp light, dark windows" };
@@ -98,9 +107,10 @@ export function panelPrompt(mode: ComicMode, panel: RedrawPanel, cast: Record<st
  const names = panelNames(panel);
  const tags = names.map(n => cast[n]).filter(Boolean).map(t => panel.shot === "wide" ? wideShotTags(t) : t);
  const count = tags.length > 1 ? `${tags.length}people` : "";
- const parts = [style.positive, SHOT[panel.shot || "medium"] || SHOT.medium, count, ...(people ? tags.map(p => `(${p})`) : []), panel.mood && MOOD_TAGS[panel.mood] ? `(${MOOD_TAGS[panel.mood]}:1.2)` : "",
+ const face = expressionTags(panel.shot, panel.mood);
+ const parts = [style.positive, SHOT[panel.shot || "medium"] || SHOT.medium, count, ...(people ? tags.map(p => `(${p})`) : []), face.positive,
   panel.location ? panel.location.replace(/_/g, " ") : "", panel.timeOfDay ? (indoor ? TIME_INDOOR : TIME)[panel.timeOfDay] || "" : indoor ? "indoors" : "", extra];
- const negative = [style.negative, indoor ? INDOOR_NEGATIVE : "", indoor && panel.timeOfDay === "night" ? NIGHT_INDOOR_NEGATIVE : ""].filter(Boolean).join(", ");
+ const negative = [style.negative, face.negative, indoor ? INDOOR_NEGATIVE : "", indoor && panel.timeOfDay === "night" ? NIGHT_INDOOR_NEGATIVE : ""].filter(Boolean).join(", ");
  return { positive: parts.filter(Boolean).join(", "), negative };
 }
 
@@ -118,7 +128,7 @@ export function regionalPrompts(mode: ComicMode, panel: RedrawPanel, cast: Recor
  const names = panelNames(panel).filter(n => cast[n] && masks.some(m => m.name === n));
  if (names.length < 2) return null;
  const style = STYLE[mode];
- const mood = panel.mood && MOOD_TAGS[panel.mood] ? `(${MOOD_TAGS[panel.mood]}:1.2)` : "";
+ const mood = expressionTags(panel.shot, panel.mood).positive;
  const regions = names.map(n => {
   const t = panel.shot === "wide" ? wideShotTags(cast[n]) : cast[n];
   return { name: n, mask: masks.find(m => m.name === n)!.file, positive: [style.positive.split(", ").slice(0, 3).join(", "), `(${t}:1.15)`, mood].filter(Boolean).join(", ") };
@@ -295,8 +305,8 @@ export function faceWorkflow(o: FaceOptions): Record<string, { class_type: strin
 }
 
 /** The prompt for one face of the face-detail pass. */
-export function facePrompt(mode: ComicMode, tags: string, mood?: string) {
- const mo = mood && MOOD_TAGS[mood] ? `(${MOOD_TAGS[mood]}:1.2)` : "";
+export function facePrompt(mode: ComicMode, tags: string, mood?: string, shot = "wide") {
+ const mo = expressionTags(shot, mood).positive;
  return [STYLE[mode].positive, "portrait, face focus, upper body", tags ? `(${tags})` : "", mo].filter(Boolean).join(", ");
 }
 

@@ -548,6 +548,12 @@ def stylize(layers, passes, style, shot_kind, heads, seed):
         art = N.manga_levels(lit, albedo, mask, shot_kind, focus, seed)
     write_png(tone, art)
     lines = read_png(layers["lines"]) if layers.get("lines") else None
+    full = None
+    if lines is not None and style == "manhwa":
+        # the whole set's line art too: the redraw's finishing pass inks backgrounds from these clean
+        # 3D lines instead of tracing the painted texture
+        full = str(layers["lines"]).replace("-lines.png", "-lines-full.png")
+        write_png(full, lines.copy())
     if lines is not None and (style == "manhwa" or shot_kind == "close"):
         lines[..., 3] *= N.line_mask(mask, 3.0 * max(h, w) / 1280)  # backgrounds stay soft / clean
         write_png(layers["lines"], lines)
@@ -557,7 +563,7 @@ def stylize(layers, passes, style, shot_kind, heads, seed):
         write_png(layers["flat"], rgb * (1 - a) + lines[..., :3] * a)
     else:
         write_png(layers["flat"], art)
-    return {"render": str(plain), **passes}
+    return {"render": str(plain), **passes, **({"linesFull": full} if full else {})}
 
 
 def room_bounds():

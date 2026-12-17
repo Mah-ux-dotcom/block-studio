@@ -214,6 +214,64 @@ def aim_bone(rig, bone_name, world_direction):
     return round(math.degrees(rot.angle), 1)
 
 
+def _turn_local(rig, pb, axis, degrees):
+    """Rotate a pose bone about one of its own axes ('X' bend, 'Y' twist) around its head."""
+    from mathutils import Matrix  # type: ignore
+    pb.matrix = pb.matrix @ Matrix.Rotation(math.radians(degrees), 4, axis)
+    bpy.context.view_layer.update()
+
+
+def relax_hands(rig, side):
+    """A natural, relaxed hand for any MPFB/MakeHuman rig: the palm turned toward the body (thumb forward,
+    knuckles front to back), fingers gently curled, more toward the little finger. The rest pose has flat,
+    spread hands with palms forward, which the AI redraw turns into stiff, splayed hands. Directions are
+    measured on the rig, not assumed. Returns what was done, or None if the hand bones are missing."""
+    wrist = rig.pose.bones.get(f"wrist.{side}")
+    index, pinky = rig.pose.bones.get(f"finger2-1.{side}"), rig.pose.bones.get(f"finger5-1.{side}")
+    if not (wrist and index and pinky):
+        return None
+    to_world = rig.matrix_world
+    back = Vector((0, 1, 0))  # the character faces -Y: the knuckle line index -> little finger points back
+
+    def misaim():
+        k = to_world @ pinky.head - to_world @ index.head
+        axis = (to_world @ wrist.tail - to_world @ wrist.head).normalized()
+        k = (k - axis * k.dot(axis)).normalized()
+        b = (back - axis * back.dot(axis)).normalized()
+        return k.angle(b)
+
+    base = wrist.matrix.copy()
+    best = (misaim(), 0)
+    for deg in range(-40, 41, 5):  # the arms' pose already holds the palm near the body: only correct it
+        wrist.matrix = base
+        _turn_local(rig, wrist, "Y", deg)
+        best = min(best, (misaim(), deg))
+    wrist.matrix = base
+    twist = best[1] * 0.5  # half way: the arm pose is close already, a full turn reads as stiff
+    _turn_local(rig, wrist, "Y", twist)
+    # curl: the sign that brings the index fingertip toward the body's centre line (palm side, palm inward)
+    tip = rig.pose.bones.get(f"finger2-3.{side}")
+    centre_x = (to_world @ rig.pose.bones[0].head).x
+    def inward():
+        return abs((to_world @ tip.tail).x - centre_x)
+    before = inward()
+    _turn_local(rig, index, "X", 15)
+    sign = 1 if inward() < before else -1
+    _turn_local(rig, index, "X", -15)
+    curled = 0
+    for f in (2, 3, 4, 5):
+        for j, a in ((1, 5), (2, 18), (3, 12)):
+            pb = rig.pose.bones.get(f"finger{f}-{j}.{side}")
+            if pb is not None:
+                _turn_local(rig, pb, "X", sign * (a + (f - 2) * 3))
+                curled += 1
+    for j, a in ((2, 10), (3, 12)):  # thumb: just off straight
+        pb = rig.pose.bones.get(f"finger1-{j}.{side}")
+        if pb is not None:
+            _turn_local(rig, pb, "X", sign * a)
+    return {"twist_degrees": round(twist, 1), "curl_sign": sign, "joints_curled": curled}
+
+
 # Target world directions per bone, applied parent -> child. Character faces -Y,
 # its left side is +X. These are BlockTales' own poses, not MPFB pose files.
 POSES = {
@@ -815,7 +873,13 @@ def build(spec: dict, output_dir: str, options: dict | None = None) -> dict:
                 st["missing"].append(f"bone {bone} not in rig '{rig_name}'")
             else:
                 applied.append({"bone": bone, "turned_degrees": angle})
-        st["details"] = {"pose": pose_name, "applied": applied}
+        hands = {}
+        if pose_name != "a_pose":
+            for side in ("L", "R"):
+                hands[side] = relax_hands(rig, side)
+                if hands[side] is None:
+                    st["missing"].append(f"hand bones ({side}) not in rig '{rig_name}': hands left as modelled")
+        st["details"] = {"pose": pose_name, "applied": applied, "hands": hands}
 
     with Stage(report, "subdivision") as st:
         viewport, render = BL.QUALITY.get(quality, BL.QUALITY["standard"])["subdiv"]

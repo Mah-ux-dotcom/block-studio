@@ -327,7 +327,7 @@ async function kritaRedraw(context:DriverContext){
    const list=[];
    for(const f of faces){
     const m=(panel.masks||[]).find(x=>x.name===f.name);
-    list.push({...f,positive:facePrompt(mode,cast[f.name]||"",panel.mood),mask:m&&await exists(m.file)?await client.upload(m.file,tag+"-fmask-"+f.name.replace(/\W/g,"")+".png"):null});
+    list.push({...f,positive:facePrompt(mode,cast[f.name]||"",panel.mood,panel.shot),mask:m&&await exists(m.file)?await client.upload(m.file,tag+"-fmask-"+f.name.replace(/\W/g,"")+".png"):null});
    }
    const fw=faceWorkflow({checkpoint,controlnet,image:img,linesImage:linesName,faces:list,negative:prompt.negative,seed:2000+panel.index,
     steps:q.steps,cfg:6.5,denoise:0.5,prefix:tag+"-face",vae});
@@ -350,7 +350,7 @@ async function kritaRedraw(context:DriverContext){
   await writeJson(freq,{lineWeight:Number(o.redrawLineWeight)||1.25,saturation:1.12,panels:doc.panels.filter(x=>x.redraw).map(x=>({index:x.index,redraw:x.redraw,
    lines:x.blender?.lines??null,out:path.join(finDir,"panel-"+String(x.index).padStart(2,"0")),
    // the characters' mask (cleaner background ink, bold outline) and each one's skin in their tone
-   cast:x.mask??null,tone:x.blender?.tone??null,skins:(x.masks||[]).filter(m=>m.skin).map(m=>({file:m.skin,mask:m.file,tone:skinColour(skinTone[m.name]),name:m.name}))}))});
+   cast:x.mask??null,tone:x.blender?.tone??null,albedo:x.albedo??null,linesFull:x.linesFull??null,shot:x.shot??null,skins:(x.masks||[]).filter(m=>m.skin).map(m=>({file:m.skin,mask:m.file,tone:skinColour(skinTone[m.name]),name:m.name}))}))});
   try{
    await runBlender(context,["--python",blenderScript("finish_panels.py"),"--",freq],"line and colour finishing",30*60*1000);
    const fr=await readJson<{ok:boolean;error?:string;panels?:{index:number;ink:string;colour:string;flats:string;shadow:string;highlight:string;finished:string;inkCoverage:number;skinCoverage?:number}[]}>(path.join(finDir,"finish-result.json"));

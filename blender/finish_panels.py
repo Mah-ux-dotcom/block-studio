@@ -4,7 +4,7 @@
 
 request.json: {"panels": [{"index": 1, "redraw": "<AI redraw png>", "lines": "<Blender lines png|null>",
 "out": "<folder>",
-"cast": "<all-characters mask png|null>", "tone": "<Blender render png: lime stains the redraw adds are painted out>", "skins": [{"file": "<one character's skin mask png>", "mask": "<their whole mask png>", "tone": [r, g, b]}]}],
+"cast": "<all-characters mask png|null>", "linesFull": "<the set's 3D line art>", "albedo": "<flat-colour render>", "tone": "<Blender render png: lime stains the redraw adds are painted out>", "skins": [{"file": "<one character's skin mask png>", "mask": "<their whole mask png>", "tone": [r, g, b]}]}],
 "lineWeight": 1.25, "saturation": 1.12}
 With "cast" the background gets fewer, cleaner lines and the characters a bold outline; each "skins" entry
 recolours that character's skin in the reference manhwa cel style (lit tone + hard reddish-brown shadow).
@@ -75,8 +75,25 @@ def finish(panel, opts):
         if bl.shape[:2] == rgb.shape[:2]:
             contour = bl[..., 3]
     cast = gray(panel.get("cast"), rgb.shape)
-    ink = F.ink(rgb, contour, weight=float(opts.get("lineWeight", 1.25)), cast=cast)
+    scene_lines = None
+    if panel.get("linesFull") and Path(panel["linesFull"]).exists():
+        fl = read_png(panel["linesFull"])
+        if fl.shape[:2] == rgb.shape[:2]:
+            scene_lines = fl[..., 3]
+    ink = F.ink(rgb, contour, weight=float(opts.get("lineWeight", 1.25)), cast=cast, scene_lines=scene_lines)
     colour = F.clean_colour(rgb, saturation=float(opts.get("saturation", 1.12)))
+    colour = F.clean_background(colour, cast)
+    albedo = None
+    if panel.get("albedo") and Path(panel["albedo"]).exists():
+        albedo = read_png(panel["albedo"])[..., :3]
+        if albedo.shape != rgb.shape:
+            albedo = None
+    skin_all = None
+    for sk in panel.get("skins") or []:
+        m = gray(sk.get("file"), rgb.shape)
+        if m is not None:
+            skin_all = m if skin_all is None else np.maximum(skin_all, m)
+    colour = F.restore_colour(colour, albedo, cast, skin_all)
     stained = 0.0
     if panel.get("tone") and Path(panel["tone"]).exists():
         ref = read_png(panel["tone"])[..., :3]

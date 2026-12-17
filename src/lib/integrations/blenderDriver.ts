@@ -110,10 +110,12 @@ export interface PanelHead{name:string;x:number;y:number;mouthX:number;mouthY:nu
 export interface PanelEntry{index:number;lines:string|null;tone:string;flat:string;shot?:string;scene?:number;heads?:PanelHead[];line?:{speaker:string;text:string};style?:string;render?:string;mood?:string;
  /** Blender's character mask and one mask per character (manga/manhwa shots) */
  mask?:string;masks?:{name:string;file:string;skin?:string;coverage?:number}[];
+ /** the flat-colour (albedo) render and the full line art, set included (manhwa) */
+ albedo?:string;linesFull?:string;
  location?:string;timeOfDay?:string;interior?:boolean;
  /** krita.redraw: the redrawn art (used by pages.compose instead of tone) and the Blender originals. */
  redraw?:string;redrawKeepLines?:boolean;blender?:{tone:string;lines:string|null}}
-type ShotOut={file:string;tone?:string;lines?:string|null;flat?:string;shot?:string;heads?:PanelHead[];line?:{speaker:string;text:string};style?:string;render?:string;mood?:string;mask?:string;masks?:{name:string;file:string;skin?:string;coverage?:number}[]};
+type ShotOut={file:string;tone?:string;lines?:string|null;flat?:string;shot?:string;heads?:PanelHead[];line?:{speaker:string;text:string};style?:string;render?:string;mood?:string;mask?:string;masks?:{name:string;file:string;skin?:string;coverage?:number}[];albedo?:string;linesFull?:string};
 async function appendPanels(context:DriverContext,shots:ShotOut[],where:{location?:string;timeOfDay?:string;interior?:boolean}={}){
  const dir=await ensureDir(path.join(context.workspace,"panels"));
  const manifest=path.join(dir,"panels.json");
@@ -121,7 +123,7 @@ async function appendPanels(context:DriverContext,shots:ShotOut[],where:{locatio
  let index=cur.panels.reduce((m,p)=>Math.max(m,p.index),0);
  for(const s of shots)cur.panels.push({index:++index,lines:s.lines??null,tone:s.tone||s.file,flat:s.flat||s.file,scene:context.stepIndex+1,
   ...(s.shot?{shot:s.shot}:{}),...(s.heads?{heads:s.heads}:{}),...(s.line?{line:s.line}:{}),
-  ...(s.style?{style:s.style}:{}),...(s.render?{render:s.render}:{}),...(s.mood?{mood:s.mood}:{}),...(s.mask?{mask:s.mask}:{}),...(s.masks?{masks:s.masks}:{}),...where});
+  ...(s.style?{style:s.style}:{}),...(s.render?{render:s.render}:{}),...(s.mood?{mood:s.mood}:{}),...(s.mask?{mask:s.mask}:{}),...(s.masks?{masks:s.masks}:{}),...(s.albedo?{albedo:s.albedo}:{}),...(s.linesFull?{linesFull:s.linesFull}:{}),...where});
  cur.status="succeeded";
  await writeJson(manifest,cur);
 }

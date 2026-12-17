@@ -118,7 +118,7 @@ def drop_small(alpha, min_area, cut=0.35):
 
 
 def ink(rgb, contour=None, strength=1.0, sigma=0.9, k=1.6, threshold=0.016, min_density=0.18, weight=1.25,
-        cast=None, min_area=None):
+        cast=None, min_area=None, scene_lines=None):
     """Line art from a painting: dark edges (difference of Gaussians on the luminance), soft-thresholded
     into ink, isolated specks removed. `contour` (0..1 alpha, e.g. Blender's lines) is merged in.
     `cast` (0..1, the characters' mask): outside it, on the background, only clear edges are inked and
@@ -127,7 +127,8 @@ def ink(rgb, contour=None, strength=1.0, sigma=0.9, k=1.6, threshold=0.016, min_
     lum = N.luminance(rgb)
     h, w = lum.shape
     bg = np.zeros_like(lum) if cast is None else 1.0 - np.clip(gauss(np.clip(cast, 0, 1), 4.0) * 2.0, 0, 1)
-    thr = threshold * (1.0 + 0.9 * bg)
+    # with the set's own 3D lines the background needs only its strongest painted edges
+    thr = threshold * (1.0 + (1.8 if scene_lines is not None else 0.9) * bg)
     # positive on the dark side of an edge: where a pen line goes. Each colour channel counts too, so
     # red hair on a red door or a white shirt on a pale wall still gets its outline
     dog = None
@@ -151,6 +152,13 @@ def ink(rgb, contour=None, strength=1.0, sigma=0.9, k=1.6, threshold=0.016, min_
         agree = N.smoothstep(threshold * 0.35, threshold * 0.9, edge)
         agree = N.smoothstep(0.3, 0.55, gauss(agree, 3.0))
         alpha = np.maximum(alpha, np.clip(contour, 0, 1) * agree)
+    if scene_lines is not None:
+        # background ink from the set's 3D line art: clean, continuous, at any distance. Kept per stretch
+        # of line where the drawing has some edge (the redraw may have moved or dropped a detail)
+        agree = N.smoothstep(threshold * 0.2, threshold * 0.6, edge)
+        agree = N.smoothstep(0.2, 0.45, gauss(agree, 4.0))
+        sl = np.clip(scene_lines, 0, 1) * agree * bg
+        alpha = np.maximum(alpha, sl)
     if cast is not None:
         # outer contour: the mask's edge, a little heavier than the inner lines (as in webtoon panels)
         m = np.clip(cast, 0, 1)
@@ -159,9 +167,46 @@ def ink(rgb, contour=None, strength=1.0, sigma=0.9, k=1.6, threshold=0.016, min_
         alpha = np.maximum(alpha, N.smoothstep(0.25, 0.6, rim) * agree)
     if min_area is None:
         n = h * w
-        min_area = max(n * 0.00001, 6.0) * (1.0 - bg) + max(n * 0.00012, 60.0) * bg
+        bg_area = 0.0002 if scene_lines is not None else 0.00012
+        min_area = max(n * 0.00001, 6.0) * (1.0 - bg) + max(n * bg_area, 60.0) * bg
     alpha = drop_small(alpha, min_area)
     return alpha.astype(np.float32)
+
+
+def clean_background(rgb, cast, r=9, eps=0.012):
+    """Flatten the background's painted texture (stone grain, brush noise) into clean areas, keeping its
+    edges and broad light; the characters (cast) keep the lighter smoothing of clean_colour."""
+    if cast is None:
+        return rgb
+    flat = guided(rgb, r, eps)
+    bg = 1.0 - np.clip(gauss(np.clip(cast, 0, 1), 3.0) * 1.6, 0, 1)
+    return (rgb * (1 - bg[..., None]) + flat * bg[..., None]).astype(np.float32)
+
+
+def restore_colour(rgb, albedo, cast, skin=None):
+    """Colour lock for the characters: where the redraw lost a design colour (blue jeans come back grey),
+    put the 3D design's hue back at the drawing's own brightness. Only restores missing colour: where the
+    redraw is already colourful (a red the prompt asked for over a brown 3D wig) it is left alone."""
+    if albedo is None or cast is None:
+        return rgb
+    m = np.clip(gauss(np.clip(cast, 0, 1), 1.5), 0, 1)
+    m = N.smoothstep(0.6, 0.9, m)
+    if skin is not None:
+        m = m * (1 - np.clip(gauss(np.clip(skin, 0, 1), 2.0) * 1.5, 0, 1))
+    al = np.stack([gauss(albedo[..., c], 2.0) for c in range(3)], -1)
+
+    def sat(a):
+        mx, mn = a.max(-1), a.min(-1)
+        return (mx - mn) / np.maximum(mx, 1e-3)
+    sa, sr = sat(al), sat(rgb)
+    need = N.smoothstep(0.2, 0.32, sa) * N.smoothstep(0.55, 0.3, sr / np.maximum(sa, 1e-3)) * m
+    if need.max() < 0.05:
+        return rgb
+    L = N.luminance(rgb)[..., None]
+    La = np.maximum(N.luminance(al)[..., None], 0.02)
+    tinted = np.clip(al * (L / La), 0, 1)
+    w = gauss(need, 1.5)[..., None]
+    return np.clip(rgb * (1 - w) + tinted * w, 0, 1).astype(np.float32)
 
 
 def stains(rgb, ref, cast=None):

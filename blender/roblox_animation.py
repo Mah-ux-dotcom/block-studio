@@ -515,6 +515,11 @@ def main():
             bpy.context.scene.collection.objects.link(sun)
             sun.rotation_euler = (math.radians(90 - elev), 0, math.radians(35 if not loc.interior else 160))
         SB.sky(tod, loc.interior)
+        if cfg.get("look", "golden") == "golden" and loc.interior:
+            # indoors, the warm look comes from the room's own lamps
+            for light in bpy.data.lights:
+                if light.type in ("POINT", "AREA", "SPOT"):
+                    light.color = (light.color[0], light.color[1] * 0.88, light.color[2] * 0.7)
         scene = bpy.context.scene
         fps = int(cfg.get("fps", 30))
         scene.render.fps = fps

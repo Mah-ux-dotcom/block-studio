@@ -289,7 +289,7 @@ async function kritaRedraw(context:DriverContext){
   if(c.name)skinTone[c.name]=c.skin||"medium";
  }
  const keepLines=o.redrawKeepLines==="yes";
- await context.log("Redrawing "+doc.panels.length+" panel(s) in Krita's AI engine ("+client.base+"): "+checkpoint+(controlnet?" + "+controlnet:"")+", strength "+denoise+" (wide shots "+panelDenoise(denoise,"wide")+"), "+q.steps+" steps at "+q.longSide+" px.");
+ await context.log("Redrawing "+doc.panels.length+" panel(s) in Krita's AI engine ("+client.base+"): "+checkpoint+(controlnet?" + "+controlnet:"")+(vae?" + "+vae:"")+", strength "+denoise+" (wide shots "+panelDenoise(denoise,"wide")+"), "+q.steps+" steps at "+q.longSide+" px.");
  const dir=await ensureDir(path.join(context.workspace,"panels","redraw"));
  const stacks:{index:number;render:string;lines:string|null;redraw:string;kra:string;finish?:NonNullable<PanelEntry["finish"]>}[]=[];
  const kraDir=await ensureDir(path.join(context.workspace,"final","krita","panels"));

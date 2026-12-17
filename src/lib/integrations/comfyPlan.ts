@@ -71,7 +71,7 @@ export function wideShotTags(tags: string): string {
 
 /** Redraw strength per panel: wide shots are redrawn less, so small figures keep Blender's shapes. */
 export function panelDenoise(base: number, shot?: string): number {
- return shot === "wide" ? Math.max(0.2, Math.round((base - 0.13) * 100) / 100) : base;
+ return shot === "wide" ? Math.max(0.2, Math.round((base - 0.06) * 100) / 100) : base;
 }
 
 export interface RedrawPanel {

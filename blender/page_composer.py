@@ -259,8 +259,11 @@ def load_rgba(path, w, h):
     return (np.clip(buf.reshape(h, w, 4)[::-1], 0, 1) * 255 + 0.5).astype(np.uint8)
 
 
-def compose_page(cfg, page, n, out, font):
+def compose_page(cfg, page, n, out, font_path=None):
     reset()
+    # load the font after the reset: read_factory_settings frees every datablock, a font loaded before
+    # it would be a dangling reference ("StructRNA of type VectorFont has been removed")
+    font = bpy.data.fonts.load(font_path, check_existing=True) if font_path else None
     scene = bpy.context.scene
     mode = cfg.get("mode", "manga")
     W, H = page["width"], page["height"]
@@ -285,7 +288,8 @@ def compose_page(cfg, page, n, out, font):
 
     art, lines_col, frames, balloons, text = (collection(n_) for n_ in ("Art", "Lines", "Frames", "Balloons", "Text"))
     white, black = emission("White", (1, 1, 1)), emission("Black", (0, 0, 0))
-    quad("Paper", 0, 0, W, H, 0.0, white, art)
+    # a little bigger than the frame: an exact fit leaves a grey seam of world on the image border
+    quad("Paper", -8, -8, W + 16, H + 16, 0.0, white, art)
     border = 6 if mode == "manga" else 0
     layout = {"index": n, "width": W, "height": H, "mode": mode, "readingOrder": page.get("readingOrder"), "panels": [], "balloons": []}
     font_px = 34 if mode == "manga" else 30
@@ -376,8 +380,8 @@ def main():
         for n, page in enumerate(pages, start=1):
             font = None
             if cfg.get("fontPath") and Path(cfg["fontPath"]).exists():
-                font = bpy.data.fonts.load(cfg["fontPath"], check_existing=True)
-            elif cfg.get("fontPath"):
+                font = cfg["fontPath"]
+            elif cfg.get("fontPath") and n == 1:
                 report["warnings"].append(f"Font not found: {cfg['fontPath']}; used Blender's built-in font.")
             report["pages"].append(compose_page(cfg, page, n, out, font))
             if font is None and n == 1 and not cfg.get("fontPath"):

@@ -83,7 +83,7 @@ test("redraw fixes: indoor night, wide-shot hair, wide-shot strength",()=>{
  const wide=panelPrompt("manhwa",{shot:"wide",heads:[{name:"Mara"}]},{Mara:"1girl, red long hair, wavy hair"});
  assert.match(wide.positive,/\(1girl, red hair, wavy hair\)/);
  assert.equal(wideShotTags("1boy, black short hair"),"1boy, black hair");
- assert.equal(panelDenoise(0.58,"wide"),0.45);assert.equal(panelDenoise(0.58,"close"),0.58);assert.equal(panelDenoise(0.25,"wide"),0.2);
+ assert.equal(panelDenoise(0.58,"wide"),0.52);assert.equal(panelDenoise(0.58,"close"),0.58);assert.equal(panelDenoise(0.25,"wide"),0.2);
 });
 
 test("hair swap fix: each character's tags only inside their own mask",()=>{

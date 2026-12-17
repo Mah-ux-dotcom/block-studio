@@ -22,7 +22,7 @@ SKIN_TONES_SRGB = {
 }
 HAIR_COLORS_SRGB = {
     "black": (0.03, 0.03, 0.03), "brown": (0.25, 0.14, 0.07), "blonde": (0.85, 0.70, 0.42),
-    "blond": (0.85, 0.70, 0.42), "red": (0.55, 0.12, 0.04), "ginger": (0.72, 0.30, 0.10),
+    "blond": (0.85, 0.70, 0.42), "red": (0.78, 0.12, 0.07), "ginger": (0.88, 0.42, 0.12),
     "white": (0.92, 0.92, 0.90), "silver": (0.75, 0.75, 0.78), "grey": (0.50, 0.50, 0.50),
     "gray": (0.50, 0.50, 0.50), "blue": (0.10, 0.25, 0.70), "pink": (0.90, 0.45, 0.65),
     "purple": (0.40, 0.15, 0.55),
@@ -326,11 +326,12 @@ def strand_params(hair: dict, quality: str = "standard") -> dict:
     return base
 
 
-# Natural hair colours use the hair shader's melanin model (looks right under any light);
-# dyed colours (blue, pink...) fall back to a direct colour.
+# Natural hair colours use the hair shader's melanin model (looks right under any light); dyed colours
+# (blue, pink...) and the comic reds use a direct colour: melanin "red" is a realistic auburn that the
+# redraw reads as brown, while manhwa red hair is a clear crimson and ginger a bright orange.
 HAIR_MELANIN = {
     "black": (1.0, 0.0), "brown": (0.75, 0.1), "blonde": (0.2, 0.15), "blond": (0.2, 0.15),
-    "red": (0.62, 1.0), "ginger": (0.5, 0.9), "white": (0.0, 0.0), "silver": (0.05, 0.0),
+    "white": (0.0, 0.0), "silver": (0.05, 0.0),
     "grey": (0.15, 0.0), "gray": (0.15, 0.0),
 }
 

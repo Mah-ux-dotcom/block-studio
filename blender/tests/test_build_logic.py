@@ -126,3 +126,13 @@ class ComicSculptAndStrandsTest(unittest.TestCase):
             self.assertTrue(0 < p["clump"] <= 1)
         self.assertLess(BL.strand_params({"length": "long"}, "draft")["count"],
                         BL.strand_params({"length": "long"}, "standard")["count"])
+
+
+class ComicRedHair(unittest.TestCase):
+    def test_red_and_ginger_hair_are_vivid_direct_colours(self):
+        for name in ("red", "ginger"):
+            self.assertIsNone(BL.hair_melanin(name))          # not the auburn melanin model
+            r, g, b = BL.HAIR_COLORS_SRGB[name]
+            self.assertGreater(r, 0.7)
+            self.assertGreater(r - max(g, b), 0.4)
+        self.assertIsNotNone(BL.hair_melanin("brown"))         # natural colours keep melanin

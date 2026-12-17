@@ -65,9 +65,9 @@ export function parseCharacterSpec(description:string,base?:CharacterSpec):Chara
  else if(has(s,/\bmedium skin\b/))spec.skinTone="medium";
  else if(has(s,/\bdark skin\b/))spec.skinTone="dark";
  else if(has(s,/\bdeep skin\b/))spec.skinTone="deep";
- if(has(s,/\b(long|waist[- ]length|shoulder[- ]length|flowing)\s+(?:red\s+|black\s+|blonde\s+|brown\s+)?hair\b/)||has(s,/\b(long hair|hair down to)\b/))spec.hair.length="long";
- else if(has(s,/\b(medium[- ]length|shoulder[- ]length) hair\b/))spec.hair.length="medium";
- else if(has(s,/\b(short hair|buzz cut|crew cut)\b/))spec.hair.length="short";
+ if(has(s,/\b(long|waist[- ]length|flowing)(?:\s+[a-z]+){0,2}\s+hair\b/)||has(s,/\bhair down to\b/))spec.hair.length="long";
+ else if(has(s,/\b(medium[- ]length|medium|shoulder[- ]length)(?:\s+[a-z]+){0,2}\s+hair\b/))spec.hair.length="medium";
+ else if(has(s,/\bshort(?:\s+[a-z]+){0,2}\s+hair\b/)||has(s,/\b(buzz cut|crew cut)\b/))spec.hair.length="short";
  else if(has(s,/\b(bald|shaved head)\b/))spec.hair.length="bald";
  const hairColor=s.match(/\b(black|brown|blonde|blond|red|ginger|white|silver|grey|gray|blue|pink|purple) hair\b/);if(hairColor)spec.hair.color=hairColor[1];
  if(has(s,/\b(curly|curls)\b/))spec.hair.style="curly";
@@ -80,7 +80,8 @@ export function parseCharacterSpec(description:string,base?:CharacterSpec):Chara
  else if(has(s,/\b(moustache|mustache)\b/))spec.facialHair="moustache";
  else if(has(s,/\b(clean[- ]shaven)\b/))spec.facialHair="none";
  const colors=["red","blue","black","white","green","yellow","brown","purple","grey","gray"];
- for(const color of colors){const re=new RegExp("\\b"+color+"\\s+(?:leather\\s+)?(jacket|coat|hoodie|shirt|suit|dress|trousers|pants)\\b");const m=s.match(re);if(m){const item=color+" "+m[1];spec.clothing=spec.clothing.filter(x=>x.split(" ").pop()!==m[1]);spec.clothing.push(item);}}
+ for(const g of ["jeans","shorts","skirt","hoodie","t-shirt","sweater","jacket","dress","suit"]){if(new RegExp("\\b(?:an?|in|wearing|and)\\s+"+g+"\\b").test(s)&&!spec.clothing.some(x=>x.split(" ").pop()===g))spec.clothing.push(g);}
+ for(const color of colors){const re=new RegExp("\\b"+color+"\\s+(?:leather\\s+)?(jacket|coat|hoodie|t-shirt|tshirt|shirt|sweater|blouse|top|suit|dress|skirt|trousers|pants|jeans|shorts)\\b");const m=s.match(re);if(m){const item=color+" "+m[1];spec.clothing=spec.clothing.filter(x=>x.split(" ").pop()!==m[1]);spec.clothing.push(item);}}
  if(has(s,/\b(glasses|spectacles)\b/)&&!spec.details.includes("glasses"))spec.details.push("glasses");
  if(has(s,/\b(scar|scarred)\b/)&&!spec.details.includes("scar"))spec.details.push("scar");
  const removed=s.match(/\b(?:no|without|remove(?: the)?)\s+(?:\w+\s+)?(jacket|coat|hoodie|shirt|suit|dress|trousers|pants|glasses|beard|moustache|mustache)\b/g)||[];

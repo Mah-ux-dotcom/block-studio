@@ -111,6 +111,43 @@ def proportion_target_files(proportions: dict):
     return out
 
 
+# Comic sculpt: MPFB detail targets that mould the face and body toward manhwa / manga
+# drawing conventions (V-shaped jaw, pointed chin, high cheekbones, long neck, narrow nose,
+# sharper eyes; broad shoulders and a V torso on men). All files ship with MPFB2.
+_SHARP_FACE = [("chin/chin-prominent-incr", 0.5), ("chin/chin-width-decr", 0.45), ("chin/chin-triangle", 0.35),
+               ("chin/chin-height-incr", 0.25), ("head/head-invertedtriangular", 0.45),
+               ("head/head-scale-vert-incr", 0.2),
+               ("cheek/l-cheek-bones-incr", 0.45), ("cheek/r-cheek-bones-incr", 0.45),
+               ("cheek/l-cheek-volume-decr", 0.5), ("cheek/r-cheek-volume-decr", 0.5),
+               ("neck/neck-scale-vert-incr", 0.55), ("neck/measure-neck-height-incr", 0.45),
+               ("nose/nose-point-width-decr", 0.5), ("nose/nose-scale-horiz-decr", 0.35),
+               ("mouth/mouth-scale-horiz-decr", 0.2),
+               ("eyes/l-eye-corner2-up", 0.4), ("eyes/r-eye-corner2-up", 0.4)]
+COMIC_SCULPT = {
+    "male": _SHARP_FACE + [("eyes/l-eye-height2-decr", 0.35), ("eyes/r-eye-height2-decr", 0.35),
+                           ("eyebrows/eyebrows-angle-down", 0.4), ("eyebrows/eyebrows-trans-down", 0.3),
+                           ("torso/measure-shoulder-dist-incr", 0.6), ("torso/torso-vshape-incr", 0.6),
+                           ("torso/measure-napetowaist-dist-incr", 0.25)],
+    "female": _SHARP_FACE + [("eyes/l-eye-scale-incr", 0.35), ("eyes/r-eye-scale-incr", 0.35),
+                             ("torso/measure-napetowaist-dist-incr", 0.2)],
+}
+# macro nudges for the same look: taller, leaner, more muscular men; slimmer women
+COMIC_MACROS = {"male": {"muscle": 0.78, "weight": 0.42, "height_scale": 1.05},
+                "female": {"muscle": 0.55, "weight": 0.38, "height_scale": 1.03}}
+
+
+def sculpt_targets(spec: dict):
+    """[(relative target path, weight)] for spec["sculpt"] ("manhwa"/"manga"; anything else: none).
+    spec["sculptStrength"] (0..1.5, default 1) scales every weight."""
+    style = str((spec or {}).get("sculpt") or "").lower()
+    if style not in ("manhwa", "manga", "comic"):
+        return []
+    gender = "female" if (spec or {}).get("gender") == "female" else "male"
+    raw = (spec or {}).get("sculptStrength")
+    k = max(0.0, min(1.5, float(1.0 if raw is None else raw)))
+    return [(rel + ".target.gz", round(min(1.0, w * k), 3)) for rel, w in COMIC_SCULPT[gender] if w * k > 0.01]
+
+
 def _gender_score(name: str, gender: str) -> int:
     n = name.lower()
     is_female = "female" in n
@@ -179,3 +216,147 @@ def skin_keywords(spec: dict):
     if spec.get("gender") in ("female", "male"):
         words.append("_" + spec["gender"])
     return words
+
+
+# ------------------------------------------------ procedural fallback outfits
+# When no installed MakeHuman asset matches a garment or hairstyle, the build
+# shapes one from MPFB's own helper geometry (helper-tights / helper-skirt /
+# helper-hair vertex groups on the basemesh) instead of using a wrong asset.
+SHOE_COLOR_SRGB = (0.05, 0.045, 0.04)
+DEFAULT_TOP_SRGB = (0.80, 0.80, 0.78)
+DEFAULT_BOTTOM_SRGB = (0.12, 0.12, 0.14)
+
+TOP_GARMENTS = {"jacket", "coat", "hoodie", "shirt", "tshirt", "t-shirt", "sweater", "top", "blouse", "suit"}
+BOTTOM_GARMENTS = {"trousers", "pants", "jeans", "shorts", "skirt", "suit"}
+SHORT_SLEEVES = {"tshirt", "t-shirt", "top", "blouse"}
+
+
+def garment_word(item: str) -> str:
+    return str(item).strip().lower().split(" ")[-1] if str(item).strip() else ""
+
+
+def outfit_plan(items):
+    """Turn spec clothing like ["black jacket", "blue trousers"] into a fallback outfit.
+
+    Returns a dict: top/bottom colours, sleeve and leg length, dress flag,
+    shoes, and the items this plan could not express.
+    """
+    plan = {"top": None, "bottom": None, "sleeves": "long", "legs": "long", "dress": None,
+            "shoes": SHOE_COLOR_SRGB, "unsupported": []}
+    for item in items or []:
+        word = garment_word(item)
+        color = garment_color(item)
+        if word == "dress":
+            plan["dress"] = color or DEFAULT_TOP_SRGB
+            plan["top"] = plan["top"] or plan["dress"]
+            continue
+        handled = False
+        if word in TOP_GARMENTS:
+            plan["top"] = color or DEFAULT_TOP_SRGB
+            if word in SHORT_SLEEVES:
+                plan["sleeves"] = "short"
+            handled = True
+        if word in BOTTOM_GARMENTS:
+            if word == "skirt":
+                plan["dress"] = color or DEFAULT_BOTTOM_SRGB
+            else:
+                plan["bottom"] = color or DEFAULT_BOTTOM_SRGB
+                if word == "shorts":
+                    plan["legs"] = "short"
+            handled = True
+        if not handled:
+            plan["unsupported"].append(item)
+    if plan["top"] or plan["dress"]:
+        plan["bottom"] = plan["bottom"] or (None if plan["dress"] else DEFAULT_BOTTOM_SRGB)
+    return plan
+
+
+def bone_region(bone: str, plan: dict):
+    """Which outfit region a vertex belongs to, from its dominant bone; None = remove."""
+    b = bone or ""
+    if b.startswith(("foot", "toe")):
+        return "shoes"
+    if b.startswith(("upperleg", "pelvis")) or b == "spine05":
+        return "bottom" if plan.get("bottom") else None
+    if b.startswith("lowerleg"):
+        return "bottom" if plan.get("bottom") and plan.get("legs") == "long" else None
+    if b.startswith(("lowerarm", "wrist")):
+        return "top" if plan.get("top") and plan.get("sleeves") == "long" else None
+    if b.startswith(("spine", "breast", "clavicle", "shoulder", "upperarm")):
+        return "top" if plan.get("top") else None
+    return None  # neck, head, anything else
+
+
+def hair_keep_from(length: str) -> float:
+    """Fraction of the head height (base of skull -> crown) below which the hair shell is cut.
+
+    Negative values reach down the neck/back for longer hair.
+    """
+    return {"short": 0.42, "medium": 0.0, "long": -9.0}.get(length or "short", 0.42)
+
+
+# ------------------------------------------------ strand hair
+# Parameters for procedural hair strands grown from the scalp (Blender hair curves).
+# length in metres; gravity is how fast strands bend down; lift is how far they
+# rise off the scalp before following it; flow pulls strands toward the back.
+# locks: guide strands the others gather around; clump: how strongly (0..1, toward the tips)
+HAIR_STRANDS = {
+    "short": {"count": 30000, "points": 7, "length": (0.04, 0.075), "gravity": 0.45, "lift": 0.05, "flow": 1.0,
+              "layer": (0.003, 0.014), "locks": 140, "clump": 0.8, "root_radius": 0.0007},
+    "medium": {"count": 32000, "points": 12, "length": (0.13, 0.20), "gravity": 1.0, "lift": 0.05, "flow": 0.8,
+               "layer": (0.004, 0.022), "locks": 150, "clump": 0.75, "root_radius": 0.0007},
+    "long": {"count": 34000, "points": 18, "length": (0.32, 0.45), "gravity": 1.3, "lift": 0.05, "flow": 0.7,
+             "layer": (0.004, 0.026), "locks": 160, "clump": 0.7, "root_radius": 0.00065},
+}
+QUALITY_STRAND_SCALE = {"draft": 0.6, "standard": 0.85, "high": 1.0, "maximum": 1.3}
+
+
+def strand_params(hair: dict, quality: str = "standard") -> dict:
+    """Strand settings for a hair spec; curly/wavy add curl, quality scales the strand count."""
+    hair = hair or {}
+    base = dict(HAIR_STRANDS.get(hair.get("length", "short"), HAIR_STRANDS["short"]))
+    base["count"] = int(base["count"] * QUALITY_STRAND_SCALE.get(quality, 0.7))
+    style = hair.get("style", "straight")
+    base["curl"] = {"curly": 0.012, "wavy": 0.006, "locs": 0.0}.get(style, 0.0)
+    base["curl_turns"] = {"curly": 5.0, "wavy": 2.0}.get(style, 0.0)
+    if style == "curly":
+        base["layer"] = (base["layer"][0], base["layer"][1] + 0.03)  # curly hair stands off the head
+    return base
+
+
+# Natural hair colours use the hair shader's melanin model (looks right under any light);
+# dyed colours (blue, pink...) fall back to a direct colour.
+HAIR_MELANIN = {
+    "black": (1.0, 0.0), "brown": (0.75, 0.1), "blonde": (0.2, 0.15), "blond": (0.2, 0.15),
+    "red": (0.62, 1.0), "ginger": (0.5, 0.9), "white": (0.0, 0.0), "silver": (0.05, 0.0),
+    "grey": (0.15, 0.0), "gray": (0.15, 0.0),
+}
+
+
+def hair_melanin(color_name):
+    """(melanin, redness) for a natural hair colour name, or None for dyed colours."""
+    return HAIR_MELANIN.get(str(color_name or "").lower())
+
+
+def hair_bsdf_color(srgb):
+    """Principled Hair BSDF works in linear colour; darken a little because strands add up."""
+    r, g, b, _ = linear_rgba(srgb)
+    return (r * 0.8, g * 0.8, b * 0.8)
+
+
+EYE_COLORS_SRGB = {
+    "brown": (0.32, 0.18, 0.08), "dark brown": (0.18, 0.1, 0.05), "blue": (0.25, 0.45, 0.7),
+    "green": (0.25, 0.45, 0.25), "grey": (0.45, 0.5, 0.55), "gray": (0.45, 0.5, 0.55),
+    "hazel": (0.45, 0.33, 0.15), "amber": (0.65, 0.42, 0.1), "black": (0.06, 0.04, 0.03),
+}
+
+
+def eye_color(spec: dict):
+    """Iris colour from spec["eyeColor"] or words like "blue eyes" in the description/details."""
+    import re
+    wanted = str((spec or {}).get("eyeColor") or "").lower()
+    if wanted not in EYE_COLORS_SRGB:
+        text = " ".join([str((spec or {}).get("description", ""))] + [str(d) for d in (spec or {}).get("details", []) or []]).lower()
+        m = re.search(r"\b(dark brown|brown|blue|green|grey|gray|hazel|amber|black)[ -]eyed?s?\b", text)
+        wanted = m.group(1) if m else "brown"
+    return EYE_COLORS_SRGB[wanted]

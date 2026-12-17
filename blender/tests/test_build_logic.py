@@ -58,6 +58,71 @@ class BuildLogicTest(unittest.TestCase):
         self.assertAlmostEqual(r, 1.0)
         self.assertAlmostEqual(g, 0.214, places=3)
 
+    def test_fallback_outfit_plan(self):
+        plan = BL.outfit_plan(["black jacket", "blue trousers"])
+        self.assertEqual(plan["top"], BL.CLOTH_COLORS_SRGB["black"])
+        self.assertEqual(plan["bottom"], BL.CLOTH_COLORS_SRGB["blue"])
+        self.assertEqual((plan["sleeves"], plan["legs"], plan["dress"]), ("long", "long", None))
+        self.assertEqual(BL.bone_region("lowerarm01.L", plan), "top")
+        self.assertEqual(BL.bone_region("spine05", plan), "bottom")
+        self.assertEqual(BL.bone_region("toe1-1.R", plan), "shoes")
+        self.assertIsNone(BL.bone_region("neck01", plan))
+        tee = BL.outfit_plan(["white t-shirt", "shorts"])
+        self.assertEqual(tee["sleeves"], "short")
+        self.assertEqual(tee["legs"], "short")
+        self.assertIsNone(BL.bone_region("lowerarm01.L", tee))
+        self.assertIsNone(BL.bone_region("lowerleg02.R", tee))
+        top_only = BL.outfit_plan(["red hoodie"])
+        self.assertEqual(top_only["bottom"], BL.DEFAULT_BOTTOM_SRGB)
+        dress = BL.outfit_plan(["red dress"])
+        self.assertEqual(dress["dress"], BL.CLOTH_COLORS_SRGB["red"])
+        self.assertIsNone(dress["bottom"])
+        self.assertEqual(BL.outfit_plan(["green scarf"])["unsupported"], ["green scarf"])
+        self.assertGreater(BL.hair_keep_from("short"), BL.hair_keep_from("medium"))
+        self.assertGreater(BL.hair_keep_from("medium"), BL.hair_keep_from("long"))
+
+    def test_strand_hair_and_eye_settings(self):
+        short = BL.strand_params({"length": "short"}, "standard")
+        long_ = BL.strand_params({"length": "long", "style": "curly"}, "draft")
+        self.assertLess(short["length"][1], long_["length"][0])
+        self.assertGreater(long_["points"], short["points"])
+        self.assertGreater(long_["curl"], 0)
+        self.assertLess(long_["count"], BL.HAIR_STRANDS["long"]["count"])  # draft uses fewer strands
+        self.assertEqual(BL.hair_melanin("black"), (1.0, 0.0))
+        self.assertIsNone(BL.hair_melanin("blue"))  # dyed colours use a direct colour instead
+        self.assertEqual(BL.eye_color({"description": "a boy with green eyes"}), BL.EYE_COLORS_SRGB["green"])
+        self.assertEqual(BL.eye_color({}), BL.EYE_COLORS_SRGB["brown"])
+
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class ComicSculptAndStrandsTest(unittest.TestCase):
+    def test_sculpt_only_for_comic_styles(self):
+        self.assertEqual(BL.sculpt_targets({}), [])
+        self.assertEqual(BL.sculpt_targets({"sculpt": "none"}), [])
+        male = BL.sculpt_targets({"sculpt": "manhwa"})
+        self.assertTrue(male)
+        self.assertTrue(all(rel.endswith(".target.gz") and 0 < w <= 1 for rel, w in male))
+        self.assertTrue(any("chin" in rel for rel, _ in male))
+
+    def test_sculpt_strength_scales_and_zero_disables(self):
+        full = dict(BL.sculpt_targets({"sculpt": "manga"}))
+        half = dict(BL.sculpt_targets({"sculpt": "manga", "sculptStrength": 0.5}))
+        for rel, w in half.items():
+            self.assertLessEqual(w, full[rel])
+        self.assertEqual(BL.sculpt_targets({"sculpt": "manga", "sculptStrength": 0}), [])
+
+    def test_female_sculpt_differs(self):
+        self.assertNotEqual(BL.sculpt_targets({"sculpt": "manhwa", "gender": "female"}),
+                            BL.sculpt_targets({"sculpt": "manhwa", "gender": "male"}))
+
+    def test_strands_are_dense_and_clumped_into_locks(self):
+        for length in ("short", "medium", "long"):
+            p = BL.strand_params({"length": length}, "standard")
+            self.assertGreaterEqual(p["count"], 20000)
+            self.assertGreater(p["locks"], 50)
+            self.assertTrue(0 < p["clump"] <= 1)
+        self.assertLess(BL.strand_params({"length": "long"}, "draft")["count"],
+                        BL.strand_params({"length": "long"}, "standard")["count"])

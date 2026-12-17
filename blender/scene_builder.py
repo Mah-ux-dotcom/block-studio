@@ -1,14 +1,23 @@
-"""Build and render a simple staged environment (runs inside Blender).
+"""Build a location, place characters in it and render shots (runs inside Blender).
 
 blender --background --python scene_builder.py -- <scene.json> <output_dir>
 
-scene.json: {"preset": "street|room|park", "timeOfDay": "day|dusk|night",
-             "angles": [0, 45, 90], "quality": "standard", "width": 1280, "height": 720,
-             "seed": 7, "lineArt": false}
+scene.json:
+  {"preset": "street|park|bedroom|living_room|kitchen|classroom|office|cafe|shop|hallway",
+   "timeOfDay": "day|dusk|night", "quality": "standard", "width": 1280, "height": 720,
+   "seed": 7, "lineArt": false, "style": "manga|manhwa|null",
+   "angles": [0, 45],                       # establishing shots around the location
+   "characters": [{"blend": "<built character .blend>", "name": "Mara", "spot": 0, "facing": null}],
+   "shots": [{"shot": "wide|medium|close", "target": 0, "yaw": 20, "angle": "eye|low|high"}]}
 
-These are blockout environments built from primitives: good for layout, camera
-angles, lighting reference and manga backgrounds; not finished set dressing.
-Writes bg-NN.png per angle, scene.blend, and scene-report.json.
+Locations are generated from a set-dressing kit (procedural materials, furniture, buildings,
+street props) with no downloaded assets. Characters are appended from their MPFB build
+(.blend: rig, body, clothes, hair) and stood on the floor at the location's character spots.
+Writes bg-NN.png (establishing angles), shot-NN.png (character shots), scene.blend and
+scene-report.json. With lineArt each shot is split into tone, lines and flat layers; with a
+comic style the tone layer is restyled from extra albedo and character-mask passes
+(npr_logic.py): webtoon cel shading for manhwa, an ink plan (black / hatching / tone / white)
+for manga. The plain render is kept as shot-NN-render.png.
 """
 from __future__ import annotations
 
@@ -19,8 +28,20 @@ import sys
 import traceback
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+
 import bpy  # type: ignore
 from mathutils import Vector  # type: ignore
+
+import lineart as LA  # noqa: E402
+import npr_logic as N  # noqa: E402
+import set_library as S  # noqa: E402
+import set_locations as L  # noqa: E402
+
+SUN = {"day": (55, 3.5, (1.0, 0.97, 0.92)), "dusk": (6, 2.0, (1.0, 0.55, 0.3)), "night": (-10, 0.0, (0.4, 0.5, 1.0))}
+SHOT_DISTANCE = {"wide": 4.2, "medium": 2.0, "close": 0.95}
+SHOT_LENS = {"wide": 24, "medium": 35, "close": 50}
+ANGLE_HEIGHT = {"eye": 0.0, "low": -0.6, "high": 0.9}
 
 
 def reset():
@@ -28,129 +49,7 @@ def reset():
         bpy.data.objects.remove(obj, do_unlink=True)
 
 
-def material(name, rgb, rough=0.7, emission=None):
-    mat = bpy.data.materials.get(name) or bpy.data.materials.new(name)
-    mat.use_nodes = True
-    bsdf = next(n for n in mat.node_tree.nodes if n.type == "BSDF_PRINCIPLED")
-    bsdf.inputs["Base Color"].default_value = (*rgb, 1)
-    bsdf.inputs["Roughness"].default_value = rough
-    if emission:
-        bsdf.inputs["Emission Color"].default_value = (*emission[0], 1)
-        bsdf.inputs["Emission Strength"].default_value = emission[1]
-    return mat
-
-
-def box(name, loc, size, mat):
-    bpy.ops.mesh.primitive_cube_add(location=loc)
-    obj = bpy.context.object
-    obj.name = name
-    obj.scale = (size[0] / 2, size[1] / 2, size[2] / 2)
-    obj.data.materials.append(mat)
-    return obj
-
-
-def cylinder(name, loc, radius, depth, mat):
-    bpy.ops.mesh.primitive_cylinder_add(radius=radius, depth=depth, location=loc, vertices=16)
-    obj = bpy.context.object
-    obj.name = name
-    obj.data.materials.append(mat)
-    return obj
-
-
-def sphere(name, loc, radius, mat):
-    bpy.ops.mesh.primitive_ico_sphere_add(radius=radius, location=loc, subdivisions=2)
-    obj = bpy.context.object
-    obj.name = name
-    obj.data.materials.append(mat)
-    bpy.ops.object.shade_smooth()
-    return obj
-
-
-def street(rng, night):
-    box("Road", (0, 0, -0.05), (8, 80, 0.1), material("Asphalt", (0.05, 0.05, 0.055), 0.9))
-    for side in (-1, 1):
-        box(f"Sidewalk{side}", (side * 6, 0, 0.05), (4, 80, 0.3), material("Concrete", (0.35, 0.34, 0.32)))
-        y = -36.0
-        while y < 36:
-            depth = rng.uniform(6, 12)
-            h = rng.uniform(6, 22)
-            shade = rng.uniform(0.25, 0.6)
-            bx = side * (11 + rng.uniform(0, 1.5))
-            box(f"Building{side}_{int(y)}", (bx, y + depth / 2, h / 2),
-                    (6, depth - 0.6, h), material(f"Facade{int(shade * 100)}", (shade, shade * 0.95, shade * 0.9)))
-            for floor in range(1, int(h // 3)):
-                for k in range(int(depth // 2.5)):
-                    lit = night and rng.random() < 0.45
-                    wm = material("WindowLit" if lit else "Window", (0.05, 0.07, 0.09), 0.1,
-                                  emission=((1.0, 0.75, 0.4), 4.0) if lit else None)
-                    box("Window", (bx - side * 3.02, y + 1.2 + k * 2.5, floor * 3),
-                        (0.08, 1.2, 1.4), wm)
-            y += depth
-        for k in range(-4, 5):
-            cylinder("LampPost", (side * 4.4, k * 9, 2.5), 0.08, 5, material("Metal", (0.1, 0.1, 0.1), 0.4))
-            lamp = sphere("LampHead", (side * 4.4, k * 9, 5.1), 0.25,
-                          material("LampGlow", (1, 1, 1), emission=((1.0, 0.8, 0.5), 25.0 if night else 0.0)))
-            if night:
-                light = bpy.data.lights.new("StreetLight", "POINT")
-                light.energy = 300
-                light.color = (1.0, 0.8, 0.55)
-                lo = bpy.data.objects.new("StreetLight", light)
-                bpy.context.scene.collection.objects.link(lo)
-                lo.location = (side * 4.4, k * 9, 4.8)
-    return Vector((0, -2, 1.6))
-
-
-def room(rng, night):
-    floor = material("Floor", (0.35, 0.22, 0.12), 0.5)
-    wall = material("Wall", (0.78, 0.76, 0.7))
-    box("Floor", (0, 0, -0.05), (8, 8, 0.1), floor)
-    box("WallBack", (0, 4, 1.5), (8, 0.2, 3), wall)
-    box("WallLeft", (-4, 0, 1.5), (0.2, 8, 3), wall)
-    box("WallRightLow", (4, 0, 0.5), (0.2, 8, 1), wall)
-    box("WallRightHigh", (4, 0, 2.75), (0.2, 8, 0.5), wall)
-    box("WallRightA", (4, -3, 1.75), (0.2, 2, 1.5), wall)
-    box("WallRightB", (4, 3, 1.75), (0.2, 2, 1.5), wall)
-    wood = material("Wood", (0.3, 0.17, 0.08), 0.6)
-    box("TableTop", (0, 1, 0.75), (1.8, 1, 0.06), wood)
-    for dx in (-0.8, 0.8):
-        for dy in (0.6, 1.4):
-            box("TableLeg", (dx, dy, 0.37), (0.06, 0.06, 0.74), wood)
-    box("Bed", (-2.6, 2.6, 0.3), (2, 2.6, 0.6), material("Sheets", (0.55, 0.6, 0.7)))
-    box("Shelf", (2.5, 3.7, 1.0), (2, 0.4, 2), wood)
-    box("Ceiling", (0, 0, 3.05), (8.2, 8.2, 0.1), wall)
-    if True:  # interior fill; through-window daylight comes from the sun
-        light = bpy.data.lights.new("CeilingLamp", "AREA")
-        light.size = 2.5
-        light.energy = 250 if night else 120
-        light.color = (1.0, 0.85, 0.6) if night else (0.95, 0.97, 1.0)
-        lo = bpy.data.objects.new("CeilingLamp", light)
-        bpy.context.scene.collection.objects.link(lo)
-        lo.location = (0, 0, 2.9)
-    return Vector((0, 0, 1.4))
-
-
-def park(rng, night):
-    box("Grass", (0, 0, -0.05), (80, 80, 0.1), material("Grass", (0.12, 0.3, 0.08), 0.9))
-    box("Path", (0, 0, 0.0), (3, 80, 0.06), material("Gravel", (0.45, 0.4, 0.33), 0.9))
-    bark, leaves = material("Bark", (0.2, 0.12, 0.06)), material("Leaves", (0.1, 0.32, 0.08))
-    for i in range(28):
-        x = rng.choice((-1, 1)) * rng.uniform(4, 30)
-        y = rng.uniform(-35, 35)
-        h = rng.uniform(3, 6)
-        cylinder("Trunk", (x, y, h / 2), 0.2, h, bark)
-        sphere("Crown", (x, y, h + 0.8), rng.uniform(1.4, 2.4), leaves)
-    wood = material("BenchWood", (0.35, 0.2, 0.1))
-    for y in (-6, 6):
-        box("Bench", (2.4, y, 0.45), (0.6, 2, 0.08), wood)
-        box("BenchBack", (2.7, y, 0.8), (0.08, 2, 0.6), wood)
-    return Vector((0, 0, 1.6))
-
-
-PRESETS = {"street": street, "room": room, "park": park}
-SUN = {"day": (55, 3.5, (1.0, 0.97, 0.92)), "dusk": (6, 2.0, (1.0, 0.55, 0.3)), "night": (-10, 0.0, (0.4, 0.5, 1.0))}
-
-
-def sky(time_of_day):
+def sky(time_of_day, interior):
     world = bpy.context.scene.world or bpy.data.worlds.new("BT_World")
     bpy.context.scene.world = world
     world.use_nodes = True
@@ -162,11 +61,421 @@ def sky(time_of_day):
         if hasattr(tex, "sun_elevation"):
             tex.sun_elevation = math.radians(max(elevation, -5))
         nt.links.new(tex.outputs["Color"], bg.inputs["Color"])
-        bg.inputs["Strength"].default_value = 0.02 if time_of_day == "night" else 0.4
+        bg.inputs["Strength"].default_value = 0.02 if time_of_day == "night" else (0.6 if interior else 0.4)
         return "sky_texture"
     except Exception:
         bg.inputs["Color"].default_value = (0.4, 0.55, 0.8, 1)
         return "flat_colour"
+
+
+def floor_height(x, y, start_z=1.4):
+    scene = bpy.context.scene
+    depsgraph = bpy.context.evaluated_depsgraph_get()
+    hit, loc, *_ = scene.ray_cast(depsgraph, Vector((x, y, start_z)), Vector((0, 0, -1)))
+    return loc.z if hit else 0.0
+
+
+def append_character(blend, name):
+    """Append the rig hierarchy (body, clothes, hair) from a character build .blend."""
+    with bpy.data.libraries.load(blend, link=False) as (src, dst):
+        dst.objects = list(src.objects)
+    loaded = [o for o in dst.objects if o is not None]
+    rigs = [o for o in loaded if o.type == "ARMATURE"]
+    if not rigs:
+        for o in loaded:
+            bpy.data.objects.remove(o, do_unlink=True)
+        raise RuntimeError(f"No rig found in {blend}; build the character first.")
+    rig = rigs[0]
+    keep = {rig} | set(rig.children_recursive)
+    coll = bpy.data.collections.new("Character_" + (name or rig.name))
+    bpy.context.scene.collection.children.link(coll)
+    for o in loaded:
+        if o in keep:
+            coll.objects.link(o)
+        else:
+            bpy.data.objects.remove(o, do_unlink=True)
+    return rig, [o for o in keep]
+
+
+def character_feet_and_head(rig, objs):
+    bpy.context.view_layer.update()
+    depsgraph = bpy.context.evaluated_depsgraph_get()
+    low = None
+    for o in objs:
+        if o.type != "MESH" or o.hide_render:
+            continue
+        ev = o.evaluated_get(depsgraph)
+        for corner in ev.bound_box:
+            z = (ev.matrix_world @ Vector(corner)).z
+            low = z if low is None else min(low, z)
+    head = rig.pose.bones.get("head")
+    head_pos = rig.matrix_world @ head.head if head else rig.matrix_world.translation + Vector((0, 0, 1.6))
+    return (low or 0.0), head_pos
+
+
+def facing_towards(src, dst):
+    """Facing angle (degrees, 0 = facing -Y) that turns a character at src toward dst."""
+    d = Vector((dst[0] - src[0], dst[1] - src[1]))
+    if d.length < 1e-6:
+        return 0.0
+    return math.degrees(math.atan2(d.x, -d.y))
+
+
+def spot_is_clear(x, y, radius=0.3):
+    for dx, dy in ((0, 0), (radius, 0), (-radius, 0), (0, radius), (0, -radius)):
+        if floor_height(x + dx, y + dy) > 0.3:  # hit furniture, not floor
+            return False
+    return True
+
+
+def clear_spot(x, y, base_z=None):
+    """Nearest point to (x, y) where a character fits without standing in furniture."""
+    if spot_is_clear(x, y):
+        return x, y
+    for r in (0.3, 0.6, 0.9, 1.2, 1.6):
+        for k in range(12):
+            a = k / 12 * 6.283
+            nx, ny = x + r * math.cos(a), y + r * math.sin(a)
+            if spot_is_clear(nx, ny):
+                return nx, ny
+    return x, y
+
+
+def stage_characters(loc, chars, cam_pos, staging, gap=1.0):
+    """Positions and facings: one character faces the camera; two or more talk to each other,
+    side by side across the camera's view and turned a little toward it."""
+    n = len(chars)
+    if n == 0:
+        return []
+    explicit = [c.get("spot") is not None for c in chars]
+    sx, sy, _ = loc.spots[0] if loc.spots else (0.0, 0.0, 0.0)
+    if n == 1 or staging != "conversation" or any(explicit):
+        out = []
+        for i, c in enumerate(chars):
+            x, y, f = loc.spots[int(c.get("spot", i)) % len(loc.spots)] if loc.spots else (0, 0, 0)
+            x, y = clear_spot(x, y)
+            out.append((x, y, facing_towards((x, y), cam_pos)))
+        return out
+    view = Vector((sx - cam_pos.x, sy - cam_pos.y, 0)).normalized()
+    across = Vector((-view.y, view.x, 0))  # left-right as the camera sees it
+    centre = Vector((sx, sy, 0))
+    out = []
+    for i in range(n):
+        offset = (i - (n - 1) / 2) * gap
+        p = centre + across * offset
+        if n > 2:  # a shallow arc so nobody hides behind anyone
+            p += view * (abs(offset) * 0.35)
+        x, y = clear_spot(p.x, p.y)
+        towards_group = facing_towards((x, y), (centre.x, centre.y)) if offset else facing_towards((x, y), cam_pos)
+        towards_cam = facing_towards((x, y), cam_pos)
+        # blend: mostly toward the other speaker, opened 35 degrees to the camera
+        diff = (towards_cam - towards_group + 180) % 360 - 180
+        out.append((x, y, towards_group + max(-35, min(35, diff))))
+    return out
+
+
+def setup_lines(scene, thickness):
+    scene.render.use_freestyle = True
+    scene.render.line_thickness_mode = "ABSOLUTE"
+    scene.render.line_thickness = thickness
+    layer = scene.view_layers[0]
+    layer.use_freestyle = True
+    settings = layer.freestyle_settings
+    if not settings.linesets:
+        settings.linesets.new("BT_Lines")
+    ls = settings.linesets[0]
+    ls.select_by_visibility = True
+    ls.select_by_edge_types = True
+    ls.select_silhouette = ls.select_border = ls.select_crease = True
+    style = ls.linestyle
+    style.color = (0.0, 0.0, 0.0)
+    style.thickness = thickness
+    style.thickness_position = "CENTER"
+    try:  # ink-like weight: thicker near the camera, varying with stroke direction, tapered ends
+        if not style.thickness_modifiers:
+            near = style.thickness_modifiers.new("BT_Near", "DISTANCE_FROM_CAMERA")
+            near.range_min, near.range_max = 0.8, 9.0
+            near.value_min, near.value_max = 1.6, 0.6
+            near.mapping, near.blend = "LINEAR", "MULTIPLY"
+            pen = style.thickness_modifiers.new("BT_Pen", "CALLIGRAPHY")
+            pen.orientation = math.radians(60)
+            pen.thickness_min, pen.thickness_max = thickness * 0.5, thickness * 1.6
+            pen.blend, pen.influence = "MULTIPLY", 0.35
+            taper = style.thickness_modifiers.new("BT_Taper", "ALONG_STROKE")
+            taper.mapping, taper.blend, taper.value_min, taper.value_max = "CURVE", "MULTIPLY", 0.0, 1.0
+            pts = taper.curve.curves[0].points
+            pts[0].location, pts[1].location = (0.0, 0.25), (1.0, 0.25)
+            pts.new(0.15, 1.0)
+            pts.new(0.85, 1.0)
+            taper.curve.update()
+    except Exception as exc:  # line weight is a refinement; plain lines still work
+        print("line weight modifiers skipped:", exc)
+
+
+def holdout_material():
+    mat = bpy.data.materials.new("BT_LineHoldout")
+    mat.use_nodes = True
+    nt = mat.node_tree
+    out = next(n for n in nt.nodes if n.type == "OUTPUT_MATERIAL")
+    for n in list(nt.nodes):
+        if n.name != out.name:
+            nt.nodes.remove(n)
+    nt.links.new(nt.nodes.new("ShaderNodeHoldout").outputs[0], out.inputs["Surface"])
+    return mat
+
+
+def render_layers(scene, base, hold):
+    """tone (colour, no lines), lines (transparent, lines only) and flat (lines over colour)."""
+    files = {}
+    layer = scene.view_layers[0]
+    scene.render.use_freestyle = False
+    scene.render.film_transparent = False
+    scene.render.filepath = files.setdefault("tone", str(base) + "-tone.png")
+    bpy.ops.render.render(write_still=True)
+    scene.render.use_freestyle = True
+    scene.render.film_transparent = True
+    layer.material_override = hold
+    scene.render.image_settings.color_mode = "RGBA"
+    scene.render.filepath = files.setdefault("lines", str(base) + "-lines.png")
+    bpy.ops.render.render(write_still=True)
+    layer.material_override = None
+    scene.render.film_transparent = False
+    scene.render.image_settings.color_mode = "RGB"
+    scene.render.filepath = files.setdefault("flat", str(base) + "-flat.png")
+    bpy.ops.render.render(write_still=True)
+    return files
+
+
+def surface_colour(mat):
+    """(linked socket or None, RGBA) for a material's own colour, read from its shader."""
+    if not mat.use_nodes or not mat.node_tree:
+        return None, tuple(mat.diffuse_color)
+    out = next((n for n in mat.node_tree.nodes if n.type == "OUTPUT_MATERIAL" and n.is_active_output), None) \
+        or next((n for n in mat.node_tree.nodes if n.type == "OUTPUT_MATERIAL"), None)
+    if out is None or not out.inputs["Surface"].links:
+        return None, tuple(mat.diffuse_color)
+    node, seen = out.inputs["Surface"].links[0].from_node, 0
+    while node.type == "MIX_SHADER" and seen < 6:  # follow the most opaque branch
+        nxt = node.inputs[2].links or node.inputs[1].links
+        if not nxt:
+            break
+        node, seen = nxt[0].from_node, seen + 1
+    if node.type == "BSDF_HAIR_PRINCIPLED" and getattr(node, "parametrization", "") == "MELANIN":
+        r, g, b = N.melanin_srgb(node.inputs["Melanin"].default_value, node.inputs["Melanin Redness"].default_value)
+        return None, (r ** 2.2, g ** 2.2, b ** 2.2, 1.0)
+    for key in ("Base Color", "Color"):
+        sock = node.inputs.get(key)
+        if sock is not None:
+            if sock.links:
+                return sock.links[0].from_socket, tuple(sock.default_value)
+            return None, tuple(sock.default_value)
+    return None, tuple(mat.diffuse_color)
+
+
+def swap_emission(materials, colour_for):
+    """Point each material's output at an emission of colour_for(mat) -> socket|RGBA; returns undo."""
+    undo = []
+    for mat in materials:
+        if not mat.use_nodes or not mat.node_tree:
+            continue
+        nt = mat.node_tree
+        out = next((n for n in nt.nodes if n.type == "OUTPUT_MATERIAL" and n.is_active_output), None) \
+            or next((n for n in nt.nodes if n.type == "OUTPUT_MATERIAL"), None)
+        if out is None:
+            continue
+        old = out.inputs["Surface"].links[0].from_socket if out.inputs["Surface"].links else None
+        old_vol = out.inputs["Volume"].links[0].from_socket if out.inputs["Volume"].links else None
+        if old_vol is not None:
+            nt.links.remove(out.inputs["Volume"].links[0])
+        em = nt.nodes.new("ShaderNodeEmission")
+        c = colour_for(mat)
+        if isinstance(c, tuple):
+            em.inputs["Color"].default_value = c
+        else:
+            nt.links.new(c, em.inputs["Color"])
+        nt.links.new(em.outputs[0], out.inputs["Surface"])
+        undo.append((nt, out, em, old, old_vol))
+    return undo
+
+
+def restore_materials(undo):
+    for nt, out, em, old, old_vol in undo:
+        nt.nodes.remove(em)
+        if old is not None:
+            nt.links.new(old, out.inputs["Surface"])
+        if old_vol is not None:
+            nt.links.new(old_vol, out.inputs["Volume"])
+
+
+def read_png(path):
+    img = bpy.data.images.load(str(path))
+    w, h = img.size
+    buf = N.np.empty(w * h * 4, dtype=N.np.float32)
+    img.pixels.foreach_get(buf)
+    bpy.data.images.remove(img)
+    return buf.reshape(h, w, 4)[::-1]
+
+
+def write_png(path, arr):
+    h, w = arr.shape[:2]
+    if arr.ndim == 2:
+        arr = N.np.dstack([arr, arr, arr, N.np.ones_like(arr)])
+    elif arr.shape[2] == 3:
+        arr = N.np.dstack([arr, N.np.ones((h, w), dtype=N.np.float32)])
+    img = bpy.data.images.new("BT_Out", w, h, alpha=True)
+    img.pixels.foreach_set(N.np.ascontiguousarray(arr[::-1], dtype=N.np.float32).ravel())
+    img.filepath_raw = str(path)
+    img.file_format = "PNG"
+    img.save()
+    bpy.data.images.remove(img)
+
+
+def comic_key_light(scene, target, cam_loc, side=1.0):
+    """A strong side key (and a cool rim from behind) for comic shots, so light and shadow split
+    cleanly across faces the way inked and cel-shaded art draws them."""
+    key = bpy.data.objects.get("BT_ComicKey")
+    if key is None:
+        # the room's own lights become fill: dimmed, so the key decides where shadows fall
+        for light in [o for o in bpy.data.objects if o.type == "LIGHT"]:
+            light.data.energy *= 0.45
+        if scene.world and scene.world.use_nodes:
+            for node in scene.world.node_tree.nodes:
+                if node.type == "BACKGROUND":
+                    node.inputs["Strength"].default_value *= 0.5
+        key = bpy.data.objects.new("BT_ComicKey", bpy.data.lights.new("BT_ComicKey", "AREA"))
+        key.data.energy, key.data.size, key.data.color = 420.0, 0.5, (1.0, 0.95, 0.88)
+        scene.collection.objects.link(key)
+        rim = bpy.data.objects.new("BT_ComicRim", bpy.data.lights.new("BT_ComicRim", "AREA"))
+        rim.data.energy, rim.data.size, rim.data.color = 90.0, 0.4, (0.75, 0.85, 1.0)
+        scene.collection.objects.link(rim)
+    rim = bpy.data.objects["BT_ComicRim"]
+    to_cam = Vector((cam_loc.x - target.x, cam_loc.y - target.y, 0))
+    if to_cam.length < 1e-4:
+        to_cam = Vector((0, -1, 0))
+    to_cam.normalize()
+    a = math.radians(70 * side)
+    side_dir = Vector((to_cam.x * math.cos(a) - to_cam.y * math.sin(a), to_cam.x * math.sin(a) + to_cam.y * math.cos(a), 0))
+    key.location = target + side_dir * 2.2 + Vector((0, 0, 1.1))
+    rim.location = target - to_cam * 1.8 - side_dir * 0.6 + Vector((0, 0, 0.9))
+    for light in (key, rim):
+        light.rotation_euler = (target - light.location).to_track_quat("-Z", "Y").to_euler()
+
+
+def render_passes(scene, base, char_objs):
+    """Albedo (each material's own colour, unlit) and character-mask renders for comic styles."""
+    mats = {s.material for o in bpy.data.objects if o.type in {"MESH", "CURVES", "CURVE"}
+            for s in o.material_slots if s.material}
+    cast = {s.material for o in char_objs for s in o.material_slots if s.material}
+    saved = (scene.cycles.samples, scene.cycles.use_denoising, scene.render.use_freestyle, scene.world,
+             scene.view_settings.view_transform, scene.view_settings.look, scene.view_settings.exposure)
+    files = {}
+    try:
+        scene.cycles.samples, scene.cycles.use_denoising, scene.render.use_freestyle = 8, False, False
+        scene.view_settings.view_transform, scene.view_settings.exposure = "Standard", 0.0
+        try:
+            scene.view_settings.look = "None"
+        except TypeError:
+            pass
+        undo = swap_emission(mats, lambda m: (surface_colour(m)[0] or surface_colour(m)[1]))
+        try:
+            scene.render.filepath = files.setdefault("albedo", str(base) + "-albedo.png")
+            bpy.ops.render.render(write_still=True)
+        finally:
+            restore_materials(undo)
+        scene.world = None
+        undo = swap_emission(mats, lambda m: (1, 1, 1, 1) if m in cast else (0, 0, 0, 1))
+        try:
+            scene.render.filepath = files.setdefault("mask", str(base) + "-mask.png")
+            bpy.ops.render.render(write_still=True)
+        finally:
+            restore_materials(undo)
+    finally:
+        (scene.cycles.samples, scene.cycles.use_denoising, scene.render.use_freestyle, scene.world,
+         scene.view_settings.view_transform, scene.view_settings.look, scene.view_settings.exposure) = saved
+    return files
+
+
+def comic_layers(scene, cam, base, placed, report, i):
+    """Colour render, albedo and mask passes, and Line Art ink for one comic shot."""
+    files = {}
+    scene.render.use_freestyle = False
+    scene.render.film_transparent = False
+    scene.render.image_settings.color_mode = "RGB"
+    scene.render.filepath = files.setdefault("tone", str(base) + "-tone.png")
+    bpy.ops.render.render(write_still=True)
+    files.update(render_passes(scene, base, [o for p in placed for o in p["objs"]]))
+    files["lines"] = str(base) + "-lines.png"
+    files["flat"] = str(base) + "-flat.png"
+    mask = N.luminance(read_png(files["mask"])[..., :3])
+    try:
+        objs = LA.setup(scene, [p["rig"].users_collection[0] for p in placed])
+        cov, n = LA.draw(scene, cam, objs, mask, seed=i)
+        report.setdefault("lineArt", []).append({"shot": i, "strokes": n})
+    except Exception as exc:  # Line Art unavailable: fall back to the cast silhouette only
+        report["warnings"].append(f"Shot {i}: Line Art failed ({exc}); only character outlines were inked.")
+        cov = N.silhouette(mask, 2.6 * max(mask.shape) / 1280)
+    ink = N.np.zeros(cov.shape + (4,), dtype=N.np.float32)
+    ink[..., 3] = cov
+    write_png(files["lines"], ink)
+    return files
+
+
+def stylize(layers, passes, style, shot_kind, heads, seed):
+    """Replace the shot's tone layer with the comic look; mask manhwa lines to the cast."""
+    import shutil
+    tone = Path(layers["tone"])
+    plain = tone.with_name(tone.name.replace("-tone.png", "-render.png"))
+    shutil.copyfile(tone, plain)
+    lit = read_png(plain)[..., :3]
+    albedo = read_png(passes["albedo"])[..., :3]
+    mask = N.luminance(read_png(passes["mask"])[..., :3])
+    h, w = mask.shape
+    if style == "manhwa":
+        art = N.manhwa_colour(lit, albedo, mask, shot=shot_kind)
+    else:
+        vis = [hd for hd in heads if hd.get("visible")]
+        focus = (vis[0]["x"] * w, vis[0]["y"] * h) if vis else (w / 2, h * 0.4)
+        art = N.manga_levels(lit, albedo, mask, shot_kind, focus, seed)
+    write_png(tone, art)
+    lines = read_png(layers["lines"]) if layers.get("lines") else None
+    if lines is not None and (style == "manhwa" or shot_kind == "close"):
+        lines[..., 3] *= N.line_mask(mask, 3.0 * max(h, w) / 1280)  # backgrounds stay soft / clean
+        write_png(layers["lines"], lines)
+    if lines is not None:  # preview: lines over the styled art
+        rgb = art if art.ndim == 3 else N.np.dstack([art] * 3)
+        a = lines[..., 3:4]
+        write_png(layers["flat"], rgb * (1 - a) + lines[..., :3] * a)
+    else:
+        write_png(layers["flat"], art)
+    return {"render": str(plain), **passes}
+
+
+def room_bounds():
+    floor = bpy.data.objects.get("Floor")
+    if floor is None:
+        return None
+    bpy.context.view_layer.update()  # matrix_world is stale until the view layer updates
+    xs = [(floor.matrix_world @ Vector(c)).x for c in floor.bound_box]
+    ys = [(floor.matrix_world @ Vector(c)).y for c in floor.bound_box]
+    return min(xs) + 0.35, max(xs) - 0.35, min(ys) + 0.35, max(ys) - 0.35
+
+
+def head_positions(scene, cam, placed):
+    """Where each character's head is in the frame: x, y from the top-left (0..1), for balloon tails."""
+    from bpy_extras.object_utils import world_to_camera_view  # type: ignore
+    scene.view_layers[0].update()
+    out = []
+    for p in placed:
+        v = world_to_camera_view(scene, cam, p["head"] + Vector((0, 0, 0.12)))  # head bone root is at the neck
+        mouth = world_to_camera_view(scene, cam, p["head"] + Vector((0, 0, 0.03)))
+        visible = v.z > 0 and -0.05 <= v.x <= 1.05 and -0.05 <= v.y <= 1.05
+        out.append({"name": p["name"], "x": round(v.x, 4), "y": round(1 - v.y, 4),
+                    "mouthX": round(mouth.x, 4), "mouthY": round(1 - mouth.y, 4), "visible": bool(visible)})
+    return out
+
+
+def aim(cam, target):
+    cam.rotation_euler = (target - Vector(cam.location)).to_track_quat("-Z", "Y").to_euler()
 
 
 def main():
@@ -174,47 +483,155 @@ def main():
     cfg = json.loads(Path(args[0]).read_text(encoding="utf8"))
     out = Path(args[1])
     out.mkdir(parents=True, exist_ok=True)
-    report = {"status": "running", "renders": [], "errors": []}
+    report = {"status": "running", "renders": [], "shots": [], "characters": [], "errors": [], "warnings": []}
     try:
         reset()
-        preset = cfg.get("preset", "street")
-        if preset not in PRESETS:
-            raise ValueError(f"Unknown preset '{preset}'. Available: {', '.join(PRESETS)}")
+        preset = L.ALIASES.get(cfg.get("preset", "street"), cfg.get("preset", "street"))
+        if preset not in L.LOCATIONS:
+            raise ValueError(f"Unknown location '{preset}'. Available: {', '.join(L.LOCATIONS)}")
         tod = cfg.get("timeOfDay", "day") if cfg.get("timeOfDay") in SUN else "day"
-        rng = random.Random(int(cfg.get("seed", 7)))
-        focus = PRESETS[preset](rng, tod == "night")
+        night = tod == "night"
+        kit = S.Kit(random.Random(int(cfg.get("seed", 7))))
+        loc = L.LOCATIONS[preset](kit, night)
+        report.update({"location": preset, "timeOfDay": tod, "objects": kit.count, "notes": loc.notes})
         elev, strength, color = SUN[tod]
         if strength > 0:
             sun = bpy.data.objects.new("BT_Sun", bpy.data.lights.new("BT_Sun", "SUN"))
-            sun.data.energy, sun.data.color = strength, color
+            sun.data.energy, sun.data.color = strength * (1.4 if loc.interior else 1.0), color
+            sun.data.angle = math.radians(2)
             bpy.context.scene.collection.objects.link(sun)
-            sun.rotation_euler = (math.radians(90 - elev), 0, math.radians(35))
-        report["sky"] = sky(tod)
+            sun.rotation_euler = (math.radians(90 - elev), 0, math.radians(35 if not loc.interior else 160))
+        elif not loc.interior:
+            moon = bpy.data.objects.new("BT_Moon", bpy.data.lights.new("BT_Moon", "SUN"))
+            moon.data.energy, moon.data.color = 0.15, (0.6, 0.7, 1.0)
+            bpy.context.scene.collection.objects.link(moon)
+            moon.rotation_euler = (math.radians(50), 0, math.radians(-30))
+        report["sky"] = sky(tod, loc.interior)
+
+        # characters: staged at the location's spots, on clear floor, facing the camera or each other
+        chars = cfg.get("characters", []) or []
+        cam_pos = Vector(loc.camera.get("pos", (0, -8, 1.7)))
+        layout = stage_characters(loc, chars, cam_pos, cfg.get("staging", "conversation"))
+        report["staging"] = cfg.get("staging", "conversation") if len(chars) > 1 else "single"
+        placed = []
+        for i, ch in enumerate(chars):
+            try:
+                rig, objs = append_character(ch["blend"], ch.get("name"))
+            except Exception as exc:
+                report["warnings"].append(f"Character {ch.get('name') or i}: {exc}")
+                continue
+            x, y, facing = layout[i]
+            if ch.get("facing") is not None:
+                facing = float(ch["facing"])
+            rig.location = (0, 0, 0)
+            low, _ = character_feet_and_head(rig, objs)
+            rig.location = (x, y, floor_height(x, y) - low)
+            rig.rotation_euler = (0, 0, math.radians(facing))
+            _, head = character_feet_and_head(rig, objs)
+            placed.append({"rig": rig, "head": head, "facing": facing, "name": ch.get("name") or f"Character {i + 1}",
+                           "objs": objs})
+            report["characters"].append({"name": ch.get("name"), "at": [round(x, 2), round(y, 2)], "facing": facing})
+
         scene = bpy.context.scene
         scene.render.engine = "CYCLES"
         scene.cycles.device = "CPU"
-        scene.cycles.samples = {"draft": 16, "standard": 48, "high": 128, "maximum": 256}.get(cfg.get("quality"), 48)
+        scene.cycles.samples = {"draft": 24, "standard": 64, "high": 160, "maximum": 300}.get(cfg.get("quality"), 64)
         scene.cycles.use_denoising = True
+        # exteriors in daylight are much brighter than rooms; keep them out of the white
+        scene.view_settings.exposure = -1.0 if (not loc.interior and tod == "day") else 0.0
         scene.render.resolution_x = int(cfg.get("width", 1280))
         scene.render.resolution_y = int(cfg.get("height", 720))
-        if cfg.get("lineArt"):
-            scene.render.use_freestyle = True
-            scene.render.line_thickness = 1.2
+        line_art = bool(cfg.get("lineArt"))
+        style = cfg.get("style") if cfg.get("style") in ("manga", "manhwa") else None
+        if style:
+            line_art = True
+            report["style"] = style
+        hold = None
+        if line_art and not style:  # plain line art: Freestyle; comic styles ink with Line Art below
+            setup_lines(scene, max(1.0, scene.render.resolution_y / 600))
+            hold = holdout_material()
         cam = bpy.data.objects.new("BT_Cam", bpy.data.cameras.new("BT_Cam"))
         scene.collection.objects.link(cam)
         scene.camera = cam
-        cam.data.lens = 24 if preset == "room" else 28
-        radius = 3.6 if preset == "room" else 9.0
-        for i, yaw in enumerate(cfg.get("angles", [0, 45, 90]), start=1):
+        bounds = room_bounds() if loc.interior else None
+
+        def clamp(p):
+            if not bounds:
+                return p
+            x0, x1, y0, y1 = bounds
+            return Vector((min(max(p.x, x0), x1), min(max(p.y, y0 - 2.0), y1), p.z))  # front (-Y) is open
+
+        # establishing shots: the default camera, swung around the focus by each angle
+        base = Vector(loc.camera.get("pos", (0, -8, 1.7)))
+        for i, yaw in enumerate(cfg.get("angles", [0]) or [], start=1):
             a = math.radians(float(yaw))
-            cam.location = (focus.x + radius * math.sin(a), focus.y - radius * math.cos(a), focus.z)
-            if preset == "room":
-                cam.location = (focus.x + 3.2 * math.sin(a), focus.y - 3.2 * math.cos(a), 1.6)
-            cam.rotation_euler = (focus - Vector(cam.location) + Vector((0, 0, 0.3))).to_track_quat("-Z", "Y").to_euler()
+            rel = base - loc.focus
+            rel = Vector((rel.x * math.cos(a) - rel.y * math.sin(a), rel.x * math.sin(a) + rel.y * math.cos(a), rel.z))
+            cam.location = clamp(loc.focus + rel)
+            cam.data.lens = loc.camera.get("lens", 24)
+            aim(cam, loc.focus)
             path = out / f"bg-{i:02d}.png"
             scene.render.filepath = str(path)
             bpy.ops.render.render(write_still=True)
             report["renders"].append(str(path))
+
+        # character shots
+        for i, shot in enumerate(cfg.get("shots", []) or [], start=1):
+            kind = shot.get("shot", "medium") if shot.get("shot") in SHOT_DISTANCE else "medium"
+            if placed:
+                tgt = placed[int(shot.get("target", 0) or 0) % len(placed)]
+                if kind == "close":
+                    target = tgt["head"] + Vector((0, 0, 0.02))
+                elif kind == "medium":
+                    target = tgt["head"] + Vector((0, 0, -0.35))
+                else:
+                    target = tgt["head"] + Vector((0, 0, -0.7))
+                facing = tgt["facing"]
+                # two-shot: frame the midpoint of everyone for wide shots with several characters
+                if kind == "wide" and len(placed) > 1 and shot.get("target") is None:
+                    target = sum((p["head"] for p in placed), Vector()) / len(placed) + Vector((0, 0, -0.6))
+            else:
+                target, facing = loc.focus, 0.0
+            # shoot from the location's open side (where the default camera is), swung by the shot's yaw;
+            # for singles and close-ups, lean toward the character's face
+            base_dir = facing_towards((target.x, target.y), cam_pos)
+            if placed and kind == "close":
+                diff = (facing - base_dir + 180) % 360 - 180
+                base_dir += diff * 0.6
+            yaw = math.radians(base_dir + float(shot.get("yaw", 15)))
+            dist = SHOT_DISTANCE[kind]
+            front = Vector((math.sin(yaw), -math.cos(yaw), 0))
+            cam.location = clamp(target + front * dist + Vector((0, 0, ANGLE_HEIGHT.get(shot.get("angle", "eye"), 0.0))))
+            cam.data.lens = SHOT_LENS[kind]
+            aim(cam, target)
+            if style and placed:
+                comic_key_light(scene, target, cam.location, 1.0 if i % 2 else -1.0)
+            path = out / f"shot-{i:02d}.png"
+            entry = {"file": str(path), "shot": kind, "target": shot.get("target", 0),
+                     "heads": head_positions(scene, cam, placed)}
+            if shot.get("line"):
+                entry["line"] = shot["line"]
+            if line_art:  # separate layers for pages, Krita and Clip Studio: tone, lines, and lines-over-tone
+                if style:
+                    layers = comic_layers(scene, cam, out / f"shot-{i:02d}", placed, report, i)
+                else:
+                    layers = render_layers(scene, out / f"shot-{i:02d}", hold)
+                if style:
+                    try:
+                        passes = {"albedo": layers.pop("albedo"), "mask": layers.pop("mask")}
+                        entry.update(stylize(layers, passes, style, kind, entry["heads"],
+                                             int(cfg.get("seed", 7)) + i))
+                        entry["style"] = style
+                    except Exception as exc:  # keep the plain layers rather than lose the shot
+                        report["warnings"].append(f"Shot {i}: {style} styling failed ({exc}); kept the plain render.")
+                entry.update(layers)
+                entry["file"] = layers["flat"]
+            else:
+                scene.render.filepath = str(path)
+                bpy.ops.render.render(write_still=True)
+                entry.update({"tone": str(path), "flat": str(path), "lines": None})
+            report["shots"].append(entry)
+
         bpy.ops.wm.save_as_mainfile(filepath=str(out / "scene.blend"), copy=True)
         report["blend"] = str(out / "scene.blend")
         report["status"] = "succeeded"

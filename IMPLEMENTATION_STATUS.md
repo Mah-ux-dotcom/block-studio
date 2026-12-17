@@ -1,6 +1,6 @@
 # Implementation status
 
-Updated: 2026-12-16. "Run" means the code was executed; anything else is labelled.
+Updated: 2026-12-17. "Run" means the code was executed; anything else is labelled.
 
 ## How it was tested
 
@@ -8,7 +8,28 @@ In a Linux container: **Blender 5.3.1** (the official `bpy` Python module) with 
 a real Blender extension** from the MPFB2 source (Dec 2026), **FFmpeg 6.1**, Node 22. The app was
 started and every workflow below was driven through its HTTP API and job queue, approving each
 checkpoint. Not available in the container: Windows, the MakeHuman system asset pack, a Piper voice
-model, Krita, Roblox Studio, Clip Studio Paint and Ollama (their download hosts are blocked here).
+model, Roblox Studio, Clip Studio Paint and Ollama (their download hosts are blocked here). Krita 5.2.2
+(Linux) was installed for the Krita steps and run headless with `kritarunner`.
+
+## The three finished productions (one prompt each)
+
+| Mode | What one prompt produces | Where it lands in the job folder |
+|---|---|---|
+| **Roblox** | Voices (Piper) → dialogue track → per scene a **Roblox-style animation rendered by Blender** (blocky R15-style avatars dressed from each character, walk-ins, idle, talking mouths, head turns, gestures, blinking, camera cuts per line) → **finished MP4** with the voices and burned-in subtitles → per scene a **Roblox Studio cutscene** (set, coloured R15 rigs, actor and camera scripts with the same shot list) | `final/blender/animation.mp4`, `final/roblox/*.luau` |
+| **Manga** | MPFB characters → shots per scene with line art and an **ink plan** (solid blacks, hatched shadows, dot tone, focus lines behind close-ups) → **Blender page composer**: right-to-left pages inked at print resolution, frames, balloons with tails on the speaker, lettering → **Krita** pages with editable balloons and lettering → **Clip Studio** layered PSD pages | `final/blender/page-NN.png`, `final/krita/page-NN.kra` + Krita's PNG, `final/clip-studio/page-NN.psd` |
+| **Manhwa** | Same, as a full-colour vertical webtoon strip (800 px wide, full-bleed wides, inset close-ups, scroll spacing) with **cel-shaded** characters (flat colour, one hard warm red-brown shadow tone, highlights, bold outlines) over a soft-focus background | same folders |
+
+**End-to-end runs through the app** (one prompt each, quality draft, the Mara and Kai prompt from the
+prompt box; every step approved through the job queue):
+- Roblox mode: 7 steps succeeded: voices (stand-in Piper), dialogue track, hallway (202 frames) and café at night
+  (164 frames) animated in Blender (Cycles, no GPU here), a 15.25 s MP4 with the voices and subtitles in sync, and two
+  cutscene `.luau` files sent to a *fake* Roblox MCP server.
+- Manga mode: 7 steps succeeded: two MPFB character builds, two location shoots with line art, two composed pages,
+  two Krita `.kra` pages built headless by Krita 5.2.2, two layered PSDs in the Clip Studio handoff.
+- Manhwa mode: 7 steps succeeded: the same, as one 800 × 4060 px colour strip, its Krita `.kra` and a layered PSD.
+
+Each layer of every page is also kept separately in `comic/page-NN/` (colour or screentone, lines,
+frames, balloons, lettering), with `comic/layout.json` describing panels, crops, balloons and text.
 
 ## What works, and how far it was verified
 
@@ -16,36 +37,50 @@ model, Krita, Roblox Studio, Clip Studio Paint and Ollama (their download hosts 
 |---|---|
 | Production desk, modes, quality, queue, approvals, cancel, retry, logs, one-heavy-job lock | Run. Cancel kills the running Blender process and frees the lock. |
 | Integrations page: enable, path, Test connection, setup steps, extra fields (Piper voice, Krita bridge, Clip handoff folder) | Run. Roblox's Test connection now starts the MCP server and lists its tools (tested with a fake server). |
+| **One-prompt director** (default planner, no AI model) | Run through the app (see the job log in section *How it was tested*). From one paragraph it finds named characters and their looks (reusing saved ones by name), locations and time of day per scene, dialogue and speakers; it plans character builds, a location shoot per scene with wide/close shots on whoever speaks, voices and dialogue track, and in manga/manhwa mode pages and the Clip Studio handoff. Unit-tested parsing. The rules are simple pattern matching, not language understanding: unusual phrasing can be missed, and the plan lists what it decided so you can check it before approving. |
 | Ollama planner | Code updated to choose only from the action catalogue; validation is unit-tested. **Not run with a real Ollama model.** |
 | Explicit plans without Ollama (`/api/jobs/direct`, used by all workflow pages) | Run. |
 | CharacterSpec parser + revisions | Run (unit tests). |
-| **MPFB2 character build** (`character.build`) | **Run on real Blender + MPFB2:** body, macros (gender/age/muscle/weight/race), height fitted to metres (1.85 m → 1.848 m; 1.65 m → 1.650 m), proportion targets, built-in rig before assets, procedural skin, relaxed/walking pose, subdivision, lighting, five renders (full body, ¾, portrait, clay, wireframe), .blend/.glb/.fbx/.obj exports, per-stage report. Hair/eyes/clothes/MPFB skins were exercised only with **stand-in assets from MPFB2's own test data**; the real MakeHuman pack is untested. |
+| **MPFB2 character build** (`character.build`) | **Run on real Blender + MPFB2:** body, macros (gender/age/muscle/weight/race), height fitted to metres (1.85 m → 1.848 m; 1.65 m → 1.650 m), proportion targets, built-in rig before assets, procedural skin, relaxed/walking pose, subdivision, lighting, five renders (full body, ¾, portrait, clay, wireframe), .blend/.glb/.fbx/.obj exports, per-stage report. Hair/eyes/clothes/MPFB skins were exercised only with **stand-in assets from MPFB2's own test data**; the real MakeHuman pack is untested. **Fallback clothes and hair (run, rendered):** when no installed asset matches a garment or hairstyle, the build shapes one from MPFB's own basemesh geometry (helper-tights split into top/trousers/shoes, helper-skirt for dresses and skirts, scalp cap plus helper-hair shell for medium/long hair), rigged to the body and coloured from the spec. These are simple stand-ins and are labelled as fallbacks in the build report. They are not a replacement for MakeHuman clothes and hair. Tested: jacket+trousers, t-shirt+shorts, dress; short, medium and long hair. |
+| **Strand hair, eyes, brows, lashes, fallback clothes** | Run on real Blender + MPFB2. When no MakeHuman hair asset matches, hair is grown as Blender hair curves rooted on the scalp: about 30,000–34,000 strands at standard quality (18,000–20,000 at draft), gathered into 140–160 locks so they read as drawn clumps, tapered from root to tip, with a fringe that falls to the brows for comic characters. Short / medium / long, straight / wavy / curly, parented to the head bone, Cycles hair shader with natural melanin colours. Eyebrows (strands on the brow, arched; angled down for stern characters) and upper lashes (from MPFB's lash helper ring) are grown the same way. When no eye asset is installed, eyeballs with iris and pupil are placed in MPFB's eye positions. Clothes fall back to garments shaped from MPFB's helper geometry. Hair curves render in Cycles but are not in .glb/.fbx/.obj exports (the mesh hair cap is). |
+| **Comic sculpt** (`character.build` with `sculpt`) | Run on real Blender + MPFB2 (Kai, draft, ~20 s). In manga/manhwa jobs the body is shaped toward comic proportions with MPFB's own morph targets: a narrow V jaw and pointed chin, high cheekbones, an inverted-triangle head, a longer neck and a narrower nose and mouth; men get lower, angled brows, broader shoulders and a V torso; women larger eyes. Muscle, weight and height are pushed toward the lean, tall look of the references. `sculptStrength` (0–1.5) scales it; `"sculpt":"none"` turns it off. This shapes the mesh like sculpting a head from a sphere, but with targets rather than brush strokes; free sculpting is still done by hand in Blender. |
 | MPFB2 probe + asset catalogue | Probe runs on real MPFB2. Catalogue matching tested with a fixture. |
 | Manga/Manhwa panels (`panels.render`) | Run: Freestyle line layer (transparent), tone layer, preview per panel; wide/medium/close; eye/low/high angles. |
-| Pages (`pages.assemble`) | Run: manga grid pages and a 1080 px manhwa strip. |
-| Backgrounds (`scene.render`) | Run: street / room / park, day / dusk / night, multiple angles, .blend saved. These are blockout sets, not finished art. |
-| Clip Studio Paint handoff (`handoff.prepare`) | File preparation run (new folder per job, layers, canvas.json, IMPORT_GUIDE.md). Launching the app: **not tested**. CSP has no scripting API. |
+| **Page composer** (`pages.compose`) | Run on Blender 5.3 with real shots (café, Mara and Kai, three lines): a manga page and a manhwa strip. Pages are built as a flat Blender scene and rendered layer by layer. Screentone is made in the shader from the tone render (paper white, 20 %, 40 %, solid black, 45° dot screen). Crops keep the speakers' heads in frame. Balloons sit above the speaker with a tail toward the mouth (head positions come from the shot camera). Lettering uses Blender's font unless a font file is set. Layered PSD written per page and read back with psd-tools (names, Multiply blend, bounds, pixels). Run as a job through the app in manga and manhwa mode (see below). |
+| **Comic styles** (`scene.render` in manga/manhwa mode) | Run on Blender 5.3 (Cycles) with the café, Mara and Kai, and as part of the app runs below. Each shot gets two extra quick renders, *albedo* (every material's own colour, unlit) and a *character mask*, so the lighting can be divided out (`blender/npr_logic.py`, numpy, unit-tested). A side key light and a cool rim light are placed per shot and the room's lights dimmed so faces split into light and shadow. **Manhwa:** flat colour, one hard shadow tinted warm red-brown, a darker contact shadow, glossy highlights, outlines on the characters only, the room blurred more for close-ups, and a soft glow on bright lamps. **Manga:** dark colours (black hair, dark clothes) solid black with a white sheen where light hits, shadows hatched, mid colours in dot tone, light surfaces paper white, a lighter background, and focus lines behind close-ups; the composer turns this plan into ink at page resolution. **Line art** comes from Blender's **Line Art** (Grease Pencil) system (`blender/lineart.py`): three Line Art objects find the edges with correct occlusion for each shot camera: the characters' outer contour (bold), the characters' creases, material boundaries and intersections (fine), and the location's edges (medium). The strokes are drawn as ink by `npr_logic.draw_strokes`, tapered at both ends, heavier near the camera and with a slight pen wobble, plus a bold silhouette from the character mask that also outlines strand hair. This drawing does not need a GPU, so it ran here headless. Grease Pencil's own drawing needs one, so in this container it was not used. The Line Art objects are saved in `scene.blend` for editing or baking in Blender. Manhwa keeps lines on the characters only, over the soft background; manga inks the set as well, except behind close-ups with focus lines. Plain line art (`"style":"none"`) still uses Freestyle. The plain render is kept as `shot-NN-render.png`. `"style":"none"` in a scene.render step keeps the plain 3D look. **Limits:** it restyles 3D renders; it does not redraw anatomy, faces or gestures the way an artist does (see Known limits). |
+| Pages (`pages.assemble`, older grid) | Run: manga grid pages and a 1080 px manhwa strip. Kept as the fallback when Blender is off. |
+| **Roblox animation** (`animation.render` + `video.assemble`) | Run in Blender 5.3 (Cycles): two avatars dressed from their specs walk in, talk to each other with moving mouths, head turns and gestures, and blink; the camera cuts per line (establishing, close-ups, two-shot, closing wide). Frames were cut with the voiced dialogue and subtitles through the app's own FFmpeg graph; sync checked (subtitles at 3.0 s, 4.7 s, 6.43 s after a 3 s walk-in). EEVEE is used first (needs a GPU; your iGPU) and falls back to Cycles. Heads stay level on the shoulders: the head only turns (at most 12°) and nods a little; the body turns toward the partner. Voices: the earlier sample had a steady high tone instead of speech because this container's stand-in for Piper played a tone; the stand-in now speaks with espeak-ng in Piper's format (22.05 kHz mono) and the speech comes through the mix cleanly. Real Piper voices are still to be checked on your PC. **Short-video look (from your reference video):** vertical 9:16 by default (1080×1920; draft 432×768), shots no longer than about 2.6 s (a long line is cut into speaker close-up, listener reaction and two-shot while the voice carries on), wider lenses for the narrow frame, warm low golden sun (warm room lamps indoors), AgX punchy colour, depth of field, smiles, frowns and raised brows chosen from the words of each line, and big word-by-word captions (white, black outline, centre-low) plus a bloom and saturation grade in the final cut. The camera checks for poles, trees and walls between it and the faces and swings around until the view is clear. Run through the app (job 9d626ee9, draft): hallway and cafe scenes, 16.9 s vertical MP4 with espeak stand-in voices, word captions and the glow grade. |
+| **Roblox Studio cutscene** (`roblox.buildCutscene`) | Luau generated, unit-tested and **compiled with luau-compile 0.7** (setup chunk plus both embedded scripts); luau-analyze reports only Roblox globals it doesn't know. Builds a blockout set, R15 rigs from HumanoidDescription with body colours and blocky hair, a server Script (walk-ins with Roblox's default R15 walk/idle animations, speech bubbles, wave/point gestures) and a camera LocalScript. **Not run in Roblox Studio.** The rig creation, animation ids and Script.Source writing are the parts to check first. |
+| **Locations** (`scene.render`) | Run, all ten rendered: street (shopfronts with glass, doors, awnings and signs; brick or plaster facades; windows with sills; sidewalks, crossing, parked cars, trees, lamps, benches, bins, hydrants), park, bedroom, living room, kitchen, classroom, office, cafe, shop, school hallway. Interiors have furniture and props (beds, sofas, bookshelves with books, desks with monitors, school desks, lockers, counters, fridge, stove, espresso machine, shelves of products). Procedural textures: brick, floorboards, tiles, wood grain, fabric, plaster, concrete, glass. Built characters are placed into the location on clear floor, facing the camera (one character) or each other (two or more), and shot wide/medium/close. In manga/manhwa mode each shot also gets separate line and tone layers that feed pages, Krita and Clip Studio. Made from simple shapes, not detailed models: they read as a styled 3D set, not photoreal. |
+| Clip Studio Paint handoff (`handoff.prepare`) | File preparation run (new folder per job, layers, canvas.json, IMPORT_GUIDE.md). With composed pages it also copies one **layered PSD per page** (Screentone/Colour, Lines in Multiply, Frames, Balloons, Lettering). The PSD files were verified with psd-tools, **not opened in Clip Studio**. Lettering in the PSD is a raster layer; the Krita file has editable text. Launching the app: **not tested**. CSP has no scripting API. |
 | Piper (`tts.lines`) | Driver run with a **stand-in** Piper. Arguments match piper-tts 1.9 and piper.exe. **Real speech not tested.** |
 | Dialogue track + subtitles (`audio.assemble`) | Run with real FFmpeg; SRT timing checked. |
-| Video assembly (`video.assemble`) | Run with real FFmpeg: recording + dialogue + burned-in subtitles. |
-| Roblox Studio (`roblox.listStudios`, `roblox.stageScene`, `roblox.runLuau`) | MCP client run against a **fake** MCP server; Luau generation unit-tested. **Never run in Roblox Studio**; the generated Luau has not been executed by Luau. |
-| Krita (`krita.compose`) | App-side exchange tested with a stand-in. The plugin (`krita/blocktales_bridge`) is **untested** (needs Krita). |
+| Video assembly (`video.assemble`) | Run with real FFmpeg: recording + dialogue + burned-in subtitles; and rendered animation clips + dialogue (each clip's lines delayed by its intro) + subtitles. |
+| Roblox Studio (`roblox.listStudios`, `roblox.stageScene`, `roblox.runLuau`) | MCP client run against a **fake** MCP server; Luau generation unit-tested. **Never run in Roblox Studio.** |
+| Krita (`krita.compose`) | **Run with real Krita 5.2.2 (Linux, headless `kritarunner`)**: one `.kra` per composed page with paint layers (Screentone/Colour, Lines in Multiply, Frames), a vector layer of editable balloons and a vector layer of editable lettering, plus Krita's own PNG render. Krita blocks on saving vector layers unless its event loop runs first; the script now lets it run. The bridge-plugin path (inside an open Krita window) and kritarunner on Windows are **not tested**. Without composed pages it still builds one `.kra` per panel through the bridge. |
 
 ## Known limits (not implemented)
 
 - Facial expressions; poses beyond relaxed / walking / A-pose.
 - Facial-hair assets: MakeHuman's system pack has none, so a beard is reported as missing.
 - Roblox R6/R15 conversion of MPFB characters (export .fbx and use Roblox's avatar importer).
-- Recording Roblox animation: manual (OBS / Xbox Game Bar), then `video.assemble`.
+- Recording the Roblox Studio cutscene is manual (press Play, record with OBS / Xbox Game Bar), then `video.assemble` with the recording. The Blender-rendered animation needs no recording.
+- Roblox avatars use body colours and blocky hair, not catalogue clothing or accessories (those need asset ids from your account).
+- Voices in the Roblox Studio cutscene: Piper audio must be uploaded to Roblox as audio assets by you; the cutscene shows speech bubbles.
+- Lettering font: Blender's built-in font unless you set a font file (Blender integration → Lettering font); Krita uses the font family setting.
 - Tattoos, jewellery, armour.
-- Tone layers are smooth grey; screentone patterns are applied by hand in Clip Studio / Krita.
+- Location layouts are fixed per location type (with random variation in buildings and props); there is no free-form layout from text such as "a sofa by the window".
+- Characters stand; sitting, holding props and interacting with furniture are not implemented.
+- Comic looks are made from 3D renders: proportions, faces and poses are the MPFB models', not stylised hand-drawn anatomy (exaggerated muscles, big expressive eyes, dynamic poses as in the reference pages). The comic sculpt moves jaws, cheekbones, necks and builds toward the references, and hair now clumps into locks, but faces and hair are still 3D renders, not drawn. This is the main gap to the references; finishing passes in Clip Studio / Krita (the layered PSD and .kra) are where an artist adds it. A local AI redraw stage (Stable Diffusion with ControlNet from these renders) could close more of the gap but is not implemented and would be slow on an iGPU.
+- Speed lines for action, sparkles and sound effects (SFX lettering) are not generated; focus lines are, behind manga close-ups.
+- Balloon placement is rule-based (above the speaker, beside the head when there is no room); it does not avoid other characters, so check busy panels.
 - Clothing colour is applied as a multiply tint; patterned textures stay patterned.
 
 ## Verification commands
 
 ```
 npm run typecheck
-npm run test:unit      # 27 tests
-npm run test:python    # 8 tests (bpy-free)
+npm run test:unit      # 47 tests
+npm run test:python    # 39 tests (bpy-free; the PSD test needs numpy, psd-tools optional)
 npm run build
 ```

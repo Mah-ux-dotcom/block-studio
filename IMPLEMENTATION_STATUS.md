@@ -26,7 +26,7 @@ prompt box; every step approved through the job queue):
   cutscene `.luau` files sent to a *fake* Roblox MCP server.
 - Manga mode: 7 steps succeeded: two MPFB character builds, two location shoots with line art, two composed pages,
   two Krita `.kra` pages built headless by Krita 5.2.2, two layered PSDs in the Clip Studio handoff.
-- Manhwa mode: see the job log in NEXT_STEPS item 11; same steps with a colour strip.
+- Manhwa mode: 7 steps succeeded: the same, as one 800 × 4060 px colour strip, its Krita `.kra` and a layered PSD.
 
 Each layer of every page is also kept separately in `comic/page-NN/` (colour or screentone, lines,
 frames, balloons, lettering), with `comic/layout.json` describing panels, crops, balloons and text.
@@ -78,6 +78,6 @@ frames, balloons, lettering), with `comic/layout.json` describing panels, crops,
 ```
 npm run typecheck
 npm run test:unit      # 44 tests
-npm run test:python    # 22 tests (bpy-free; the PSD test needs numpy, psd-tools optional)
+npm run test:python    # 23 tests (bpy-free; the PSD test needs numpy, psd-tools optional)
 npm run build
 ```

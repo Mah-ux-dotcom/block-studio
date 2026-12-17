@@ -4,6 +4,7 @@ import path from "node:path";
 import { createProductionPlan, validateSteps, buildPlan } from "@/lib/orchestrator/planner";
 import { direct } from "@/lib/orchestrator/director";
 import { createJob, listJobs } from "@/lib/jobs/store";
+import { recoverInterruptedJobs } from "@/lib/jobs/worker";
 import { readIntegrationSettings } from "@/lib/integrations/settings";
 import { allowedIntegrations } from "@/lib/integrations/catalog";
 import { latestCharacterBlend } from "@/lib/integrations/blenderDriver";
@@ -25,7 +26,7 @@ async function saveCharacter(spec:CharacterSpec){
  await fs.writeFile(temp,JSON.stringify({...spec,updatedAt:new Date().toISOString()},null,2),"utf8");await fs.rename(temp,target);
 }
 
-export async function GET(){return NextResponse.json({jobs:await listJobs()});}
+export async function GET(){await recoverInterruptedJobs().catch(()=>undefined);return NextResponse.json({jobs:await listJobs()});}
 export async function POST(req:Request){try{const body=await req.json();const prompt=String(body.prompt??"").trim();if(!prompt)return NextResponse.json({error:"Describe the work you want BlockTales to plan."},{status:400});if(prompt.length>12000)return NextResponse.json({error:"Prompt is too long (12,000 character limit)."},{status:400});
 const mode=(["roblox","manga","manhwa","custom"].includes(body.mode)?body.mode:"roblox") as WorkspaceMode;
 const quality=(["draft","standard","high","maximum"].includes(body.quality)?body.quality:"standard") as QualityLevel;

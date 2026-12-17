@@ -27,12 +27,53 @@ async function appendLog(id:string,message:string,level:"info"|"warn"|"error"="i
  await updateJob(id,{logs:[...current.logs,{at:new Date().toISOString(),level,message}]});
 }
 
+function alive(pid:number){try{process.kill(pid,0);return true;}catch(e){return (e as NodeJS.ErrnoException).code==="EPERM";}}
+
+/** If the lock's process is gone, mark its job as interrupted (resumable) and remove the lock. True when
+ * the lock was stale. Also called at startup through recoverInterruptedJobs. */
+export async function recoverStaleLock():Promise<boolean>{
+ let held:{jobId?:string;pid?:number}={};
+ try{held=JSON.parse(await fs.readFile(LOCK,"utf8"));}catch(e){if((e as NodeJS.ErrnoException).code==="ENOENT")return true;}
+ if(held.pid&&held.pid!==process.pid&&alive(held.pid))return false;
+ if(held.pid===process.pid)return false;
+ if(held.jobId)await markInterrupted(held.jobId);
+ try{await fs.unlink(LOCK);}catch{}
+ return true;
+}
+
+async function markInterrupted(id:string){
+ const job=await getJob(id);
+ if(!job||job.status!=="running")return;
+ const message="Interrupted: the app stopped during step "+(job.currentStep+1)+" ("+(job.plan.steps[job.currentStep]?.title||"")+"). Resume runs it again from that step; the finished steps are kept.";
+ await updateJob(id,{status:"failed",error:message,logs:[...job.logs,{at:new Date().toISOString(),level:"error",message}]});
+}
+
+/** Jobs left "running" by an app that is no longer running them (no live lock) become resumable. */
+export async function recoverInterruptedJobs(){
+ if(!await recoverStaleLock())return;
+ for(const j of await listJobs())if(j.status==="running")await markInterrupted(j.id);
+}
+
+/** A failed or cancelled job continues from the step that stopped, in the same workspace. */
+export async function resumeJob(id:string):Promise<JobRecord>{
+ const job=await getJob(id);if(!job)throw new Error("Job not found.");
+ if(!["failed","cancelled"].includes(job.status))throw new Error("Only failed or cancelled jobs can be resumed.");
+ const approvedSteps=(job.approvedSteps||[]).filter(i=>i<job.currentStep);
+ return updateJob(id,{status:"awaiting_step_approval",approvedSteps,error:undefined,logs:[...job.logs,{at:new Date().toISOString(),level:"warn",message:"Resuming from step "+(job.currentStep+1)+": "+(job.plan.steps[job.currentStep]?.title||"")+". Approve it to run it again."}]});
+}
+
 /** Persistent lock file prevents two local app processes from driving heavy studios simultaneously. */
 export async function runApprovedJob(id:string,approveCurrentStep=false):Promise<JobRecord>{
  await fs.mkdir(path.dirname(LOCK),{recursive:true});
  let handle: Awaited<ReturnType<typeof fs.open>> | undefined;
- try{handle=await fs.open(LOCK,"wx");await handle.writeFile(JSON.stringify({jobId:id,pid:process.pid,startedAt:new Date().toISOString()}));}
- catch(e){if((e as NodeJS.ErrnoException).code==="EEXIST")throw new Error("Another heavy production job is already running. Wait for it to finish or inspect data/jobs/.heavy-worker.lock after a crash.");throw e;}
+ const claim=async()=>{handle=await fs.open(LOCK,"wx");await handle.writeFile(JSON.stringify({jobId:id,pid:process.pid,startedAt:new Date().toISOString()}));};
+ try{await claim();}
+ catch(e){
+  if((e as NodeJS.ErrnoException).code!=="EEXIST")throw e;
+  // a lock left by an app that stopped mid-job (closed, crashed, restarted): its job is interrupted
+  if(!await recoverStaleLock())throw new Error("Another heavy production job is already running. Wait for it to finish or inspect data/jobs/.heavy-worker.lock after a crash.");
+  await claim();
+ }
  try{
   let job=await getJob(id);if(!job)throw new Error("Job not found.");
   if(job.status==="awaiting_approval"){

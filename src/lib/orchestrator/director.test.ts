@@ -51,7 +51,7 @@ test("a bare character request only builds the character",()=>{
 
 test("roblox mode plans voices, Blender animation per scene, the finished cut and Studio cutscenes",()=>{
  const r=direct({prompt:PROMPT,mode:"roblox",allowed:ALL,saved:[],built:new Set()});
- assert.deepEqual(r.steps.map(s=>s.action),["tts.lines","audio.assemble","animation.render","animation.render","video.assemble","roblox.buildCutscene","roblox.buildCutscene"]);
+ assert.deepEqual(r.steps.map(s=>s.action),["tts.lines","audio.assemble","animation.render","animation.render","video.assemble","krita.cover","roblox.buildCutscene","roblox.buildCutscene"]);
  const a=r.steps[2].params as {location:string;cues:number[];characters:{name:string}[]};
  assert.equal(a.location,"hallway");assert.deepEqual(a.cues,[1,2]);
  assert.deepEqual((r.steps[3].params as {cues:number[]}).cues,[3]);

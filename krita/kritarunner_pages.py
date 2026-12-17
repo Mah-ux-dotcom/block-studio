@@ -23,7 +23,7 @@ def main(args):
         import pages  # krita/blocktales_bridge/pages.py
         with open(request["layout"], encoding="utf8") as fh:
             layout = json.load(fh)
-        result = {"ok": True, "pages": pages.compose_pages(layout, out, request.get("fontFamily"))}
+        result = {"ok": True, "pages": pages.compose_pages(layout, out, request.get("fontFamily"), request.get("finish", True) is not False)}
     except Exception as exc:  # report to BlockTales instead of crashing kritarunner
         result = {"ok": False, "error": "%s: %s" % (type(exc).__name__, exc), "traceback": traceback.format_exc()[-2000:]}
     with open(os.path.join(out, "krita-result.json"), "w", encoding="utf8") as fh:

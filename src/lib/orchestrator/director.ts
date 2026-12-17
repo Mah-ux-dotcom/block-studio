@@ -224,7 +224,7 @@ export function direct(input:{prompt:string;mode:WorkspaceMode;allowed:Integrati
  if(comic&&scenes.length){
   if(has("blender"))steps.push({action:"pages.compose",title:mode==="manhwa"?"Compose the manhwa strip in Blender (balloons + lettering)":"Compose manga pages in Blender (screentone, balloons, lettering)",params:{layout:mode}});
   else if(has("ffmpeg"))steps.push({action:"pages.assemble",title:mode==="manhwa"?"Assemble vertical strip":"Assemble manga pages",params:{layout:mode}});
-  if(has("krita"))steps.push({action:"krita.compose",title:"Build layered Krita pages (editable balloons and lettering)",params:{}});
+  if(has("krita"))steps.push({action:"krita.compose",title:"Finish the pages in Krita (glow, light, grade; editable balloons and lettering)",params:{}});
   if(has("clipStudioPaint"))steps.push({action:"handoff.prepare",title:"Prepare Clip Studio Paint pages (layered PSD)",params:{launch:false}});
  }
  if(allLines.length&&has("piper")){
@@ -239,6 +239,7 @@ export function direct(input:{prompt:string;mode:WorkspaceMode;allowed:Integrati
     params:{location:sc.preset,timeOfDay:sc.timeOfDay,characters:cast.map(c=>({characterId:c.id,name:c.name})),cues:sceneCues[i],lines:sc.lines}});
   });
   if(animated.length&&has("ffmpeg"))steps.push({action:"video.assemble",title:"Cut the finished animation with voices and subtitles",params:{burnSubtitles:true}});
+  if(animated.length&&has("krita"))steps.push({action:"krita.cover",title:"Make the cover / thumbnail in Krita",params:{}});
   if(has("robloxStudio"))scenes.forEach((sc,i)=>{
    const cast=castOf(sc);if(!cast.length)return;
    steps.push({action:"roblox.buildCutscene",title:"Build scene "+(i+1)+" as a playable cutscene in Roblox Studio",

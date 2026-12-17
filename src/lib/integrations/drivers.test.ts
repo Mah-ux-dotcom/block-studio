@@ -88,3 +88,19 @@ test("plan validation rejects invented actions and disabled studios, forces appr
  assert.equal(pages.requiresApproval,false);
  assert.throws(()=>validateSteps([],["blender"]),/no steps/);
 });
+
+test("Krita cover frame: middle of the first close-up, titled with the first line",async()=>{
+ const { coverFrame } = await import("./handoffDrivers");
+ assert.deepEqual(coverFrame([{from:1,to:72,shot:"establishing",text:""},{from:73,to:119,shot:"close",text:"Did you see the new kid?"}],229),{frame:96,title:"Did you see the new kid?"});
+ assert.deepEqual(coverFrame([],100),{frame:50,title:""});
+});
+
+test("Clip Studio Auto Action shortcut becomes SendKeys",async()=>{
+ const { sendKeysFor, clipAutoActionScript } = await import("./handoffDrivers");
+ assert.equal(sendKeysFor("Ctrl+Shift+F9"),"^+{F9}");
+ assert.equal(sendKeysFor("alt+k"),"%k");
+ assert.equal(sendKeysFor("Ctrl+Shift"),null);
+ assert.equal(sendKeysFor("Ctrl+Home"),null);
+ const ps=clipAutoActionScript("^+{F9}",2);
+ assert.match(ps,/AppActivate\('CLIP STUDIO PAINT'\)/);assert.match(ps,/-lt 2/);assert.match(ps,/SendKeys\('\^\+\{F9\}'\)/);
+});

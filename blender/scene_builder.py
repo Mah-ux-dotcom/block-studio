@@ -420,6 +420,58 @@ def comic_layers(scene, cam, base, placed, report, i):
     return files
 
 
+# ---------------------------------------------------------------- clear view
+def _blocked(scene, depsgraph, target, pos, is_cast):
+    """True when set geometry (not a character) sits between the shot target and the camera.
+    Rays leave from the target and from points beside and below it, so a pole beside the
+    line of sight also counts."""
+    view = pos - target
+    dist = view.length
+    if dist < 1e-3:
+        return False
+    side = view.cross(Vector((0, 0, 1)))
+    side = side.normalized() * 0.35 if side.length > 1e-6 else Vector()
+    for off in (Vector(), side, -side, Vector((0, 0, -0.6))):
+        origin = target + off
+        ray = pos - origin
+        left = ray.length
+        direction = ray.normalized()
+        while left > 0.05:
+            hit, loc, _n, _i, obj, _m = scene.ray_cast(depsgraph, origin, direction, distance=left)
+            if not hit:
+                break
+            if obj is not None and is_cast(obj):
+                step = (loc - origin).length + 0.02
+                origin = origin + direction * step
+                left -= step
+                continue
+            return True
+    return False
+
+
+def unblock_camera(scene, target, pos, is_cast, also=()):
+    """Swing the camera around the target (and then pull it in) until nothing in the set
+    (is_cast(obj) is True for characters, which never count) hides the subject (and the other points in `also`, e.g. every head in a two-shot).
+    Returns the new position, or the original if no clear view is found."""
+    depsgraph = bpy.context.evaluated_depsgraph_get()
+    def blocked(cand):
+        return any(_blocked(scene, depsgraph, t, cand, is_cast) for t in (target, *also))
+    if not blocked(pos):
+        return pos
+    rel = pos - target
+    for deg in (15, -15, 30, -30, 45, -45, 65, -65, 90, -90):
+        a = math.radians(deg)
+        cand = target + Vector((rel.x * math.cos(a) - rel.y * math.sin(a),
+                                rel.x * math.sin(a) + rel.y * math.cos(a), rel.z))
+        if not blocked(cand):
+            return cand
+    for k in (0.75, 0.55, 0.4):
+        cand = target + rel * k
+        if not blocked(cand):
+            return cand
+    return pos
+
+
 def stylize(layers, passes, style, shot_kind, heads, seed):
     """Replace the shot's tone layer with the comic look; mask manhwa lines to the cast."""
     import shutil
@@ -602,6 +654,14 @@ def main():
             dist = SHOT_DISTANCE[kind]
             front = Vector((math.sin(yaw), -math.cos(yaw), 0))
             cam.location = clamp(target + front * dist + Vector((0, 0, ANGLE_HEIGHT.get(shot.get("angle", "eye"), 0.0))))
+            if placed:
+                # poles, trees and walls must not hide the faces: swing the camera until they are clear
+                cast_names = {o.name for p in placed for o in p["objs"]} | {p["rig"].name for p in placed}
+                heads = [p["head"] for p in placed] if kind == "wide" else []
+                moved = unblock_camera(scene, target, cam.location.copy(), lambda o: o.name in cast_names, heads)
+                if (moved - cam.location).length > 1e-4:
+                    cam.location = clamp(moved)
+                    report.setdefault("warnings", []).append(f"shot {i}: camera moved for a clear view")
             cam.data.lens = SHOT_LENS[kind]
             aim(cam, target)
             if style and placed:

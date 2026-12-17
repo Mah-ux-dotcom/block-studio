@@ -173,7 +173,7 @@ def ink(rgb, contour=None, strength=1.0, sigma=0.9, k=1.6, threshold=0.016, min_
     return alpha.astype(np.float32)
 
 
-def clean_background(rgb, cast, r=9, eps=0.012):
+def clean_background(rgb, cast, r=6, eps=0.006):
     """Flatten the background's painted texture (stone grain, brush noise) into clean areas, keeping its
     edges and broad light; the characters (cast) keep the lighter smoothing of clean_colour."""
     if cast is None:
@@ -218,7 +218,10 @@ def stains(rgb, ref, cast=None):
     c, r = chroma(gauss(rgb, 1.0)), chroma(gauss(ref, 3.0))
     # more green and less blue than the render, with green at least level with red (lime, yellow-green)
     greener = (c[..., 1] - r[..., 1]) + 0.5 * (r[..., 2] - c[..., 2])
-    lime = N.smoothstep(0.035, 0.07, greener) * (rgb[..., 1] >= rgb[..., 0] * 0.75)
+    # a stain is yellow-green: green clearly above blue (a navy or grey that is just less blue than the
+    # render is the drawing's own colour, not a stain)
+    lime = (N.smoothstep(0.035, 0.07, greener) * (rgb[..., 1] >= rgb[..., 0] * 0.75)
+            * (rgb[..., 1] > rgb[..., 2] * 1.15 + 0.03))
     s = N.smoothstep(0.3, 0.6, gauss(lime.astype(np.float32), 2.0))
     if cast is not None:
         s = s * np.clip(gauss(np.clip(cast, 0, 1), 3.0) * 2.0, 0, 1)

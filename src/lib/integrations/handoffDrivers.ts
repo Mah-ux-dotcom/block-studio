@@ -301,7 +301,10 @@ async function kritaRedraw(context:DriverContext){
   const size=await pngSize(colour);const ws=workingSize(size.width,size.height,q.longSide);
   const tag="bt-"+context.job.id.slice(0,8)+"-"+String(panel.index).padStart(2,"0");
   const colourName=await client.upload(colour,tag+"-colour.png");
-  const linesName=controlnet&&base.lines&&await exists(base.lines)?await client.upload(base.lines,tag+"-lines.png"):null;
+  // the AI follows the full line art (set included), so backgrounds are drawn on the 3D set's clean
+  // structure instead of invented freely (and the finishing pass can ink them with the same lines)
+  const guide=panel.linesFull&&await exists(panel.linesFull)?panel.linesFull:base.lines;
+  const linesName=controlnet&&guide&&await exists(guide)?await client.upload(guide,tag+"-lines.png"):null;
   // two or more characters: each one's tags only inside their own mask (no hair colour swaps)
   const regional=o.redrawRegional==="off"?null:regionalPrompts(mode,panel,cast,String(o.redrawPrompt||""));
   const regions:{mask:string;positive:string}[]=[];

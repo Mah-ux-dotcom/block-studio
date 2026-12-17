@@ -143,6 +143,11 @@ class Stains(unittest.TestCase):
         out = F.fill(rgb, st)
         self.assertLess(abs(out[27, 27, 1] - out[27, 27, 2]), 0.08)
 
+    def test_dark_jeans_are_not_a_stain(self):
+        ref = np.full((40, 40, 3), (0.1, 0.22, 0.6), np.float32)   # bright blue jeans in the render
+        rgb = np.full((40, 40, 3), (0.1, 0.14, 0.19), np.float32)  # drawn as dark navy
+        self.assertLess(F.stains(rgb, ref).max(), 0.05)
+
 
 class CleanRound4(unittest.TestCase):
     def test_colour_lock_restores_lost_jeans_blue_only(self):

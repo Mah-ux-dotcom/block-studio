@@ -10,9 +10,9 @@ test("Manga and Manhwa modes exclude Roblox Studio and Piper",()=>{
   assert.equal(enabledForMode("krita",mode),true);
  }
 });
-test("Roblox mode excludes manga-only Clip Studio and Krita",()=>{
+test("Roblox mode excludes Clip Studio but uses Krita for the cover",()=>{
  assert.equal(enabledForMode("clipStudioPaint","roblox"),false);
- assert.equal(enabledForMode("krita","roblox"),false);
+ assert.equal(enabledForMode("krita","roblox"),true);
  assert.equal(enabledForMode("robloxStudio","roblox"),true);
 });
 test("Custom mode permits each studio to be individually selected",()=>{

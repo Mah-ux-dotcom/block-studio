@@ -3,6 +3,9 @@
 Krita builds layered pages from the pages the Blender composer laid out: paint layers
 (Screentone or Colour, Lines in Multiply, Frames), a vector layer of **editable balloons** and a
 vector layer of **editable lettering**, saved as `.kra`, plus Krita's own PNG render.
+It also runs a **finishing pass** with Krita's own filters (manhwa: brown line tint, glow, per-panel
+light, colour grade, warm balance, sharpen; manga: ink levels, sharpen), each as its own layer, and
+makes the **cover** for Roblox videos (`kritarunner_cover.py`, `blocktales_bridge/cover.py`).
 
 ## Headless (tested on Linux with Krita 5.2.2)
 

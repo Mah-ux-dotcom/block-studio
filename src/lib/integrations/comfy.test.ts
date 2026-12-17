@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import { characterTags, isIndoor, panelDenoise, wideShotTags, comboOptions, panelPrompt, pickModel, redrawWorkflow, workingSize, regionalPrompts, skinColour } from "./comfyPlan";
+import { characterTags, isIndoor, panelDenoise, wideShotTags, comboOptions, panelPrompt, pickModel, redrawWorkflow, workingSize, regionalPrompts, skinColour, faceBoxes, faceWorkflow, facePrompt } from "./comfyPlan";
 import { ComfyClient, pngSize } from "./comfyClient";
 import { compatibleControlNets } from "./handoffDrivers";
 // @ts-expect-error plain JS test helper
@@ -109,4 +109,18 @@ test("hair swap fix: each character's tags only inside their own mask",()=>{
  const cn=wf["12"].inputs.positive as string[];assert.equal(wf[cn[0]].class_type,"ConditioningCombine");
  assert.deepEqual(skinColour(),[0.85,0.65,0.55]);assert.deepEqual(skinColour("tan"),skinColour("medium"));
  assert.match(characterTags({gender:"male",age:30,hair:{length:"short",style:"straight",color:"black"},clothing:[],skinTone:"medium"} as never),/tan skin/);
+});
+
+test("face detail: small faces boxed and redrawn close up, pasted inside the character",()=>{
+ const wide={shot:"wide",heads:[{name:"Kai",x:0.59,y:0.37,mouthY:0.385,visible:true},{name:"Mara",x:-0.01,y:0.44,mouthY:0.48,visible:true},{name:"Ann",x:0.5,y:0.35,mouthY:0.49,visible:true}]};
+ const f=faceBoxes(wide,1080,1350);
+ assert.deepEqual(f.map(b=>b.name),["Kai"]); // Mara is off the edge, Ann's face is already big
+ assert.ok(f[0].size>=96&&f[0].x>=0&&f[0].y>=0&&f[0].x+f[0].size<=1080);
+ const wf=faceWorkflow({checkpoint:"m",controlnet:"cn",image:"p.png",linesImage:"l.png",faces:[{...f[0],positive:facePrompt("manhwa","1man, black hair","nervous"),mask:"k.png"}],
+  negative:"bad",seed:1,steps:10,cfg:6,denoise:0.5,prefix:"f",vae:"vae.safetensors"});
+ const types=Object.values(wf).map(n=>n.class_type);
+ for(const t of ["ImageCrop","KSampler","CropMask","MaskComposite","ImageCompositeMasked","VAELoader","ControlNetApplyAdvanced"])assert.ok(types.includes(t),t);
+ assert.match(facePrompt("manhwa","1man, black hair","nervous"),/face focus.*black hair.*sweatdrop/);
+ const rw=redrawWorkflow({checkpoint:"m",controlnet:null,colourImage:"c.png",linesImage:null,positive:"p",negative:"n",width:64,height:64,outWidth:64,outHeight:64,seed:1,steps:1,cfg:1,denoise:0.5,lineStrength:1,prefix:"t",vae:"v.safetensors"});
+ assert.deepEqual(rw["14"].inputs.vae,["19",0]);assert.deepEqual(rw["6"].inputs.vae,["19",0]);
 });

@@ -7,7 +7,7 @@ import { dataRoot, ensureDir, exists, readJson, writeJson } from "../jobs/worksp
 import { runProcess, tail } from "./proc";
 import type { DriverContext } from "../jobs/worker";
 import { ComfyClient, pngSize } from "./comfyClient";
-import { panelDenoise, panelPrompt, regionalPrompts, pickModel, skinColour, redrawQuality, redrawWorkflow, workingSize, type ComicMode } from "./comfyPlan";
+import { panelDenoise, panelPrompt, regionalPrompts, pickModel, skinColour, faceBoxes, faceWorkflow, facePrompt, redrawQuality, redrawWorkflow, workingSize, type ComicMode } from "./comfyPlan";
 import { runBlender, script as blenderScript, type PanelEntry as JobPanel } from "./blenderDriver";
 
 interface PanelEntry{index:number;lines:string|null;tone:string;flat:string;redraw?:string;blender?:{tone:string;lines:string|null};
@@ -277,6 +277,10 @@ async function kritaRedraw(context:DriverContext){
  const controlnet=pickModel(compatibleControlNets(await client.options("ControlNetLoader","control_net_name"),checkpoint),
   String(o.redrawControlNet||"")||undefined,["lineart","line_art","scribble","canny"]);
  if(!controlnet)await context.log("No line-art ControlNet installed for "+checkpoint+": panels are redrawn from the render only, without following Blender's lines.","warn");
+ // a separate SD 1.5 VAE (ComfyUI models/vae) decodes cleaner than many checkpoints' own: without it,
+ // white shirts and hands come back with lime-green blotches
+ const vae=o.redrawVae==="none"?null:pickModel(await client.options("VAELoader","vae_name").catch(()=>[] as string[]),String(o.redrawVae||"")||undefined,["ft-mse","ft_mse","vae-ft","mse","anime","kl-f8"]);
+ if(!vae)await context.log("No separate VAE in ComfyUI's models/vae: using the checkpoint's own. For cleaner colour put vae-ft-mse-840000-ema-pruned.safetensors there.","warn");
  const q=redrawQuality(context.job.plan.quality);
  const denoise=Math.min(0.9,Math.max(0.2,Number(p.strength||o.redrawStrength)||(mode==="manga"?0.62:0.58)));
  const cast:Record<string,string>={};const skinTone:Record<string,string>={};
@@ -308,12 +312,29 @@ async function kritaRedraw(context:DriverContext){
   const prompt=regions.length?regional!.base:panelPrompt(mode,panel,cast,String(o.redrawPrompt||""));
   const wf=redrawWorkflow({checkpoint,controlnet,colourImage:colourName,linesImage:linesName,positive:prompt.positive,negative:prompt.negative,regions,
    width:ws.width,height:ws.height,outWidth:size.width,outHeight:size.height,seed:1000+panel.index,steps:q.steps,cfg:6.5,denoise:panelDenoise(denoise,panel.shot),
-   lineStrength:0.85,prefix:tag});
+   lineStrength:0.85,prefix:tag,vae});
   const started=Date.now();
   const id=await client.queue(wf);
   const images=await client.wait(id,{timeoutMs:45*60*1000,isCancelled:()=>context.isCancelled()});
   const dest=path.join(dir,"panel-"+String(panel.index).padStart(2,"0")+".png");
   await client.download(images[images.length-1],dest);
+  // small faces (wide and medium shots) are redrawn close up and pasted back
+  const faces=o.redrawFaces==="off"?[]:faceBoxes(panel,size.width,size.height);
+  if(faces.length){
+   const fStart=Date.now();
+   const img=await client.upload(dest,tag+"-first.png");
+   const list=[];
+   for(const f of faces){
+    const m=(panel.masks||[]).find(x=>x.name===f.name);
+    list.push({...f,positive:facePrompt(mode,cast[f.name]||"",panel.mood),mask:m&&await exists(m.file)?await client.upload(m.file,tag+"-fmask-"+f.name.replace(/\W/g,"")+".png"):null});
+   }
+   const fw=faceWorkflow({checkpoint,controlnet,image:img,linesImage:linesName,faces:list,negative:prompt.negative,seed:2000+panel.index,
+    steps:q.steps,cfg:6.5,denoise:0.5,prefix:tag+"-face",vae});
+   const fid=await client.queue(fw);
+   const fimgs=await client.wait(fid,{timeoutMs:45*60*1000,isCancelled:()=>context.isCancelled()});
+   await client.download(fimgs[fimgs.length-1],dest);
+   await context.log("Panel "+(k+1)+": "+faces.length+" small face(s) ("+faces.map(f=>f.name).join(", ")+") redrawn close up in "+Math.round((Date.now()-fStart)/1000)+" s.");
+  }
   await context.log("Panel "+(k+1)+"/"+doc.panels.length+" redrawn in "+Math.round((Date.now()-started)/1000)+" s.");
   doc.panels[k]={...panel,blender:base,redraw:dest,redrawKeepLines:keepLines};
   stacks.push({index:panel.index,render:base.tone,lines:base.lines,redraw:dest,kra:path.join(kraDir,"panel-"+String(panel.index).padStart(2,"0")+".kra")});

@@ -228,7 +228,9 @@ def skin_cel(rgb, skin, lit, cut=0.8, deep=0.52, detail=0.08, body=None):
     # ...and close thin gaps (3D bang strips cut stripes out of the forehead the drawing paints as skin)
     core = np.maximum(core, (gauss(core, 4.0) > 0.5).astype(np.float32))
     region = np.clip(gauss(core, 2.0) * 1.6, 0, 1)
-    wgt = np.maximum(region * skin_like(rgb), (gauss(core, 1.0) > 0.6) * skin_like(rgb, lenient=True))
+    # strict skin colour around the skin; deep inside it, and on a thin rim just outside (drawn hands are a
+    # little bigger than the 3D ones), over-saturated red-orange skin counts too
+    wgt = np.maximum(region * skin_like(rgb), np.clip(gauss(core, 3.0) * 3.0, 0, 1) * skin_like(rgb, lenient=True))
     sel = wgt > 0.5
     if sel.sum() < 30:
         return rgb, np.zeros(rgb.shape[:2], np.float32)

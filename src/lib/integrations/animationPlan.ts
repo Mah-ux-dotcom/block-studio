@@ -85,7 +85,7 @@ function assTime(t: number) {
 
 /** ASS subtitles: big bold white words with a thick black outline, centred low in the frame. */
 export function toAss(words: { start: number; end: number; text: string }[], width: number, height: number) {
- const size = Math.round(Math.min(width, height) * 0.11);
+ const size = Math.round(Math.min(width, height) * 0.15);
  const esc = (t: string) => t.replace(/[{}]/g, "").replace(/\\/g, "");
  return [
   "[Script Info]", "ScriptType: v4.00+", `PlayResX: ${width}`, `PlayResY: ${height}`, "WrapStyle: 2", "",

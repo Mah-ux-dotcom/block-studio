@@ -55,7 +55,7 @@ test("word captions split each cue's time across its words",()=>{
 test("ASS captions: one big outlined line per word, sized to the frame",()=>{
  const ass=toAss([{start:0,end:0.5,text:"Hi{x}"},{start:61.25,end:62,text:"there"}],1080,1920);
  assert.match(ass,/PlayResX: 1080/);
- assert.match(ass,/Style: Word,Arial Black,119,/);
+ assert.match(ass,/Style: Word,Arial Black,162,/);
  assert.match(ass,/Dialogue: 0,0:00:00\.00,0:00:00\.50,Word,,0,0,0,,\{\\fad\(40,0\)\}Hix/);
  assert.match(ass,/0:01:01\.25,0:01:02\.00/);
 });

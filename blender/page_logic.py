@@ -42,13 +42,18 @@ def manga_pages(panels, size=MANGA_PAGE, margin=MANGA_MARGIN, rows_per_page=3):
     """Pages of panel rects. Reading order is right to left, top to bottom."""
     W, H = size
     rows = manga_rows(panels)
+    # share rows evenly between pages (3 + 1 becomes 2 + 2) so no page is left nearly empty
+    n_pages = max(1, math.ceil(len(rows) / rows_per_page))
+    per, extra = divmod(len(rows), n_pages)
+    chunks, at = [], 0
+    for k in range(n_pages):
+        take = per + (1 if k < extra else 0)
+        chunks.append((at, rows[at:at + take]))
+        at += take
     pages = []
-    for start in range(0, len(rows), rows_per_page):
-        chunk = rows[start:start + rows_per_page]
+    for start, chunk in chunks:
         weights = [1.15 if len(r) == 1 and panels[r[0]].get("shot") in WIDE else 1.0 for r in chunk]
         avail = H - 2 * margin - (len(chunk) - 1) * MANGA_GUTTER_Y
-        # a page with few rows should not stretch one panel over the whole page
-        avail = min(avail, (H - 2 * margin) * len(chunk) / rows_per_page + (len(chunk) - 1) * 10) if len(chunk) < rows_per_page else avail
         y = margin
         rects = []
         for k, (row, wgt) in enumerate(zip(chunk, weights)):

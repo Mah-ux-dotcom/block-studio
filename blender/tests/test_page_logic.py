@@ -29,6 +29,13 @@ class PageLogicTest(unittest.TestCase):
             for b in rs[i + 1:]:
                 self.assertFalse(a[0] < b[0] + b[2] and b[0] < a[0] + a[2] and a[1] < b[1] + b[3] and b[1] < a[1] + a[3])
 
+    def test_rows_are_shared_evenly_between_pages(self):
+        panels = [{"shot": "wide"}, {"shot": "close"}, {"shot": "close"}, {"shot": "wide"}, {"shot": "close"}]
+        pages = P.manga_pages(panels)  # 4 rows -> 2 + 2, not 3 + 1
+        self.assertEqual([len({p["rect"][1] for p in pg["panels"]}) for pg in pages], [2, 2])
+        last = pages[-1]["panels"][-1]["rect"]
+        self.assertGreater(last[1] + last[3], P.MANGA_PAGE[1] * 0.85)  # the page is filled
+
     def test_manhwa_strip_is_one_column_and_splits_when_tall(self):
         strips = P.manhwa_strips([{"shot": "wide"}, {"shot": "close"}])
         self.assertEqual(len(strips), 1)

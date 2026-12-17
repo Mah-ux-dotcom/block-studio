@@ -269,7 +269,11 @@ def compose_page(cfg, page, n, out, font_path=None):
     W, H = page["width"], page["height"]
     scene.render.engine = "CYCLES"
     scene.cycles.device = "CPU"
-    scene.cycles.samples = int(cfg.get("samples", 6))
+    # panels sit on whole pixels: a box filter keeps their edges exact (the default 1.5 px Gaussian
+    # with a few samples left a dotted seam along every panel border); 16+ samples smooth the lettering
+    scene.cycles.samples = max(16, int(cfg.get("samples", 6)))
+    scene.cycles.pixel_filter_type = "BOX"
+    scene.cycles.filter_width = 1.0
     scene.cycles.use_denoising = False
     scene.render.resolution_x, scene.render.resolution_y = W, H
     scene.render.resolution_percentage = 100

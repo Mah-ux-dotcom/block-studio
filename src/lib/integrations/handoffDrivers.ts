@@ -49,8 +49,9 @@ export function clipAutoActionScript(keys:string,pages:number,waitSeconds=25){
 async function clipHandoff(context:DriverContext){
  const settings=await readIntegrationSettings();
  const root=settings.clipStudioPaint.options?.handoffDir||path.join(dataRoot(),"handoff","clip-studio");
- const target=path.join(root,"blocktales-"+context.job.id.slice(0,8));
- if(await exists(target))throw new Error("Handoff folder already exists and will not be overwritten: "+target);
+ // a rerun gets its own folder (-2, -3 …): earlier handoffs, maybe already edited in Clip Studio, stay as they are
+ let target=path.join(root,"blocktales-"+context.job.id.slice(0,8));
+ for(let n=2;await exists(target);n++)target=path.join(root,"blocktales-"+context.job.id.slice(0,8)+"-"+n);
  await ensureDir(target);
  const panels=await panelLayers(context);
  const vertical=context.job.plan.mode==="manhwa";

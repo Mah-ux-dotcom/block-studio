@@ -55,11 +55,15 @@ export async function recoverInterruptedJobs(){
 }
 
 /** A failed or cancelled job continues from the step that stopped, in the same workspace. */
-export async function resumeJob(id:string):Promise<JobRecord>{
+export async function resumeJob(id:string,fromStep?:number):Promise<JobRecord>{
  const job=await getJob(id);if(!job)throw new Error("Job not found.");
- if(!["failed","cancelled"].includes(job.status))throw new Error("Only failed or cancelled jobs can be resumed.");
- const approvedSteps=(job.approvedSteps||[]).filter(i=>i<job.currentStep);
- return updateJob(id,{status:"awaiting_step_approval",approvedSteps,error:undefined,logs:[...job.logs,{at:new Date().toISOString(),level:"warn",message:"Resuming from step "+(job.currentStep+1)+": "+(job.plan.steps[job.currentStep]?.title||"")+". Approve it to run it again."}]});
+ const ok=["failed","cancelled"].includes(job.status)||(job.status==="succeeded"&&fromStep!==undefined);
+ if(!ok)throw new Error("Only failed or cancelled jobs can be resumed (a finished job: give the step to run again).");
+ // a finished job can run again from any step; a stopped one from where it stopped or earlier
+ const limit=job.status==="succeeded"?job.plan.steps.length-1:job.currentStep;
+ const step=fromStep===undefined?job.currentStep:Math.max(0,Math.min(Math.floor(fromStep),limit));
+ const approvedSteps=(job.approvedSteps||[]).filter(i=>i<step);
+ return updateJob(id,{status:"awaiting_step_approval",currentStep:step,approvedSteps,error:undefined,logs:[...job.logs,{at:new Date().toISOString(),level:"warn",message:"Resuming from step "+(step+1)+": "+(job.plan.steps[step]?.title||"")+". Approve it to run it again."}]});
 }
 
 /** Persistent lock file prevents two local app processes from driving heavy studios simultaneously. */

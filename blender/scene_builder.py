@@ -635,7 +635,7 @@ def main():
                 if kind == "close":
                     target = tgt["head"] + Vector((0, 0, 0.02))
                 elif kind == "medium":
-                    target = tgt["head"] + Vector((0, 0, -0.35))
+                    target = tgt["head"] + Vector((0, 0, -0.2))  # head about a third down the frame, also in 16:9
                 else:
                     target = tgt["head"] + Vector((0, 0, -0.7))
                 facing = tgt["facing"]

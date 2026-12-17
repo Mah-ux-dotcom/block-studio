@@ -27,6 +27,7 @@ prompt box; every step approved through the job queue):
 - Manga mode: 7 steps succeeded: two MPFB character builds, two location shoots with line art, two composed pages,
   two Krita `.kra` pages built headless by Krita 5.2.2, two layered PSDs in the Clip Studio handoff.
 - Manhwa mode: 7 steps succeeded: the same, as one 800 × 4060 px colour strip, its Krita `.kra` and a layered PSD.
+- Audit run (job 3a6d42a7, manga, draft, AI redraw on with a stand-in ComfyUI): scene → redraw (5 panels, 5 layered panel .kra) → pages → Krita finishing → Clip Studio handoff with `3-redraw.png` per panel, all succeeded. Found and fixed: medium shots on 16:9 renders put the head at the top edge, so the page crop cut the face off.
 - Manhwa mode, new characters (job 20a900ca, draft, about 10 min): Jin and Hana built with the manhwa sculpt, a street at night, the strip, Krita's finishing pass (log lists each finishing layer), the Clip Studio PSD.
 
 Each layer of every page is also kept separately in `comic/page-NN/` (colour or screentone, lines,

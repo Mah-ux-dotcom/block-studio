@@ -154,6 +154,11 @@ def finish_page(doc, root, nodes, page, dpi):
     mode = page.get("mode", "manga")
     base, lines = nodes.get("colour"), nodes.get("lines")
     top = base
+    # panels already redrawn and finished (krita.redraw) are coloured art: a light touch, or the grade
+    # stacks on the finishing and blows out whites and colours. The layers stay, to turn up by hand.
+    panels = page.get("panels") or []
+    drawn = bool(panels) and all(p.get("drawn") for p in panels)
+    k = {"glow": 0.18, "light": 0.22, "sat": 3, "sharpen": False} if drawn else {"glow": 0.45, "light": 0.55, "sat": 14, "sharpen": True}
     if mode == "manhwa" and base is not None:
         if lines is not None:
             # manhwa line colour: very dark warm brown instead of flat black
@@ -167,21 +172,23 @@ def finish_page(doc, root, nodes, page, dpi):
         r = max(4, int(round(min(doc.width(), doc.height()) * 0.02)))
         _apply(doc, glow, "gaussian blur", horizRadius=r, vertRadius=r)
         glow.setBlendingMode("screen")
-        glow.setOpacity(int(255 * 0.45))
+        glow.setOpacity(int(255 * k["glow"]))
         top = glow
         if page.get("panels"):
             light = doc.createVectorLayer("Light")
             root.addChildNode(light, top)
             light.addShapesFromSvg(light_svg(page, dpi))
             light.setBlendingMode("overlay")
-            light.setOpacity(int(255 * 0.55))
+            light.setOpacity(int(255 * k["light"]))
             top = light
-        for name, flt, props in (("Colour grade", "hsvadjustment", {"type": 1, "s": 14, "h": 0, "v": 0}),
+        for name, flt, props in (("Colour grade", "hsvadjustment", {"type": 1, "s": k["sat"], "h": 0, "v": 0}),
                                  ("Warm balance", "colorbalance", {"cyan_red_midtones": 6, "magenta_blue_midtones": -8,
                                                                    "magenta_blue_highlights": -6, "preserve_luminosity": True}),
                                  ("Sharpen", "unsharp", {"amount": 0.35, "halfSize": 1, "lightnessOnly": True})):
             layer = _filter_layer(doc, name, flt, **props)
             root.addChildNode(layer, top)
+            if name == "Sharpen" and not k["sharpen"]:
+                layer.setVisible(False)
             top = layer
     elif base is not None:
         for name, flt, props in (("Ink crisp", "levels", _levels(0.09, 0.91)),
@@ -190,7 +197,12 @@ def finish_page(doc, root, nodes, page, dpi):
             root.addChildNode(layer, top)
             top = layer
     doc.waitForDone()
-    return top, list(FINISH_STEPS.get(mode, []))
+    steps = list(FINISH_STEPS.get(mode, []))
+    if drawn and mode == "manhwa":
+        steps = [st.replace("Screen 45%", "Screen 18%").replace("Overlay 55%", "Overlay 22%").replace("saturation +14", "saturation +3")
+                 .replace("Sharpen filter layer (unsharp mask)", "Sharpen filter layer (hidden)") for st in steps]
+        steps.append("light touch: the panels are redrawn and finished art")
+    return top, steps
 
 
 def _log(msg):

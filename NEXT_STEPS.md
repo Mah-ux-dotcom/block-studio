@@ -57,6 +57,20 @@ npm run dev         # open http://127.0.0.1:3000
 5. BlockTales → Studios & integrations → Krita: AI redraw = on, AI engine URL = that URL (model fields can stay empty: an anime model and a line-art ControlNet are picked by name).
 6. Run a manhwa job (draft). The plan shows "Redraw the panels in Krita's AI engine" before the pages. Check the log for seconds per panel, open `final/krita/panels/panel-01.kra` (three layers) and the finished strip. If it is too far from the render, lower Redraw strength (e.g. 0.45); if it still looks 3D, raise it (0.7).
 
+## 3c. Imported backgrounds (sets)
+1. Download a scene: a furnished room or building from **Sketchfab** (filter "Downloadable"; many are CC-BY, credit the author), **BlenderKit** (save the scene as a .blend), **Poly Haven** (free CC0 models), CGTrader, or anywhere else. Formats: .blend, .glb/.gltf, .fbx, .obj, .usd, .dae, or a .zip of one.
+2. Backgrounds page → *Import a downloaded background*: paste the file path (or the Sketchfab / Poly Haven page link; Sketchfab needs your API token in Studios & integrations → Blender), a name you will use in prompts (e.g. "Mara's apartment") and other words for it ("apartment, flat"). Queue, approve in the Job queue.
+3. Check the preview on the Backgrounds page. If the camera spot is odd, the scale wrong (furniture giant or tiny) or it is detected as outdoors, send the preview and the `set.json` from `data/sets/<id>/`; scale and indoor/outdoor can be forced in the import.
+4. Prompt with the name: "Mara and Kai talk in Mara's apartment at night. Close-up of Mara smiling. ..." The plan's notes say "Scene: imported set ...". Big scenes (hundreds of thousands of triangles) make the line art and renders slower.
+
+## 3d. Writing prompts the director follows
+- Shots: "Wide shot of them both.", "Close-up of Mara.", "Medium shot on Kai." A sentence with a shot word and no speech becomes its own panel, in that place in the story.
+- Angles: "from above" / "high angle" / "bird's-eye", "from below" / "low angle".
+- Faces: "Kai says angrily", "Mara smiles", "she blushes", "in tears", "shocked", "nervously". The mood goes to the AI redraw as expression tags.
+- Dialogue: `Mara: "..."`, `Kai says "..."`, `Kai says quietly "..."`, `"..." asks Kai`; also mutters, sighs, snaps, laughs, calls.
+- Places: a built-in location word (cafe, classroom, street...) or the name of an imported set. "That evening / at night / at dusk" sets the time.
+The plan lists every direction it read; check it before approving.
+
 ## 4. Send back
 - Any failed stage text from the job logs or `character-stage-report.json`.
 - The probe report `data/characters/probes/<job>/character-stage-report.json`.

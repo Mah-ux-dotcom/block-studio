@@ -308,7 +308,7 @@ def compose_page(cfg, page, n, out, font):
             for bx, by, bw, bh in ((x - border, y - border, w + 2 * border, border), (x - border, y + h, w + 2 * border, border),
                                    (x - border, y, border, h), (x + w, y, border, h)):
                 quad(f"Frame{k}", bx, by, bw, bh, 0.03, black, frames)
-        layout["panels"].append({"index": slot["index"], "rect": [x, y, w, h], "crop": crop, "source": src, "lines": panel.get("lines") if (not redrawn or panel.get("redrawKeepLines")) else None,
+        layout["panels"].append({"index": slot["index"], "rect": [x, y, w, h], "crop": crop, "source": src, "drawn": redrawn, "lines": panel.get("lines") if (not redrawn or panel.get("redrawKeepLines")) else None,
                                  "style": panel.get("style")})
         line = panel.get("line")
         if not line or not line.get("text"):

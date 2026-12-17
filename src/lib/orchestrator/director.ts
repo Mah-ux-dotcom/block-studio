@@ -12,6 +12,8 @@ import { characterTags } from "../integrations/comfyPlan";
 import { parseCharacterSpec, type CharacterSpec } from "../characters/characterSpec";
 import type { IntegrationId, WorkspaceMode } from "../types";
 import type { StepInput } from "./planner";
+import { readCues, type Angle, type Mood, type ShotKind } from "./cues";
+import { setIn } from "../sets/library";
 
 export const LOCATION_WORDS:[string,RegExp][]=[
  ["hallway",/\b(hallway|corridor|lockers?)\b/],
@@ -33,7 +35,13 @@ const NOT_NAMES=new Set(["The","A","An","In","At","On","Then","Later","She","He"
  "My","Your","Panel","Page","Chapter","Episode","Manga","Manhwa","Roblox","Blender","Krita","Clip","Studio","Piper","FFmpeg","Both","Everyone",
  "Nobody","Someone","One","Two","Three","Hello","Hi","Hey","Yes","No","Okay","Ok","Please","Thanks","Thank","Oh","Wow","Good","Sorry","What","Why","How","Where","Who"]);
 
-export interface DirectedScene{preset:string;timeOfDay:"day"|"dusk"|"night";characters:string[];lines:{speaker:string;text:string}[];text:string}
+export interface Beat{at:number;line?:{speaker:string;text:string};shot?:ShotKind;angle?:Angle;mood?:Mood;target?:string;together?:boolean}
+export interface DirectedScene{preset:string;timeOfDay:"day"|"dusk"|"night";characters:string[];lines:{speaker:string;text:string}[];text:string;
+ /** an imported background (set id) rather than a generated location */
+ imported?:boolean;interior?:boolean;
+ /** dialogue and written camera directions, in prompt order */
+ beats?:Beat[]}
+export interface SetRef{id:string;name:string;aliases:string[];interior?:boolean}
 export interface DirectorResult{
  summary:string;
  newCharacters:CharacterSpec[];
@@ -90,11 +98,14 @@ export function findCharacterIntros(text:string):{name:string;description:string
 }
 
 /** Dialogue: `Mara: "Hi"`, `Mara says "Hi"`, `"Hi," says Mara`, `"Hi," Mara said`. */
+const SAY="says|said|asks|asked|shouts|shouted|whispers|whispered|replies|replied|yells|yelled|answers|answered|adds|added|mutters|muttered|murmurs|murmured|sighs|sighed|snaps|snapped|cries|cried|laughs|laughed|exclaims|exclaimed|continues|continued|tells|told|calls|called";
 export function findDialogue(text:string,known:string[]):{speaker:string;text:string;at:number}[]{
  const lines:{speaker:string;text:string;at:number}[]=[];
  const names=known.length?known.map(n=>n.replace(/[^A-Za-z]/g,"")).filter(Boolean).join("|"):"[A-Z][a-z]{1,20}";
- const before=new RegExp("\\b("+names+")\\s*(?::|(?:says|said|asks|asked|shouts|shouted|whispers|whispered|replies|replied|yells|yelled|answers|answered|adds|added)\\s*,?:?)\\s*[\"“]([^\"”]{1,400})[\"”]","g");
- const after=new RegExp("[\"“]([^\"”]{1,400})[\"”]\\s*,?\\s*(?:(?:says|said|asks|asked|shouts|shouted|whispers|whispered|replies|replied|yells|yelled|answers|answered)\\s+("+names+")|("+names+")\\s+(?:says|said|asks|asked|shouts|shouted|whispers|whispered|replies|replied|yells|yelled|answers|answered))","g");
+ // "Kai says", "Kai says angrily", "Kai angrily says", "Kai:" before the quote; the same after it
+ const ADV="(?:[a-z]+ly\\s+)?";
+ const before=new RegExp("\\b("+names+")\\s*(?::|"+ADV+"(?:"+SAY+")(?:\\s+[a-z]+ly)?(?:\\s+(?:to\\s+)?(?:him|her|them|[A-Z][a-z]+))?\\s*,?:?)\\s*[\"“]([^\"”]{1,400})[\"”]","g");
+ const after=new RegExp("[\"“]([^\"”]{1,400})[\"”]\\s*,?\\s*(?:(?:"+SAY+")\\s+("+names+")|("+names+")\\s+"+ADV+"(?:"+SAY+"))","g");
  const used=new Set<number>();
  for(const m of text.matchAll(before)){
   if(NOT_NAMES.has(m[1]))continue;
@@ -111,13 +122,15 @@ export function findDialogue(text:string,known:string[]):{speaker:string;text:st
  return lines.sort((a,b)=>a.at-b.at);
 }
 
-function locationOf(sentence:string):string|null{
+function locationOf(sentence:string,sets:SetRef[]=[]):string|null{
+ const imported=setIn(sentence,sets);if(imported)return imported;
  const s=sentence.toLowerCase();
  for(const [preset,re] of LOCATION_WORDS)if(re.test(s))return preset;
  return null;
 }
 
-export function direct(input:{prompt:string;mode:WorkspaceMode;allowed:IntegrationId[];saved:CharacterSpec[];built:Set<string>;redraw?:boolean}):DirectorResult{
+export function direct(input:{prompt:string;mode:WorkspaceMode;allowed:IntegrationId[];saved:CharacterSpec[];built:Set<string>;redraw?:boolean;sets?:SetRef[]}):DirectorResult{
+ const sets=input.sets||[];
  const {prompt,mode,allowed}=input;
  const notes:string[]=[];
  const has=(id:IntegrationId)=>allowed.includes(id);
@@ -158,11 +171,12 @@ export function direct(input:{prompt:string;mode:WorkspaceMode;allowed:Integrati
  const PLURAL=/\b(they|both|together|the two|everyone|the group|the friends)\b/i;
  for(const sent of sentences(prompt)){
   const at=prompt.indexOf(sent,offset);offset=at>=0?at+sent.length:offset;
-  const where=locationOf(sent.replace(QUOTE," "));
+  const where=locationOf(sent.replace(QUOTE," "),sets);
   let scene=scenes[scenes.length-1];
   if(where&&(!scene||scene.preset!==where)){
    const prev=scene;
-   scene={preset:where,timeOfDay:"day",characters:[],lines:[],text:""};scenes.push(scene);starts.push(Math.max(0,at));
+   const set=sets.find(x=>x.id===where);
+   scene={preset:where,timeOfDay:"day",characters:[],lines:[],text:"",...(set?{imported:true,interior:!!set.interior}:{})};scenes.push(scene);starts.push(Math.max(0,at));
    if(prev&&PLURAL.test(sent.replace(QUOTE," ")))scene.characters.push(...prev.characters); // "they" = the people already on screen
   }
   if(!scene)continue;
@@ -178,6 +192,35 @@ export function direct(input:{prompt:string;mode:WorkspaceMode;allowed:Integrati
   sc.lines.push({speaker:sp,text:l.text});
   if(!sc.characters.includes(sp))sc.characters.push(sp);
  }
+ // written directions: each dialogue line reads the narration of its own sentence ("Kai says angrily",
+ // "close-up of Mara as she says ..."); sentences with no speech but a shot word become shots of their own
+ const names=characters.map(c=>c.name);
+ const spans:{start:number;end:number;text:string}[]=[];{let off=0;for(const sent of sentences(prompt)){const at=prompt.indexOf(sent,off);if(at<0)continue;spans.push({start:at,end:at+sent.length,text:sent});off=at+sent.length;}}
+ const sceneAt=(at:number)=>{let k=0;for(let i=0;i<starts.length;i++)if(starts[i]<=at)k=i;return scenes[k];};
+ const cueNotes:string[]=[];
+ for(const l of findDialogue(prompt,names)){
+  if(!scenes.length)break;
+  const sp=byName(l.speaker)?.name||l.speaker;
+  const span=spans.find(x=>x.start<=l.at&&l.at<x.end);
+  const c=span?readCues(span.text,names):null;
+  const beat:Beat={at:l.at,line:{speaker:sp,text:l.text}};
+  if(c?.shot)beat.shot=c.shot;if(c?.angle)beat.angle=c.angle;if(c?.mood)beat.mood=c.mood;
+  if(c?.shot&&c.target&&c.target!==sp)beat.target=c.target;
+  const sc=sceneAt(l.at);(sc.beats||=[]).push(beat);
+  if(c&&(c.shot||c.angle||c.mood))cueNotes.push("\""+l.text.slice(0,30)+(l.text.length>30?"…":"")+"\": "+[c.shot&&c.shot+" shot",c.angle&&c.angle+" angle",c.mood].filter(Boolean).join(", ")+".");
+ }
+ for(const span of spans){
+  if(QUOTE.test(span.text)){QUOTE.lastIndex=0;continue;}
+  QUOTE.lastIndex=0;
+  const c=readCues(span.text,names);
+  if(!c.shot||!scenes.length)continue;
+  const sc=sceneAt(span.start);
+  const beat:Beat={at:span.start,shot:c.shot,...(c.angle?{angle:c.angle}:{}),...(c.mood?{mood:c.mood}:{}),...(c.target&&!c.together?{target:c.target}:{}),together:c.together};
+  (sc.beats||=[]).push(beat);
+  if(beat.target&&!sc.characters.includes(beat.target))sc.characters.push(beat.target);
+  cueNotes.push("Shot from \""+span.text.slice(0,50)+"\": "+[c.shot,c.angle&&c.angle+" angle",beat.target&&"on "+beat.target,c.mood].filter(Boolean).join(", ")+".");
+ }
+ for(const sc of scenes)sc.beats?.sort((a,b)=>a.at-b.at);
  // text before the first location (introductions, opening lines) belongs to the first scene
  if(scenes.length){
   const firstAt=prompt.indexOf(scenes[0].text.slice(0,40));
@@ -190,7 +233,8 @@ export function direct(input:{prompt:string;mode:WorkspaceMode;allowed:Integrati
   notes.push("No location was named; staged it on a street. Name a place (classroom, cafe, bedroom, park...) to choose.");
  }
  for(const sc of scenes)if(!sc.characters.length)sc.characters=characters.map(c=>c.name);
- for(const sc of scenes)notes.push("Scene: "+sc.preset.replace("_"," ")+" ("+sc.timeOfDay+") with "+(sc.characters.join(", ")||"no characters")+(sc.lines.length?", "+sc.lines.length+" line(s) of dialogue":"")+".");
+ notes.push(...cueNotes);
+ for(const sc of scenes)notes.push("Scene: "+(sc.imported?"imported set ":"")+sc.preset.replace("_"," ")+" ("+sc.timeOfDay+") with "+(sc.characters.join(", ")||"no characters")+(sc.lines.length?", "+sc.lines.length+" line(s) of dialogue":"")+".");
 
  // ---- steps: three finished productions
  //  roblox:        voices -> Blender-rendered animation per scene -> finished MP4; Roblox Studio cutscene per scene
@@ -210,10 +254,19 @@ export function direct(input:{prompt:string;mode:WorkspaceMode;allowed:Integrati
   }
   scenes.forEach((sc,i)=>{
    const cast=castOf(sc);
-   const shots:{shot:string;target:number|null;yaw:number;angle?:string;line?:{speaker:string;text:string}}[]=[];
-   if(cast.length)shots.push({shot:"wide",target:null,yaw:0});
-   if(sc.lines.length){
-    sc.lines.slice(0,12).forEach((l,k)=>{const t=Math.max(0,cast.findIndex(c=>c.name===l.speaker));shots.push({shot:k%3===2?"medium":"close",target:t,yaw:k%2?-15:15,line:l});});
+   const shots:{shot:string;target:number|null;yaw:number;angle?:string;line?:{speaker:string;text:string};mood?:string}[]=[];
+   const beats=(sc.beats||[]).slice(0,16);
+   if(cast.length&&!(beats[0]&&beats[0].shot==="wide"&&!beats[0].line))shots.push({shot:"wide",target:null,yaw:0});
+   if(beats.length){
+    let k=0;
+    for(const b of beats){
+     const who=b.target||b.line?.speaker;const idx=who?cast.findIndex(c=>c.name===who):-1;
+     const kind=b.shot||(k%3===2?"medium":"close");
+     const shot:{shot:string;target:number|null;yaw:number;angle?:string;line?:{speaker:string;text:string};mood?:string}=
+      {shot:kind,target:kind==="wide"&&(b.together||idx<0)?null:Math.max(0,idx),yaw:k%2?-15:15};
+     if(b.angle)shot.angle=b.angle;if(b.mood)shot.mood=b.mood;if(b.line)shot.line=b.line;
+     shots.push(shot);k++;
+    }
    }else{
     cast.slice(0,3).forEach((_,t)=>shots.push({shot:"medium",target:t,yaw:t%2?-20:20}));
     if(cast.length)shots.push({shot:"close",target:0,yaw:10});
@@ -238,19 +291,22 @@ export function direct(input:{prompt:string;mode:WorkspaceMode;allowed:Integrati
   steps.push({action:"tts.lines",title:"Voice "+allLines.length+" line(s) with Piper",params:{lines:allLines}});
   if(has("ffmpeg"))steps.push({action:"audio.assemble",title:"Assemble dialogue track and subtitles",params:{gapSeconds:0.4}});
  }else if(allLines.length&&!comic)notes.push("Dialogue found but Piper is not enabled for this mode, so no voices are planned.");
+ // Roblox animations and cutscenes use the generated locations; an imported set stands in as a similar one
+ const robloxPlace=(sc:DirectedScene)=>sc.imported?(sc.interior?"living_room":"street"):sc.preset;
+ if(roblox&&scenes.some(sc=>sc.imported))notes.push("Roblox mode uses generated locations: imported sets are replaced by a living room (indoors) or a street (outdoors).");
  if(roblox&&scenes.length){
   const animated:number[]=[];
   if(has("blender"))scenes.forEach((sc,i)=>{
    const cast=castOf(sc);if(!cast.length)return;animated.push(i);
    steps.push({action:"animation.render",title:"Animate scene "+(i+1)+" ("+sc.preset.replace("_"," ")+") in Blender, Roblox style",
-    params:{location:sc.preset,timeOfDay:sc.timeOfDay,characters:cast.map(c=>({characterId:c.id,name:c.name})),cues:sceneCues[i],lines:sc.lines}});
+    params:{location:robloxPlace(sc),timeOfDay:sc.timeOfDay,characters:cast.map(c=>({characterId:c.id,name:c.name})),cues:sceneCues[i],lines:sc.lines}});
   });
   if(animated.length&&has("ffmpeg"))steps.push({action:"video.assemble",title:"Cut the finished animation with voices and subtitles",params:{burnSubtitles:true}});
   if(animated.length&&has("krita"))steps.push({action:"krita.cover",title:"Make the cover / thumbnail in Krita",params:{}});
   if(has("robloxStudio"))scenes.forEach((sc,i)=>{
    const cast=castOf(sc);if(!cast.length)return;
    steps.push({action:"roblox.buildCutscene",title:"Build scene "+(i+1)+" as a playable cutscene in Roblox Studio",
-    params:{sceneName:"Scene"+(i+1)+"_"+sc.preset,location:sc.preset,timeOfDay:sc.timeOfDay,characters:cast.map(c=>({characterId:c.id,name:c.name})),cues:sceneCues[i],lines:sc.lines}});
+    params:{sceneName:"Scene"+(i+1)+"_"+sc.preset,location:robloxPlace(sc),timeOfDay:sc.timeOfDay,characters:cast.map(c=>({characterId:c.id,name:c.name})),cues:sceneCues[i],lines:sc.lines}});
   });
   if(has("robloxStudio"))notes.push("The Roblox Studio cutscene plays when you press Play; record it to get the Roblox-rendered cut. The Blender animation is the finished video.");
  }

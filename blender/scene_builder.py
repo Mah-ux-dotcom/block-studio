@@ -37,6 +37,7 @@ import lineart as LA  # noqa: E402
 import npr_logic as N  # noqa: E402
 import set_library as S  # noqa: E402
 import set_locations as L  # noqa: E402
+import set_import as SI  # noqa: E402
 
 SUN = {"day": (55, 3.5, (1.0, 0.97, 0.92)), "dusk": (6, 2.0, (1.0, 0.55, 0.3)), "night": (-10, 0.0, (0.4, 0.5, 1.0))}
 SHOT_DISTANCE = {"wide": 4.2, "medium": 2.0, "close": 0.95}
@@ -539,13 +540,20 @@ def main():
     try:
         reset()
         preset = L.ALIASES.get(cfg.get("preset", "street"), cfg.get("preset", "street"))
-        if preset not in L.LOCATIONS:
+        imported = cfg.get("set")  # an installed set.json: a downloaded background instead of a generated one
+        if not imported and preset not in L.LOCATIONS:
             raise ValueError(f"Unknown location '{preset}'. Available: {', '.join(L.LOCATIONS)}")
         tod = cfg.get("timeOfDay", "day") if cfg.get("timeOfDay") in SUN else "day"
         night = tod == "night"
-        kit = S.Kit(random.Random(int(cfg.get("seed", 7))))
-        loc = L.LOCATIONS[preset](kit, night)
-        report.update({"location": preset, "timeOfDay": tod, "objects": kit.count, "notes": loc.notes})
+        if imported:
+            loc = SI.load_set(imported, night)
+            count = len(bpy.data.objects)
+        else:
+            kit = S.Kit(random.Random(int(cfg.get("seed", 7))))
+            loc = L.LOCATIONS[preset](kit, night)
+            count = kit.count
+        report.update({"location": preset, "timeOfDay": tod, "objects": count, "notes": loc.notes,
+                       "imported": bool(imported)})
         elev, strength, color = SUN[tod]
         if strength > 0:
             sun = bpy.data.objects.new("BT_Sun", bpy.data.lights.new("BT_Sun", "SUN"))
@@ -605,7 +613,7 @@ def main():
         cam = bpy.data.objects.new("BT_Cam", bpy.data.cameras.new("BT_Cam"))
         scene.collection.objects.link(cam)
         scene.camera = cam
-        bounds = room_bounds() if loc.interior else None
+        bounds = room_bounds() if loc.interior and not imported else None
 
         def clamp(p):
             if not bounds:
@@ -671,6 +679,8 @@ def main():
                      "heads": head_positions(scene, cam, placed)}
             if shot.get("line"):
                 entry["line"] = shot["line"]
+            if shot.get("mood"):
+                entry["mood"] = shot["mood"]
             if line_art:  # separate layers for pages, Krita and Clip Studio: tone, lines, and lines-over-tone
                 if style:
                     layers = comic_layers(scene, cam, out / f"shot-{i:02d}", placed, report, i)

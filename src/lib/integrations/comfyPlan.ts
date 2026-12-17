@@ -44,6 +44,14 @@ const SHOT: Record<string, string> = {
  wide: "full body, wide shot, scenery",
 };
 
+/** Expression tags for a panel's mood (from the prompt: "Kai says angrily", "close-up of Mara smiling"). */
+export const MOOD_TAGS: Record<string, string> = {
+ smiling: "smile, happy", laughing: "laughing, open mouth, smile, closed eyes", angry: "angry, frown, furrowed brow, glaring",
+ sad: "sad, frown, downcast eyes", crying: "crying, tears, sad", blushing: "blush, embarrassed, shy",
+ surprised: "surprised, wide eyes, open mouth", nervous: "nervous, sweatdrop, awkward smile", serious: "serious, closed mouth, sharp eyes",
+ scared: "scared, wide eyes, trembling",
+};
+
 const TIME: Record<string, string> = { day: "daytime, sunlight", dusk: "sunset, golden hour", night: "night, city lights" };
 /** Indoors the light words must not open the room up to a sky or a city. */
 const TIME_INDOOR: Record<string, string> = { day: "indoors, daylight", dusk: "indoors, warm evening light", night: "indoors, night, dark room, dim warm lamp light, dark windows" };
@@ -67,19 +75,19 @@ export function panelDenoise(base: number, shot?: string): number {
 
 export interface RedrawPanel {
  shot?: string; heads?: { name: string; visible?: boolean }[]; line?: { speaker: string; text: string };
- location?: string; timeOfDay?: string;
+ location?: string; timeOfDay?: string; interior?: boolean; mood?: string;
 }
 
 /** Positive and negative prompt for one panel. `cast` maps character names to their tags. */
 export function panelPrompt(mode: ComicMode, panel: RedrawPanel, cast: Record<string, string>, extra = "") {
  const style = STYLE[mode];
- const indoor = isIndoor(panel.location);
+ const indoor = panel.interior ?? isIndoor(panel.location);
  const visible = (panel.heads || []).filter(h => h.visible !== false).map(h => h.name);
  const names = visible.length ? visible : panel.line ? [panel.line.speaker] : [];
  const wide = panel.shot === "wide";
  const people = names.map(n => cast[n]).filter(Boolean).map(t => wide ? wideShotTags(t) : t);
  const count = people.length > 1 ? `${people.length}people` : "";
- const parts = [style.positive, SHOT[panel.shot || "medium"] || SHOT.medium, count, ...people.map(p => `(${p})`),
+ const parts = [style.positive, SHOT[panel.shot || "medium"] || SHOT.medium, count, ...people.map(p => `(${p})`), panel.mood && MOOD_TAGS[panel.mood] ? `(${MOOD_TAGS[panel.mood]}:1.2)` : "",
   panel.location ? panel.location.replace(/_/g, " ") : "", panel.timeOfDay ? (indoor ? TIME_INDOOR : TIME)[panel.timeOfDay] || "" : indoor ? "indoors" : "", extra];
  const negative = [style.negative, indoor ? INDOOR_NEGATIVE : "", indoor && panel.timeOfDay === "night" ? NIGHT_INDOOR_NEGATIVE : ""].filter(Boolean).join(", ");
  return { positive: parts.filter(Boolean).join(", "), negative };

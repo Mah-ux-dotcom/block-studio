@@ -5,6 +5,8 @@ import { readIntegrationSettings } from "./settings";
 import { runProcess, tail } from "./proc";
 import { dataRoot, ensureDir, exists, readJson, writeJson } from "../jobs/workspace";
 import type { DriverContext } from "../jobs/worker";
+import { listSets, setSlug, setsDir } from "../sets/library";
+import { fetchSource, parseSource } from "../sets/sources";
 import { estimateTimeline, sliceTimeline, type ClipInfo, type Cue } from "./animationPlan";
 
 const script=(name:string)=>path.resolve(process.cwd(),"blender",name);
@@ -105,19 +107,19 @@ export const LOCATIONS=["street","park","bedroom","living_room","kitchen","class
 
 /** Scene shots join the job's panel list, so pages.assemble, krita.compose and handoff.prepare use them. */
 export interface PanelHead{name:string;x:number;y:number;mouthX:number;mouthY:number;visible:boolean}
-export interface PanelEntry{index:number;lines:string|null;tone:string;flat:string;shot?:string;scene?:number;heads?:PanelHead[];line?:{speaker:string;text:string};style?:string;render?:string;
- location?:string;timeOfDay?:string;
+export interface PanelEntry{index:number;lines:string|null;tone:string;flat:string;shot?:string;scene?:number;heads?:PanelHead[];line?:{speaker:string;text:string};style?:string;render?:string;mood?:string;
+ location?:string;timeOfDay?:string;interior?:boolean;
  /** krita.redraw: the redrawn art (used by pages.compose instead of tone) and the Blender originals. */
  redraw?:string;redrawKeepLines?:boolean;blender?:{tone:string;lines:string|null}}
-type ShotOut={file:string;tone?:string;lines?:string|null;flat?:string;shot?:string;heads?:PanelHead[];line?:{speaker:string;text:string};style?:string;render?:string};
-async function appendPanels(context:DriverContext,shots:ShotOut[],where:{location?:string;timeOfDay?:string}={}){
+type ShotOut={file:string;tone?:string;lines?:string|null;flat?:string;shot?:string;heads?:PanelHead[];line?:{speaker:string;text:string};style?:string;render?:string;mood?:string};
+async function appendPanels(context:DriverContext,shots:ShotOut[],where:{location?:string;timeOfDay?:string;interior?:boolean}={}){
  const dir=await ensureDir(path.join(context.workspace,"panels"));
  const manifest=path.join(dir,"panels.json");
  const cur=await exists(manifest)?await readJson<{status?:string;panels:PanelEntry[];errors?:string[]}>(manifest):{status:"succeeded",panels:[],errors:[]};
  let index=cur.panels.reduce((m,p)=>Math.max(m,p.index),0);
  for(const s of shots)cur.panels.push({index:++index,lines:s.lines??null,tone:s.tone||s.file,flat:s.flat||s.file,scene:context.stepIndex+1,
   ...(s.shot?{shot:s.shot}:{}),...(s.heads?{heads:s.heads}:{}),...(s.line?{line:s.line}:{}),
-  ...(s.style?{style:s.style}:{}),...(s.render?{render:s.render}:{}),...where});
+  ...(s.style?{style:s.style}:{}),...(s.render?{render:s.render}:{}),...(s.mood?{mood:s.mood}:{}),...where});
  cur.status="succeeded";
  await writeJson(manifest,cur);
 }
@@ -125,6 +127,11 @@ async function appendPanels(context:DriverContext,shots:ShotOut[],where:{locatio
 async function renderScene(context:DriverContext){
  const p=context.step.params||{};
  const preset=String(p.preset||p.location||"street");
+ // an imported background (set.import) is named by its id, as params.set or as the preset
+ const sets=await listSets();
+ const imported=sets.find(s=>s.id===String(p.set||""))||sets.find(s=>s.id===preset)||null;
+ if(p.set&&!imported)throw new Error("scene.render: no installed set '"+String(p.set)+"'. Installed: "+(sets.map(s=>s.id).join(", ")||"none")+".");
+ if(!imported&&!(LOCATIONS as readonly string[]).includes(preset))throw new Error("scene.render: unknown location '"+preset+"'. Use one of: "+LOCATIONS.join(", ")+(sets.length?", or an imported set: "+sets.map(s=>s.id).join(", "):"")+".");
  // characters: [{characterId, name?, spot?, facing?}] -> the newest built .blend of each
  const characters:{blend:string;name?:string;spot?:number;facing?:number}[]=[];
  for(const c of (Array.isArray(p.characters)?p.characters:[]) as Record<string,unknown>[]){
@@ -133,7 +140,7 @@ async function renderScene(context:DriverContext){
   characters.push({blend,name:c.name?String(c.name):undefined,...(c.spot!==undefined?{spot:Number(c.spot)}:{}),...(c.facing!==undefined?{facing:Number(c.facing)}:{})});
  }
  const vertical=context.job.plan.mode==="manhwa";
- const config={preset,timeOfDay:p.timeOfDay||"day",angles:Array.isArray(p.angles)?p.angles:(characters.length?[0]:[0,45,90]),
+ const config={preset:imported?imported.id:preset,...(imported?{set:imported.setJson}:{}),timeOfDay:p.timeOfDay||"day",angles:Array.isArray(p.angles)?p.angles:(characters.length?[0]:[0,45,90]),
   characters,shots:Array.isArray(p.shots)?p.shots:[],staging:p.staging||"conversation",
   quality:context.job.plan.quality,width:Number(p.width)||(vertical?1080:1280),height:Number(p.height)||(vertical?1350:720),seed:Number(p.seed)||7,
   lineArt:context.job.plan.mode==="manga"||context.job.plan.mode==="manhwa",
@@ -141,7 +148,7 @@ async function renderScene(context:DriverContext){
   style:p.style==="none"?null:(context.job.plan.mode==="manga"||context.job.plan.mode==="manhwa"?context.job.plan.mode:null)};
  const out=await ensureDir(path.join(context.workspace,"backgrounds",String(context.stepIndex+1).padStart(2,"0")+"-"+preset.replace(/[^a-z_]/g,"")));
  const cfgPath=path.join(out,"scene-config.json");await writeJson(cfgPath,config);
- await context.log("Building location '"+preset+"' ("+config.timeOfDay+") with "+characters.length+" character(s), "+config.angles.length+" establishing angle(s) and "+config.shots.length+" shot(s).");
+ await context.log((imported?"Staging in the imported set '"+imported.name+"'":"Building location '"+preset+"'")+" ("+config.timeOfDay+") with "+characters.length+" character(s), "+config.angles.length+" establishing angle(s) and "+config.shots.length+" shot(s).");
  await runBlender(context,["--python",script("scene_builder.py"),"--",cfgPath,out],"environment render",60*60*1000);
  const report=await readJson<{status:string;errors:string[];warnings?:string[];renders:string[];shots?:ShotOut[];blend?:string;objects?:number}>(path.join(out,"scene-report.json"));
  if(report.status!=="succeeded")throw new Error("Environment render failed: "+report.errors.join("; "));
@@ -149,7 +156,7 @@ async function renderScene(context:DriverContext){
  await context.addOutputs("backgrounds",report.renders);
  if(report.shots?.length){
   await context.addOutputs("shots",report.shots.map(s=>s.file));
-  await appendPanels(context,report.shots,{location:preset,timeOfDay:String(config.timeOfDay)});
+  await appendPanels(context,report.shots,{location:imported?imported.name:preset,timeOfDay:String(config.timeOfDay),...(imported?{interior:imported.interior}:{})});
  }
  if(report.blend)await context.addOutputs("exports",[report.blend]);
  await context.log("Location built from "+(report.objects??"?")+" objects; "+report.renders.length+" background(s), "+(report.shots?.length||0)+" shot(s).");
@@ -236,6 +243,32 @@ async function composePages(context:DriverContext){
  await context.log("Composed "+report.pages.length+" page(s): finished PNGs in "+finalDir+(psds.length?", layered PSDs alongside the layers in "+out:"")+".");
 }
 
+/** set.import: download (Sketchfab, Poly Haven, a link) or take a local file/zip/folder, install it as a set:
+ * Blender imports it, finds its units, floor, open floor, standing spots and a camera, and renders a preview. */
+async function importSet(context:DriverContext){
+ const p=context.step.params||{};
+ const source=String(p.source||"").trim();
+ if(!source)throw new Error("set.import needs a source: a file, zip or folder on this computer, or a Sketchfab / Poly Haven / download link.");
+ const parsed=parseSource(source);
+ const name=String(p.name||"").trim()||(parsed.kind==="path"?path.basename(source).replace(/\.[^.]+$/,""):parsed.kind==="polyhaven"?parsed.id:parsed.kind==="sketchfab"?"sketchfab_"+parsed.uid.slice(0,8):"imported set");
+ const id=setSlug(String(p.id||name));
+ const dir=await ensureDir(path.join(setsDir(),id));
+ const settings=await readIntegrationSettings();
+ const got=await fetchSource(parsed,path.join(context.workspace,"downloads",id),{sketchfabToken:String(p.sketchfabToken||settings.blender.options?.sketchfabToken||""),log:m=>context.log(m)});
+ const opts={name,aliases:Array.isArray(p.aliases)?p.aliases.map(String):String(p.aliases||"").split(",").map(x=>x.trim()).filter(Boolean),
+  ...(p.interior!==undefined&&p.interior!==""?{interior:p.interior===true||p.interior==="true"||p.interior==="yes"}:{}),
+  ...(Number(p.scale)>0?{scale:Number(p.scale)}:{}),keepLights:p.keepLights!==false,sourceLabel:got.label};
+ const optsPath=path.join(context.workspace,"downloads",id+"-options.json");await writeJson(optsPath,opts);
+ await context.log("Installing '"+name+"' as set '"+id+"': importing into Blender, measuring floor, spots and camera.");
+ await runBlender(context,["--python",script("set_import.py"),"--","install",got.local,dir,optsPath],"set import",60*60*1000);
+ const res=await readJson<{ok:boolean;error?:string;set?:{name:string;scale:number;interior:boolean;walkable:number;triangles:number;size:number[];preview?:string;previewError?:string}}>(path.join(dir,"set-install-result.json"));
+ if(!res.ok||!res.set)throw new Error("Set import failed: "+(res.error||"unknown error"));
+ const s=res.set;
+ await context.log("Installed set '"+id+"': "+s.triangles+" triangles, "+s.size.join(" × ")+" m after scaling ×"+s.scale+", "+(s.interior?"interior":"exterior")+", "+s.walkable+" open floor samples. Name it in a prompt (\""+name+"\""+(opts.aliases.length?" or "+opts.aliases.map(a=>"\""+a+"\"").join(", "):"")+") to shoot scenes there.");
+ if(s.previewError)await context.log("No preview render: "+s.previewError,"warn");
+ if(s.preview)await context.addOutputs("sets",[path.join(dir,s.preview)]);
+}
+
 registerIntegrationDriver("blender",{
  async execute(context){
   const action=context.step.action;
@@ -245,8 +278,9 @@ registerIntegrationDriver("blender",{
   if(action==="scene.render")return renderScene(context);
   if(action==="animation.render")return renderAnimation(context);
   if(action==="pages.compose")return composePages(context);
+  if(action==="set.import")return importSet(context);
   const text=(context.step.title+" "+context.step.description).toLowerCase();
   if(!action&&(text.includes("probe mpfb2")||text.includes("inspect mpfb2 installation")))return probe(context);
-  throw new Error("Blender step has no supported action. Supported: mpfb.probe, character.build, panels.render, scene.render, animation.render, pages.compose.");
+  throw new Error("Blender step has no supported action. Supported: mpfb.probe, character.build, panels.render, scene.render, animation.render, pages.compose, set.import.");
  }
 });

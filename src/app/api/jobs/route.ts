@@ -7,6 +7,7 @@ import { createJob, listJobs } from "@/lib/jobs/store";
 import { readIntegrationSettings } from "@/lib/integrations/settings";
 import { allowedIntegrations } from "@/lib/integrations/catalog";
 import { latestCharacterBlend } from "@/lib/integrations/blenderDriver";
+import { listSets } from "@/lib/sets/library";
 import type { CharacterSpec } from "@/lib/characters/characterSpec";
 import type { IntegrationId, QualityLevel, WorkspaceMode } from "@/lib/types";
 export const runtime="nodejs";
@@ -35,7 +36,8 @@ const allowed=allowedIntegrations(enabled,mode);if(!allowed.length)return NextRe
 const saved=await savedCharacters();const built=new Set<string>();
 for(const c of saved)if(await latestCharacterBlend(c.id))built.add(c.id);
 const redraw=settings.krita?.enabled===true&&settings.krita.options?.redraw==="on";
-const result=direct({prompt,mode,allowed,saved,built,redraw});
+const sets=(await listSets()).map(x=>({id:x.id,name:x.name,aliases:x.aliases,interior:x.interior}));
+const result=direct({prompt,mode,allowed,saved,built,redraw,sets});
 if(!result.steps.length)return NextResponse.json({error:"The director found nothing to make. "+result.notes.join(" ")},{status:400});
 const steps=validateSteps(result.steps,allowed);
 for(const spec of result.newCharacters)await saveCharacter(spec);

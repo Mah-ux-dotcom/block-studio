@@ -169,7 +169,11 @@ export function redrawWorkflow(o: RedrawOptions): Record<string, { class_type: s
   "3": { class_type: "CLIPTextEncode", inputs: { text: o.negative, clip: ["1", 1] } },
   "4": { class_type: "LoadImage", inputs: { image: o.colourImage } },
   "5": { class_type: "ImageScale", inputs: { image: ["4", 0], upscale_method: "lanczos", width: o.width, height: o.height, crop: "disabled" } },
-  "6": { class_type: "VAEEncode", inputs: { pixels: ["5", 0], vae: ["1", 2] } },
+  // clipped whites (a white shirt in full light) come back yellow-green from img2img: multiply the
+  // start picture by a warm off-white first, so nothing is at 255
+  "17": { class_type: "EmptyImage", inputs: { width: o.width, height: o.height, batch_size: 1, color: 0xede9e3 } },
+  "18": { class_type: "ImageBlend", inputs: { image1: ["5", 0], image2: ["17", 0], blend_factor: 1, blend_mode: "multiply" } },
+  "6": { class_type: "VAEEncode", inputs: { pixels: ["18", 0], vae: ["1", 2] } },
  };
  let positive: unknown[] = ["2", 0], negative: unknown[] = ["3", 0];
  for (const [k, r] of (o.regions || []).entries()) {

@@ -4,7 +4,7 @@
 
 request.json: {"panels": [{"index": 1, "redraw": "<AI redraw png>", "lines": "<Blender lines png|null>",
 "out": "<folder>",
-"cast": "<all-characters mask png|null>", "skins": [{"file": "<one character's skin mask png>", "tone": [r, g, b]}]}],
+"cast": "<all-characters mask png|null>", "tone": "<Blender render png: lime stains the redraw adds are painted out>", "skins": [{"file": "<one character's skin mask png>", "mask": "<their whole mask png>", "tone": [r, g, b]}]}],
 "lineWeight": 1.25, "saturation": 1.12}
 With "cast" the background gets fewer, cleaner lines and the characters a bold outline; each "skins" entry
 recolours that character's skin in the reference manhwa cel style (lit tone + hard reddish-brown shadow).
@@ -77,11 +77,19 @@ def finish(panel, opts):
     cast = gray(panel.get("cast"), rgb.shape)
     ink = F.ink(rgb, contour, weight=float(opts.get("lineWeight", 1.25)), cast=cast)
     colour = F.clean_colour(rgb, saturation=float(opts.get("saturation", 1.12)))
+    stained = 0.0
+    if panel.get("tone") and Path(panel["tone"]).exists():
+        ref = read_png(panel["tone"])[..., :3]
+        if ref.shape == rgb.shape:
+            st = F.stains(rgb, ref, cast)
+            stained = float((st > 0.5).mean())
+            if stained > 0:
+                colour = F.fill(colour, st)
     skin_px = 0.0
     for sk in panel.get("skins") or []:
         m = gray(sk.get("file"), rgb.shape)
         if m is not None and sk.get("tone"):
-            colour, wgt = F.skin_cel(colour, m, sk["tone"])
+            colour, wgt = F.skin_cel(colour, m, sk["tone"], body=gray(sk.get("mask"), rgb.shape))
             skin_px += float((wgt > 0.5).mean())
     cel = F.cel(rgb)
     files = {
@@ -95,7 +103,8 @@ def finish(panel, opts):
     write_png(files["highlight"], layer((1.0, 1.0, 1.0), cel["highlight"]))
     write_png(files["finished"], F.composite(colour, ink))
     return {"index": panel["index"], **{k: str(v) for k, v in files.items()},
-            "inkCoverage": round(float((ink > 0.5).mean()), 4), "skinCoverage": round(skin_px, 4)}
+            "inkCoverage": round(float((ink > 0.5).mean()), 4), "skinCoverage": round(skin_px, 4),
+            "stains": round(stained, 4)}
 
 
 def main():

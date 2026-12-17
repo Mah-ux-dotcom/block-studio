@@ -103,6 +103,8 @@ test("hair swap fix: each character's tags only inside their own mask",()=>{
   regions:r.regions.map((x,i)=>({mask:"m"+i+".png",positive:x.positive}))});
  const masked=Object.values(wf).filter(n=>n.class_type==="ConditioningSetMask");
  assert.equal(masked.length,2);
+ // no clipped whites go into img2img
+ assert.deepEqual((wf["6"].inputs.pixels as string[])[0],"18");assert.equal(wf["18"].inputs.blend_mode,"multiply");
  // the ControlNet takes the combined (base + regions) conditioning
  const cn=wf["12"].inputs.positive as string[];assert.equal(wf[cn[0]].class_type,"ConditioningCombine");
  assert.deepEqual(skinColour(),[0.85,0.65,0.55]);assert.deepEqual(skinColour("tan"),skinColour("medium"));

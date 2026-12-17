@@ -106,6 +106,12 @@ class SkinAndSpecks(unittest.TestCase):
         self.assertGreater(v["shadow"], 0.5)
         for k in ("red_hair", "white_shirt", "black_hair", "blue"):
             self.assertLess(v[k], 0.1, k)
+        # an over-saturated drawn hand is skin only inside a skin mask
+        hand = np.array([237, 85, 66], np.float32)[None, None] / 255
+        self.assertLess(float(F.skin_like(hand)[0, 0]), 0.5)
+        self.assertGreater(float(F.skin_like(hand, lenient=True)[0, 0]), 0.8)
+        for red in ((200, 40, 30), (230, 30, 20)):
+            self.assertLess(float(F.skin_like(np.array(red, np.float32)[None, None] / 255, lenient=True)[0, 0]), 0.2)
 
     def test_skin_cel_matches_reference(self):
         # an orange-ish, over-lit face with soft shading -> the reference tan with a hard cel shadow
@@ -123,3 +129,16 @@ class SkinAndSpecks(unittest.TestCase):
         row = N.luminance(out[30])
         steps = np.abs(np.diff(row))
         self.assertGreater(steps.max(), 0.04)
+
+
+class Stains(unittest.TestCase):
+    def test_lime_blotch_on_white_shirt_is_painted_out(self):
+        ref = np.full((60, 60, 3), 0.97, np.float32)           # the 3D render: a white shirt
+        rgb = ref.copy()
+        rgb[20:35, 20:35] = (0.98, 1.0, 0.71)                  # the redraw's lime blotch
+        rgb[45:55, 5:15] = 0.6                                 # a grey fold: not a stain
+        st = F.stains(rgb, ref)
+        self.assertGreater(st[27, 27], 0.9)
+        self.assertLess(st[50, 10], 0.1)
+        out = F.fill(rgb, st)
+        self.assertLess(abs(out[27, 27, 1] - out[27, 27, 2]), 0.08)

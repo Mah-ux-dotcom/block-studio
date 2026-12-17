@@ -164,13 +164,39 @@ def ink(rgb, contour=None, strength=1.0, sigma=0.9, k=1.6, threshold=0.016, min_
     return alpha.astype(np.float32)
 
 
+def stains(rgb, ref, cast=None):
+    """0..1 where the redraw has a yellow-green stain that the 3D render (`ref`, same size) has no
+    reason for: SD 1.5 VAEs leave lime blotches on white shirts and hands. Judged on chroma, so a
+    darker or lighter redraw of the same colour is not a stain."""
+    def chroma(a):
+        return a / np.maximum(a.sum(-1, keepdims=True), 1e-3)
+    c, r = chroma(gauss(rgb, 1.0)), chroma(gauss(ref, 3.0))
+    # more green and less blue than the render, with green at least level with red (lime, yellow-green)
+    greener = (c[..., 1] - r[..., 1]) + 0.5 * (r[..., 2] - c[..., 2])
+    lime = N.smoothstep(0.035, 0.07, greener) * (rgb[..., 1] >= rgb[..., 0] * 0.75)
+    s = N.smoothstep(0.3, 0.6, gauss(lime.astype(np.float32), 2.0))
+    if cast is not None:
+        s = s * np.clip(gauss(np.clip(cast, 0, 1), 3.0) * 2.0, 0, 1)
+    return s.astype(np.float32)
+
+
+def fill(rgb, hole, sigma=10.0):
+    """Paint over `hole` (0..1) with the colour around it (normalised blur of the rest)."""
+    keep = 1.0 - np.clip(hole, 0, 1)
+    num = np.stack([gauss(rgb[..., c] * keep, sigma) for c in range(3)], -1)
+    den = gauss(keep, sigma)[..., None]
+    filled = num / np.maximum(den, 1e-3)
+    a = np.clip(gauss(hole, 1.5) * 1.5, 0, 1)[..., None]
+    return np.clip(rgb * (1 - a) + filled * a, 0, 1).astype(np.float32)
+
+
 # the reference manhwa skin: hard cel shadow = lit colour x this (lit #D9A58C -> shadow #9A5E52),
 # deep shadow (under the jaw, inside the hair) = lit x SKIN_DEEP (#6E3E3A)
 SKIN_SHADOW = (0.71, 0.57, 0.59)
 SKIN_DEEP = (0.51, 0.38, 0.42)
 
 
-def skin_like(rgb):
+def skin_like(rgb, lenient=False):
     """0..1: how much a pixel looks like skin in a drawing (warm hue, moderate saturation, not dark);
     leaves out white shirts, eye whites, black hair and saturated red hair."""
     r, g, b = rgb[..., 0], rgb[..., 1], rgb[..., 2]
@@ -179,27 +205,40 @@ def skin_like(rgb):
     warm = N.smoothstep(-0.02, 0.03, r - g) * N.smoothstep(-0.05, 0.02, g - b)
     # hue between red and yellow-orange: g sits between b and r, not hugging r (yellow) or b (red)
     pos = (g - b) / np.maximum(r - b, 1e-4)
+    if lenient:  # deep inside a skin mask: over-saturated red-orange hands and faces count too
+        hue = N.smoothstep(0.05, 0.09, pos) * N.smoothstep(0.95, 0.8, pos)
+        return (warm * hue * N.smoothstep(0.06, 0.14, sat) * N.smoothstep(0.92, 0.84, sat)
+                * N.smoothstep(0.2, 0.3, mx)).astype(np.float32)
     hue = N.smoothstep(0.05, 0.2, pos) * N.smoothstep(0.95, 0.8, pos)
     return (warm * hue * N.smoothstep(0.06, 0.14, sat) * N.smoothstep(0.88, 0.72, sat)
             * N.smoothstep(0.14, 0.24, mx)).astype(np.float32)
 
 
-def skin_cel(rgb, skin, lit, cut=0.8, deep=0.52, detail=0.08):
+def skin_cel(rgb, skin, lit, cut=0.8, deep=0.52, detail=0.08, body=None):
     """Recolour a character's skin in the reference manhwa style: the lit colour, a hard reddish-brown
     cel shadow where the drawing is darker than the lit level (x cut), a deeper shadow below `deep`.
     `skin` (0..1) is where the character's skin is (Blender's skin mask); only skin-coloured pixels in
     it change, so eyes, lips, brows and hair over the face keep the drawing's colour. The lit colour
-    follows the panel's light level (a night panel stays dark), not its hue. Returns (rgb, weight)."""
+    follows the panel's light level (a night panel stays dark), not its hue. `body` (the character's whole
+    mask): where the drawing paints skin over 3D hair or clothes (a forehead under 3D bangs), bright
+    skin-coloured pixels near the skin count too. Returns (rgb, weight)."""
     # open the mask first: thin fringes (anti-aliased hair strands over the face) are not skin
-    core = (gauss(np.clip(skin, 0, 1), 1.2) > 0.85).astype(np.float32)
+    sk = np.clip(skin, 0, 1)
+    core = (gauss(sk, 1.2) > 0.85).astype(np.float32)
+    # ...and close thin gaps (3D bang strips cut stripes out of the forehead the drawing paints as skin)
+    core = np.maximum(core, (gauss(core, 4.0) > 0.5).astype(np.float32))
     region = np.clip(gauss(core, 2.0) * 1.6, 0, 1)
-    wgt = region * skin_like(rgb)
+    wgt = np.maximum(region * skin_like(rgb), (gauss(core, 1.0) > 0.6) * skin_like(rgb, lenient=True))
     sel = wgt > 0.5
     if sel.sum() < 30:
         return rgb, np.zeros(rgb.shape[:2], np.float32)
     L = N.luminance(rgb)
     Ls = gauss(L, 1.6)
     top = float(np.percentile(Ls[sel], 80))
+    if body is not None:
+        near = gauss(core, 14.0) > 0.08
+        extra = near * np.clip(body, 0, 1) * skin_like(rgb) * N.smoothstep(0.62, 0.72, Ls / max(top, 1e-3))
+        wgt = np.maximum(wgt, extra)
     lit = np.array(lit, np.float32)
     # normal light gives the reference colour itself; only a clearly darker panel (night) dims it
     level = float(np.clip(top / max(float(N.luminance(lit[None])[0]), 1e-3) / 0.8, 0.5, 1.0))

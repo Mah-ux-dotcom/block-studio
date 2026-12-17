@@ -8,6 +8,7 @@
  * The rules are deliberately simple and predictable; everything it decided is listed in
  * `notes`, so the plan can be checked before anything runs.
  */
+import { characterTags } from "../integrations/comfyPlan";
 import { parseCharacterSpec, type CharacterSpec } from "../characters/characterSpec";
 import type { IntegrationId, WorkspaceMode } from "../types";
 import type { StepInput } from "./planner";
@@ -116,7 +117,7 @@ function locationOf(sentence:string):string|null{
  return null;
 }
 
-export function direct(input:{prompt:string;mode:WorkspaceMode;allowed:IntegrationId[];saved:CharacterSpec[];built:Set<string>}):DirectorResult{
+export function direct(input:{prompt:string;mode:WorkspaceMode;allowed:IntegrationId[];saved:CharacterSpec[];built:Set<string>;redraw?:boolean}):DirectorResult{
  const {prompt,mode,allowed}=input;
  const notes:string[]=[];
  const has=(id:IntegrationId)=>allowed.includes(id);
@@ -222,6 +223,12 @@ export function direct(input:{prompt:string;mode:WorkspaceMode;allowed:Integrati
   });
  }
  if(comic&&scenes.length){
+  if(input.redraw&&has("krita")&&has("blender")){
+   const specs=[...input.saved,...newCharacters];
+   const tagsOf=(id:string)=>{const sp=specs.find(x=>x.id===id);return sp?characterTags(sp):"";};
+   steps.push({action:"krita.redraw",title:"Redraw the panels in Krita's AI engine (guided by Blender's line art)",
+    params:{layout:mode,characters:characters.map(c=>({name:c.name,tags:tagsOf(c.id)}))}});
+  }
   if(has("blender"))steps.push({action:"pages.compose",title:mode==="manhwa"?"Compose the manhwa strip in Blender (balloons + lettering)":"Compose manga pages in Blender (screentone, balloons, lettering)",params:{layout:mode}});
   else if(has("ffmpeg"))steps.push({action:"pages.assemble",title:mode==="manhwa"?"Assemble vertical strip":"Assemble manga pages",params:{layout:mode}});
   if(has("krita"))steps.push({action:"krita.compose",title:"Finish the pages in Krita (glow, light, grade; editable balloons and lettering)",params:{}});

@@ -49,6 +49,14 @@ npm run dev         # open http://127.0.0.1:3000
     - Note render times on your PC: the animation uses EEVEE on your iGPU; if the log says it fell back to Cycles, report that.
 12. Optional: Production desk with Ollama running, planner = Ollama: “Render a street at dusk from two angles” → plan uses `scene.render`.
 
+## 3b. AI redraw in Krita (optional, the step that redraws the panels)
+1. Krita → Settings → Manage Resources → Open Resource Folder; install the **Krita AI Diffusion** plugin from its releases page (github.com/Acly/krita-ai-diffusion), restart Krita.
+2. Open its docker (Settings → Dockers → AI Image Generation) → Configure → Connection → *Local managed server* → install. Pick the backend its installer offers for your graphics (DirectML for AMD/Intel graphics, or CPU), the **SD 1.5** workload, and in the optional models tick the **Line art** control model. It downloads several GB.
+3. Optional but recommended for the comic look: put an anime/comic SD 1.5 checkpoint (.safetensors) into the server's `models/checkpoints` folder.
+4. Start the server from the plugin and note its URL (usually http://127.0.0.1:8188).
+5. BlockTales → Studios & integrations → Krita: AI redraw = on, AI engine URL = that URL (model fields can stay empty: an anime model and a line-art ControlNet are picked by name).
+6. Run a manhwa job (draft). The plan shows "Redraw the panels in Krita's AI engine" before the pages. Check the log for seconds per panel, open `final/krita/panels/panel-01.kra` (three layers) and the finished strip. If it is too far from the render, lower Redraw strength (e.g. 0.45); if it still looks 3D, raise it (0.7).
+
 ## 4. Send back
 - Any failed stage text from the job logs or `character-stage-report.json`.
 - The probe report `data/characters/probes/<job>/character-stage-report.json`.

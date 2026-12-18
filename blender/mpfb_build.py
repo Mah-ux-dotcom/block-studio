@@ -803,6 +803,11 @@ def build(spec: dict, output_dir: str, options: dict | None = None) -> dict:
             color = BL.HAIR_COLORS_SRGB.get(hair.get("color"), BL.HAIR_COLORS_SRGB["brown"])
             obj = add_asset(st, "hair", "Hair", BL.hair_keywords(hair), color=color, exact_only=True)
             details = {"wanted": hair}
+            if obj is not None:
+                # an installed hair mesh is hair to every later step (hair masks, hair lines, drawn hair)
+                if not obj.name.startswith("BT_Hair"):
+                    obj.name = "BT_Hair_" + obj.name
+                details["asset"] = obj.name
             if obj is None:
                 head_bone = rig.data.bones.get("head") if rig else None
                 lo, hi = body_bounds(basemesh)

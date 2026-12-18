@@ -129,10 +129,13 @@ class ComicSculptAndStrandsTest(unittest.TestCase):
 
 
 class ComicRedHair(unittest.TestCase):
-    def test_red_and_ginger_hair_are_vivid_direct_colours(self):
+    def test_red_and_ginger_hair_are_clear_direct_colours(self):
         for name in ("red", "ginger"):
             self.assertIsNone(BL.hair_melanin(name))          # not the auburn melanin model
             r, g, b = BL.HAIR_COLORS_SRGB[name]
-            self.assertGreater(r, 0.7)
+            self.assertGreater(r, 0.55)
             self.assertGreater(r - max(g, b), 0.4)
+        # comic red is a deep crimson, not neon orange-red: green and blue sit close together
+        r, g, b = BL.HAIR_COLORS_SRGB["red"]
+        self.assertLess(abs(g - b), 0.05)
         self.assertIsNotNone(BL.hair_melanin("brown"))         # natural colours keep melanin

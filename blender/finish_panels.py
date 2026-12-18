@@ -5,7 +5,9 @@
 request.json: {"panels": [{"index": 1, "redraw": "<AI redraw png>", "lines": "<Blender lines png|null>",
 "out": "<folder>",
 "cast": "<all-characters mask png|null>", "linesFull": "<the set's 3D line art>", "albedo": "<flat-colour render>", "tone": "<Blender render png: lime stains the redraw adds are painted out>", "skins": [{"file": "<one character's skin mask png>", "mask": "<their whole mask png>", "tone": [r, g, b]}]}],
-"lineWeight": 1.25, "saturation": 1.12}
+"lineWeight": 0.85, "saturation": 1.12}
+Each "skins" entry may also carry "hair" (that character's hair mask png) and "hairTone" ([r, g, b]; by default
+the hair's colour in Blender's flat-colour render): the hair is recoloured as cel shading in that colour.
 With "cast" the background gets fewer, cleaner lines and the characters a bold outline; each "skins" entry
 recolours that character's skin in the reference manhwa cel style (lit tone + hard reddish-brown shadow).
 Writes per panel, in its folder: ink.png (black lines on transparent), colour.png (clean colour, no lines),
@@ -85,9 +87,14 @@ def finish(panel, opts):
         hl = read_png(panel["hairLines"])
         if hl.shape[:2] == rgb.shape[:2]:
             hair_lines = hl[..., 3]
-    weight, detail = F.shot_ink(panel.get("shot"), float(opts.get("lineWeight", 1.25)))
+    skin_all = None
+    for sk in panel.get("skins") or []:
+        m = gray(sk.get("file"), rgb.shape)
+        if m is not None:
+            skin_all = m if skin_all is None else np.maximum(skin_all, m)
+    weight, detail = F.shot_ink(panel.get("shot"), float(opts.get("lineWeight", 0.85)))
     ink = F.ink(rgb, contour, weight=weight, cast=cast, scene_lines=scene_lines, cast_detail=detail,
-                hair_lines=hair_lines)
+                hair_lines=hair_lines, skin=skin_all)
     colour = F.clean_colour(rgb, saturation=float(opts.get("saturation", 1.12)))
     colour = F.clean_background(colour, cast)
     albedo = None
@@ -95,11 +102,6 @@ def finish(panel, opts):
         albedo = read_png(panel["albedo"])[..., :3]
         if albedo.shape != rgb.shape:
             albedo = None
-    skin_all = None
-    for sk in panel.get("skins") or []:
-        m = gray(sk.get("file"), rgb.shape)
-        if m is not None:
-            skin_all = m if skin_all is None else np.maximum(skin_all, m)
     colour = F.restore_colour(colour, albedo, cast, skin_all)
     colour = F.lift_blacks(colour, cast, floor=float(opts.get("blackLift", 0.13)))
     stained = 0.0
@@ -116,6 +118,15 @@ def finish(panel, opts):
         if m is not None and sk.get("tone"):
             colour, wgt = F.skin_cel(colour, m, sk["tone"], body=gray(sk.get("mask"), rgb.shape))
             skin_px += float((wgt > 0.5).mean())
+    hair_px = 0.0
+    for sk in panel.get("skins") or []:
+        hm = gray(sk.get("hair"), rgb.shape)
+        if hm is None:
+            continue
+        tone = sk.get("hairTone") or F.hair_tone(albedo, hm)
+        if tone:
+            colour, wgt = F.hair_cel(colour, hm, tone, body=gray(sk.get("mask"), rgb.shape), skin=skin_all)
+            hair_px += float((wgt > 0.5).mean())
     cel = F.cel(rgb)
     files = {
         "ink": out / "ink.png", "colour": out / "colour.png", "flats": out / "flats.png",
@@ -129,6 +140,7 @@ def finish(panel, opts):
     write_png(files["finished"], F.composite(colour, ink))
     return {"index": panel["index"], **{k: str(v) for k, v in files.items()},
             "inkCoverage": round(float((ink > 0.5).mean()), 4), "skinCoverage": round(skin_px, 4),
+            "hairCoverage": round(hair_px, 4),
             "stains": round(stained, 4)}
 
 

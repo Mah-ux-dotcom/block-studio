@@ -232,3 +232,61 @@ class CleanRound4(unittest.TestCase):
         a = F.ink(rgb, cast=np.zeros((80, 80), np.float32), scene_lines=lines)
         self.assertGreater(a[40, 39:42].max(), 0.6)
         self.assertLess(a[11, 15], 0.3)
+
+
+class SelectiveInkAndHair(unittest.TestCase):
+    def test_painted_shadow_edge_left_to_colour_but_form_line_inked(self):
+        # skin with a painted cel shadow on its right half (a shading edge, no Blender line there)
+        # and a jaw edge at the bottom that Blender's line art draws
+        rgb = np.full((80, 80, 3), (0.85, 0.65, 0.55), np.float32)
+        rgb[:60, 45:] = (0.6, 0.4, 0.36)
+        rgb[60:] = (0.9, 0.9, 0.9)
+        cast = np.ones((80, 80), np.float32)
+        contour = np.zeros((80, 80), np.float32)
+        contour[59:61, :] = 1
+        a = F.ink(rgb, contour, cast=cast)
+        self.assertLess(a[30, 40:50].max(), 0.3)       # the shadow's edge is not a line
+        self.assertGreater(a[59:62, 20].max(), 0.6)   # the jaw is
+
+    def test_pen_strokes_kept_without_a_3d_line(self):
+        rgb = np.full((60, 60, 3), (0.85, 0.65, 0.55), np.float32)
+        rgb[30:32, 15:45] = 0.05                       # a drawn mouth line
+        a = F.ink(rgb, np.zeros((60, 60), np.float32), cast=np.ones((60, 60), np.float32))
+        self.assertGreater(a[30, 30], 0.6)
+
+    def test_strand_lines_stop_at_the_face(self):
+        rgb = np.full((60, 60, 3), (0.62, 0.13, 0.12), np.float32)
+        rgb[:, ::6] = (0.5, 0.1, 0.1)
+        cast = np.ones((60, 60), np.float32)
+        skin = np.zeros((60, 60), np.float32)
+        skin[30:, :] = 1
+        strands = np.zeros((60, 60), np.float32)
+        strands[5:55, 20] = 1
+        a = F.ink(rgb, cast=cast, hair_lines=strands, skin=skin)
+        self.assertGreater(a[12, 20], 0.5)
+        self.assertLess(a[45, 20], 0.2)
+
+    def test_hair_recoloured_in_its_design_colour_with_cel_shadow(self):
+        rgb = np.full((60, 60, 3), (0.95, 0.25, 0.05), np.float32)   # neon orange-red from the redraw
+        rgb[:, 40:] *= 0.6                                             # its shaded side
+        hair = np.ones((60, 60), np.float32)
+        design = (0.62, 0.13, 0.12)
+        out, w = F.hair_cel(rgb, hair, design)
+        lit, shade = out[30, 10], out[30, 50]
+        self.assertLess(abs(float(F.hue(lit[None])[0]) - float(F.hue(np.array([design], np.float32))[0])), 6.0)
+        self.assertLess(lit[1], 0.25)                                  # the design's crimson, not neon orange
+        self.assertLess(shade.sum(), lit.sum() * 0.75)                 # a clear shadow tone
+        self.assertGreater(w.mean(), 0.9)
+
+    def test_black_hair_painted_cool_dark_grey(self):
+        rgb = np.full((40, 40, 3), 0.03, np.float32)
+        out, _ = F.hair_cel(rgb, np.ones((40, 40), np.float32), (0.03, 0.03, 0.03))
+        px = out[20, 20]
+        self.assertGreater(px.mean(), 0.1)
+        self.assertGreater(px[2], px[0])                              # cool, not brown
+
+    def test_hair_tone_from_albedo(self):
+        alb = np.zeros((20, 20, 3), np.float32); alb[:10] = (0.6, 0.1, 0.1)
+        hair = np.zeros((20, 20), np.float32); hair[:10] = 1
+        self.assertAlmostEqual(F.hair_tone(alb, hair)[0], 0.6, places=3)
+        self.assertIsNone(F.hair_tone(alb, np.zeros((20, 20), np.float32)))

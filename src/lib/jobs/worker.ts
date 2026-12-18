@@ -66,6 +66,23 @@ export async function resumeJob(id:string,fromStep?:number):Promise<JobRecord>{
  return updateJob(id,{status:"awaiting_step_approval",currentStep:step,approvedSteps,error:undefined,logs:[...job.logs,{at:new Date().toISOString(),level:"warn",message:"Resuming from step "+(step+1)+": "+(job.plan.steps[step]?.title||"")+". Approve it to run it again."}]});
 }
 
+/** "45 s", "3 min 12 s", "1 h 04 min". */
+export function formatDuration(secs:number){
+ const s=Math.max(0,Math.round(secs));
+ if(s<60)return s+" s";
+ if(s<3600)return Math.floor(s/60)+" min "+String(s%60).padStart(2,"0")+" s";
+ return Math.floor(s/3600)+" h "+String(Math.floor((s%3600)/60)).padStart(2,"0")+" min";
+}
+
+/** Working time of a finished job: each step's last run, summed (time spent waiting for approval is not counted). */
+export function timingSummary(job:Pick<JobRecord,"stepSeconds"|"plan">){
+ const t=job.stepSeconds||{};
+ const parts=job.plan.steps.map((_,i)=>t[i]===undefined?null:"step "+(i+1)+" "+formatDuration(t[i])).filter(Boolean);
+ if(!parts.length)return "";
+ const total=Object.values(t).reduce((a,b)=>a+b,0);
+ return "Working time "+formatDuration(total)+" ("+parts.join(", ")+"), not counting waits for approval.";
+}
+
 /** Persistent lock file prevents two local app processes from driving heavy studios simultaneously. */
 export async function runApprovedJob(id:string,approveCurrentStep=false):Promise<JobRecord>{
  await fs.mkdir(path.dirname(LOCK),{recursive:true});
@@ -106,13 +123,16 @@ export async function runApprovedJob(id:string,approveCurrentStep=false):Promise
     log:(message,level="info")=>appendLog(id,message,level),
     isCancelled:async()=>((await getJob(id))?.status==="cancelled"),
     addOutputs:async(kind,files)=>{const cur=await getJob(id);const outputs={...(cur?.outputs||{})};outputs[kind]=[...(outputs[kind]||[]),...files];await updateJob(id,{outputs});}};
+   const t0=Date.now();
    await driver.execute(context);
-   await appendLog(id,"Step "+(i+1)+" finished.");
-   await updateJob(id,{currentStep:i+1,progress:Math.round(((i+1)/job.plan.steps.length)*100)});
+   const secs=Math.round((Date.now()-t0)/1000);
+   await appendLog(id,"Step "+(i+1)+" finished in "+formatDuration(secs)+".");
+   const cur=await getJob(id);
+   await updateJob(id,{currentStep:i+1,progress:Math.round(((i+1)/job.plan.steps.length)*100),stepSeconds:{...(cur?.stepSeconds||{}),[i]:secs}});
   }
   const final=await getJob(id) as JobRecord;
   if(final.status==="cancelled")return final;
-  return updateJob(id,{status:"succeeded",progress:100,logs:[...final.logs,{at:new Date().toISOString(),level:"info",message:"All production steps completed."}]});
+  return updateJob(id,{status:"succeeded",progress:100,logs:[...final.logs,{at:new Date().toISOString(),level:"info",message:"All production steps completed. "+timingSummary(final)}]});
  }catch(e){
   const current=await getJob(id);
   if(current&&current.status!=="cancelled")return updateJob(id,{status:"failed",error:e instanceof Error?e.message:"Production job failed.",logs:[...current.logs,{at:new Date().toISOString(),level:"error",message:e instanceof Error?e.message:"Production job failed."}]});

@@ -109,13 +109,13 @@ export const LOCATIONS=["street","park","bedroom","living_room","kitchen","class
 export interface PanelHead{name:string;x:number;y:number;mouthX:number;mouthY:number;visible:boolean}
 export interface PanelEntry{index:number;lines:string|null;tone:string;flat:string;shot?:string;scene?:number;heads?:PanelHead[];line?:{speaker:string;text:string};style?:string;render?:string;mood?:string;
  /** Blender's character mask and one mask per character (manga/manhwa shots) */
- mask?:string;masks?:{name:string;file:string;skin?:string;coverage?:number}[];
+ mask?:string;masks?:{name:string;file:string;skin?:string;hair?:string;coverage?:number}[];
  /** the flat-colour (albedo) render and the full line art, set included (manhwa) */
  albedo?:string;linesFull?:string;hairLines?:string;
  location?:string;timeOfDay?:string;interior?:boolean;
  /** krita.redraw: the redrawn art (used by pages.compose instead of tone) and the Blender originals. */
  redraw?:string;redrawKeepLines?:boolean;blender?:{tone:string;lines:string|null}}
-type ShotOut={file:string;tone?:string;lines?:string|null;flat?:string;shot?:string;heads?:PanelHead[];line?:{speaker:string;text:string};style?:string;render?:string;mood?:string;mask?:string;masks?:{name:string;file:string;skin?:string;coverage?:number}[];albedo?:string;linesFull?:string;hairLines?:string};
+type ShotOut={file:string;tone?:string;lines?:string|null;flat?:string;shot?:string;heads?:PanelHead[];line?:{speaker:string;text:string};style?:string;render?:string;mood?:string;mask?:string;masks?:{name:string;file:string;skin?:string;hair?:string;coverage?:number}[];albedo?:string;linesFull?:string;hairLines?:string};
 async function appendPanels(context:DriverContext,shots:ShotOut[],where:{location?:string;timeOfDay?:string;interior?:boolean}={}){
  const dir=await ensureDir(path.join(context.workspace,"panels"));
  const manifest=path.join(dir,"panels.json");

@@ -421,6 +421,19 @@ def render_passes(scene, base, char_objs, placed=None):
                 bpy.ops.render.render(write_still=True)
             finally:
                 restore_materials(undo)
+            # hair pass: each character's hair (scalp cards, length shell, strands) white, all else black
+            hair_mats = {sl.material for p in placed for o in p["objs"] if o.name.startswith("BT_Hair")
+                         for sl in o.material_slots if sl.material}
+            hair_px = None
+            if hair_mats:
+                undo = swap_emission(mats, lambda m: (1, 1, 1, 1) if m in hair_mats else (0, 0, 0, 1))
+                try:
+                    hair_path = str(base) + "-hair.png"
+                    scene.render.filepath = hair_path
+                    bpy.ops.render.render(write_still=True)
+                finally:
+                    restore_materials(undo)
+                hair_px = read_png(hair_path)[..., :3].max(-1) > 0.5
             ids = read_png(ids_path)[..., :3]
             peak = ids.max(-1)
             hue = ids / N.np.maximum(peak, 1e-4)[..., None]
@@ -446,7 +459,13 @@ def render_passes(scene, base, char_objs, placed=None):
                 for f, a in ((path, m), (spath, sk)):
                     a = a.astype(N.np.float32)
                     write_png(f, N.np.dstack([a, a, a]))
-                files["masks"].append({"name": p["name"], "file": path, "skin": spath, "coverage": round(float(m.mean()), 4)})
+                entry = {"name": p["name"], "file": path, "skin": spath, "coverage": round(float(m.mean()), 4)}
+                if hair_px is not None and (hair_px & m).any():
+                    hpath = str(base) + f"-hair-{k + 1}.png"
+                    a = (hair_px & m & ~sk).astype(N.np.float32)
+                    write_png(hpath, N.np.dstack([a, a, a]))
+                    entry["hair"] = hpath
+                files["masks"].append(entry)
     finally:
         (scene.cycles.samples, scene.cycles.use_denoising, scene.render.use_freestyle, scene.world,
          scene.view_settings.view_transform, scene.view_settings.look, scene.view_settings.exposure) = saved

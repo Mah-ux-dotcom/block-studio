@@ -374,10 +374,10 @@ async function kritaRedraw(context:DriverContext){
  if(finishOn){
   const finDir=await ensureDir(path.join(context.workspace,"panels","finish"));
   const freq=path.join(finDir,"finish-request.json");
-  await writeJson(freq,{lineWeight:Number(o.redrawLineWeight)||1.25,saturation:1.12,panels:doc.panels.filter(x=>x.redraw).map(x=>({index:x.index,redraw:x.redraw,
+  await writeJson(freq,{lineWeight:Number(o.redrawLineWeight)||0.85,saturation:1.12,panels:doc.panels.filter(x=>x.redraw).map(x=>({index:x.index,redraw:x.redraw,
    lines:x.blender?.lines??null,out:path.join(finDir,"panel-"+String(x.index).padStart(2,"0")),
    // the characters' mask (cleaner background ink, bold outline) and each one's skin in their tone
-   cast:x.mask??null,tone:x.blender?.tone??null,albedo:x.albedo??null,linesFull:x.linesFull??null,hairLines:x.hairLines??null,shot:x.shot??null,skins:(x.masks||[]).filter(m=>m.skin).map(m=>({file:m.skin,mask:m.file,tone:skinColour(skinTone[m.name]),name:m.name}))}))});
+   cast:x.mask??null,tone:x.blender?.tone??null,albedo:x.albedo??null,linesFull:x.linesFull??null,hairLines:x.hairLines??null,shot:x.shot??null,skins:(x.masks||[]).filter(m=>m.skin).map(m=>({file:m.skin,mask:m.file,hair:m.hair??null,tone:skinColour(skinTone[m.name]),name:m.name}))}))});
   try{
    await runBlender(context,["--python",blenderScript("finish_panels.py"),"--",freq],"line and colour finishing",30*60*1000);
    const fr=await readJson<{ok:boolean;error?:string;panels?:{index:number;ink:string;colour:string;flats:string;shadow:string;highlight:string;finished:string;inkCoverage:number;skinCoverage?:number}[]}>(path.join(finDir,"finish-result.json"));

@@ -20,8 +20,8 @@ import numpy as np
 import npr_logic as N
 
 # line weights in pixels at 1280 px across, scaled with the image
-WEIGHT = {"BT_Ink_CastOuter": 3.0, "BT_Ink_CastInner": 1.6, "BT_Ink_Set": 2.0}
-HAIR_WEIGHT = 1.3  # strand flow lines: finer than the outline
+WEIGHT = {"BT_Ink_CastOuter": 2.2, "BT_Ink_CastInner": 1.1, "BT_Ink_Set": 1.4}
+HAIR_WEIGHT = 0.9  # strand flow lines: finer than the outline
 
 
 def _lineart_object(scene, name, collection, invert, contour, detail):

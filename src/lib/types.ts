@@ -13,4 +13,6 @@ export interface JobRecord {
   logs: { at: string; level: "info" | "warn" | "error"; message: string }[];
   createdAt: string; updatedAt: string; error?: string;
  outputs?: Record<string, string[]>;
+  /** Seconds each step took the last time it ran (index = step), not counting waits for approval. */
+  stepSeconds?: Record<number, number>;
 }

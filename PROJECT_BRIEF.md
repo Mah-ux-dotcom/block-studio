@@ -14,6 +14,19 @@ The goal is to automate repetitive, time-consuming production steps for:
 
 Target: Windows 11, 16 GB RAM, integrated graphics. Local-first and $0 by default; no mandatory paid APIs, subscriptions, or cloud dependency. Ollama is the preferred optional local planning model. Third-party services such as ElevenLabs may be enabled explicitly by the user and must be clearly marked as external/credential-dependent rather than silently required.
 
+## Studio context: AJA Studio (from the owner's planning documents, December 2026)
+
+Blockstudio is the production system of **AJA Studio**, an independent creative studio and publisher of its own original stories. The stories come first; Blockstudio exists to make producing them organised and repeatable.
+
+- **Not a generative-AI product at its core.** Story, acting, composition, pacing, designs and final approval are human decisions. Automation handles set-up, organisation, conversion and repetitive tasks. In manga/manhwa mode, Blender builds the scene (set and characters), renders it and draws its line art. Krita or Clip Studio Paint are for drawing, linework, panels, lettering and polish. The optional AI redraw is a styling pass on top of Blender's work. It is not the source of the picture: colour, line art and shading are taken from Blender wherever possible, and every pass stays a separate, editable layer.
+- **Local-first and low-cost:** runs on the creator's own Windows PC, with no paid APIs or subscriptions.
+- **Modular modes:** Roblox, manga, manhwa and custom. A failure in one integration must not block the rest of the creative work.
+- **Success measure:** Blockstudio reliably helps finish real pages. Each feature is tested on a real project, recording whether it saves time or improves consistency.
+- **Slate** (development properties; order may change): The Crew, The Overlap, GEVAN, Kaival & Weift, Kyouya & Ren vs. Magatsu, ORENDA, HORIZON.
+  - **Phase 1:** The Overlap's first ten pages, as the proof-of-execution sample.
+  - **The Crew:** a grounded crime-syndicate manhwa saga set across Japan, Korea and Italy. It has a mostly adult male cast (five orphans raised by a drug lord; syndicate heads, politicians, generals), suits and street clothes, night cities and interiors, and fights without magic. This makes tall figures, black hair, dark clothing that keeps its form, interiors and clean line art at any distance everyday needs, not edge cases.
+- **All changes are generic:** they must work for any character, set, shot or mood, never tuned to one test cast.
+
 ## Core creative workflows
 
 ### A. Manga / manhwa: Blender → Clip Studio Paint or Krita

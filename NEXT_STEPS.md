@@ -61,6 +61,7 @@ npm run dev         # open http://127.0.0.1:3000
 9. Download `vae-ft-mse-840000-ema-pruned.safetensors` (Hugging Face, stabilityai/sd-vae-ft-mse-original) into the server's `models/vae` folder. The log line "Redrawing … + vae-ft-mse…" confirms it is used; without it white clothes can get lime-green blotches.
 10. Wide shots log "N small face(s) … redrawn close up". If a job stops (app closed, PC restarted), open Production queue: the job says *Interrupted*; press **Resume from step N**.
 11. Wide shots stay sharp: the set's arches, tiles and trim keep their lines in the finished panel (not a blurred photo). Standing characters' hands hang relaxed, fingers together, thumb along the index finger. Resuming from step 1 still gives the story's panel count (no duplicates).
+12. Characters built in manhwa/manga mode are about 8 heads tall with long legs (rebuild older characters to get this). In a wide shot each figure keeps a firm outline and its arm/torso/leg lines; faces far away stay simple. Black clothing shows its folds and shadow shapes instead of a flat black.
 
 ## 3c. Imported backgrounds (sets)
 1. Download a scene: a furnished room or building from **Sketchfab** (filter "Downloadable"; many are CC-BY, credit the author), **BlenderKit** (save the scene as a .blend), **Poly Haven** (free CC0 models), CGTrader, or anywhere else. Formats: .blend, .glb/.gltf, .fbx, .obj, .usd, .dae, or a .zip of one.

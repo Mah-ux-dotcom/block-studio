@@ -209,6 +209,20 @@ class CleanRound4(unittest.TestCase):
         self.assertGreater(lit_side, 0.1)                      # painted dark grey, not flat black
         self.assertGreater(lit_side - shadow_side, 0.05)       # and a visible shadow step
 
+    def test_hair_strands_inked_over_soft_painted_strands(self):
+        rng = np.random.default_rng(3)
+        rgb = np.zeros((60, 60, 3), np.float32)
+        rgb[...] = (0.75, 0.15, 0.1)                                   # red hair...
+        rgb[:, ::6] = (0.62, 0.12, 0.08)                               # ...with soft painted strands
+        rgb += rng.normal(0, 0.01, rgb.shape).astype(np.float32)
+        cast = np.ones((60, 60), np.float32)
+        strands = np.zeros((60, 60), np.float32)
+        strands[10:50, 30] = 1                                         # one 3D strand line
+        without = F.ink(rgb, cast=cast)
+        with_h = F.ink(rgb, cast=cast, hair_lines=strands)
+        self.assertGreater(with_h[30, 30], 0.6)
+        self.assertGreater(with_h[30, 30], without[30, 30] + 0.3)
+
     def test_scene_lines_ink_the_background(self):
         rgb = np.full((80, 80, 3), 0.7, np.float32)
         rgb[:, 40:] = 0.55                        # a soft painted wall edge

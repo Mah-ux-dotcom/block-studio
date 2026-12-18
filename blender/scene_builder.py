@@ -471,8 +471,13 @@ def comic_layers(scene, cam, base, placed, report, i):
     mask = N.luminance(read_png(files["mask"])[..., :3])
     try:
         objs = LA.setup(scene, [p["rig"].users_collection[0] for p in placed])
-        cov, n = LA.draw(scene, cam, objs, mask, seed=i)
+        cov, n, hair_cov = LA.draw(scene, cam, objs, mask, seed=i)
         report.setdefault("lineArt", []).append({"shot": i, "strokes": n})
+        if hair_cov.max() > 0:
+            hl = N.np.zeros(hair_cov.shape + (4,), dtype=N.np.float32)
+            hl[..., 3] = hair_cov
+            files["hairLines"] = str(base) + "-hairlines.png"
+            write_png(files["hairLines"], hl)
     except Exception as exc:  # Line Art unavailable: fall back to the cast silhouette only
         report["warnings"].append(f"Shot {i}: Line Art failed ({exc}); only character outlines were inked.")
         cov = N.silhouette(mask, 2.6 * max(mask.shape) / 1280)
@@ -664,8 +669,12 @@ def main():
         scene = bpy.context.scene
         scene.render.engine = "CYCLES"
         scene.cycles.device = "CPU"
-        scene.cycles.samples = {"draft": 24, "standard": 64, "high": 160, "maximum": 300}.get(cfg.get("quality"), 64)
+        # the colour render is redrawn and cel-shaded afterwards, so draft/standard need few samples once
+        # denoised (12 vs 24 measured identical to the eye, half the time); high/maximum keep more
+        scene.cycles.samples = {"draft": 12, "standard": 32, "high": 160, "maximum": 300}.get(cfg.get("quality"), 32)
         scene.cycles.use_denoising = True
+        if cfg.get("quality") in ("draft", "standard", None):
+            scene.cycles.max_bounces, scene.cycles.diffuse_bounces, scene.cycles.glossy_bounces = 6, 2, 2
         # exteriors in daylight are much brighter than rooms; keep them out of the white
         scene.view_settings.exposure = -1.0 if (not loc.interior and tod == "day") else 0.0
         scene.render.resolution_x = int(cfg.get("width", 1280))

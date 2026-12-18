@@ -118,7 +118,7 @@ def drop_small(alpha, min_area, cut=0.35):
 
 
 def ink(rgb, contour=None, strength=1.0, sigma=0.9, k=1.6, threshold=0.016, min_density=0.18, weight=1.25,
-        cast=None, min_area=None, scene_lines=None, cast_detail=0.00001, scene_agree=0.15):
+        cast=None, min_area=None, scene_lines=None, cast_detail=0.00001, scene_agree=0.15, hair_lines=None):
     """Line art from a painting: dark edges (difference of Gaussians on the luminance), soft-thresholded
     into ink, isolated specks removed. `contour` (0..1 alpha, e.g. Blender's lines) is merged in.
     `cast` (0..1, the characters' mask): outside it, on the background, only clear edges are inked and
@@ -162,6 +162,14 @@ def ink(rgb, contour=None, strength=1.0, sigma=0.9, k=1.6, threshold=0.016, min_
         agree = N.smoothstep(0.15, 0.35, gauss(near, 6.0))
         sl = np.clip(scene_lines, 0, 1) * agree * bg
         alpha = np.maximum(alpha, sl)
+    if hair_lines is not None:
+        # hair strand lines from the 3D strands: the redraw paints strands as soft colour strokes along the
+        # same flow (red on red is no hard edge), so a strand line is inked wherever the painted hair has
+        # some texture near it, inside the characters only
+        near = N.smoothstep(threshold * 0.05, threshold * 0.25, gauss(edge, 3.0) * 1.8)
+        agree = N.smoothstep(0.1, 0.3, gauss(near, 6.0))
+        inside = 1.0 - bg if cast is not None else 1.0
+        alpha = np.maximum(alpha, np.clip(hair_lines, 0, 1) * agree * inside)
     if cast is not None:
         # outer contour: the mask's edge, a little heavier than the inner lines (as in webtoon panels)
         m = np.clip(cast, 0, 1)

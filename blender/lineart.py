@@ -198,7 +198,9 @@ def hair_strokes(scene, cam, depsgraph, project, W, H, k, seed=7):
 
 
 def draw(scene, cam, objs, mask=None, seed=7):
-    """Ink coverage (H x W, 0..1) of the Line Art strokes seen by `cam`, plus the cast silhouette."""
+    """Ink coverage (H x W, 0..1) of the Line Art strokes seen by `cam`, plus the cast silhouette; also
+    returns the stroke count and the hair strands' coverage alone (the finishing pass inks those more
+    readily, since a painted strand is a soft colour stroke, not a hard edge)."""
     depsgraph = bpy.context.evaluated_depsgraph_get()
     depsgraph.update()
     W, H = scene.render.resolution_x, scene.render.resolution_y
@@ -241,6 +243,7 @@ def draw(scene, cam, objs, mask=None, seed=7):
         hair = []
     strokes += hair
     cov = N.draw_strokes(H, W, strokes)
+    hair_cov = N.draw_strokes(H, W, hair) if hair else np.zeros((H, W), np.float32)
     if mask is not None:
         cov = np.maximum(cov, N.silhouette(mask, WEIGHT["BT_Ink_CastOuter"] * k))
-    return cov, len(strokes)
+    return cov, len(strokes), hair_cov

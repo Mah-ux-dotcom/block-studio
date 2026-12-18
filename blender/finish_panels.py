@@ -80,8 +80,14 @@ def finish(panel, opts):
         fl = read_png(panel["linesFull"])
         if fl.shape[:2] == rgb.shape[:2]:
             scene_lines = fl[..., 3]
+    hair_lines = None
+    if panel.get("hairLines") and Path(panel["hairLines"]).exists():
+        hl = read_png(panel["hairLines"])
+        if hl.shape[:2] == rgb.shape[:2]:
+            hair_lines = hl[..., 3]
     weight, detail = F.shot_ink(panel.get("shot"), float(opts.get("lineWeight", 1.25)))
-    ink = F.ink(rgb, contour, weight=weight, cast=cast, scene_lines=scene_lines, cast_detail=detail)
+    ink = F.ink(rgb, contour, weight=weight, cast=cast, scene_lines=scene_lines, cast_detail=detail,
+                hair_lines=hair_lines)
     colour = F.clean_colour(rgb, saturation=float(opts.get("saturation", 1.12)))
     colour = F.clean_background(colour, cast)
     albedo = None

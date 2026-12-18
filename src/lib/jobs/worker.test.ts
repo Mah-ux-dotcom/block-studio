@@ -14,3 +14,9 @@ test("a finished job reports its working time per step, without approval waits",
  assert.match(s, /^Working time 10 min 20 s \(step 1 3 min 20 s, step 2 6 min 40 s, step 3 20 s\)/);
  assert.equal(timingSummary({ plan, stepSeconds: undefined }), "");
 });
+
+test("approve all covers every remaining step except destructive ones", async () => {
+ const { unattendedSteps } = await import("./worker");
+ const plan = { steps: [{ destructive: false }, { destructive: false }, { destructive: true }, { destructive: false }] } as never;
+ assert.deepEqual(unattendedSteps({ plan, currentStep: 1, approvedSteps: [0] }), [0, 1, 3]);
+});

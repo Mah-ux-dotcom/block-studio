@@ -66,6 +66,22 @@ export async function resumeJob(id:string,fromStep?:number):Promise<JobRecord>{
  return updateJob(id,{status:"awaiting_step_approval",currentStep:step,approvedSteps,error:undefined,logs:[...job.logs,{at:new Date().toISOString(),level:"warn",message:"Resuming from step "+(step+1)+": "+(job.plan.steps[step]?.title||"")+". Approve it to run it again."}]});
 }
 
+/** Steps an "approve all" covers: every remaining step except destructive ones, which still pause. */
+export function unattendedSteps(job:Pick<JobRecord,"plan"|"currentStep"|"approvedSteps">){
+ const all=job.plan.steps.map((s,i)=>({s,i})).filter(({s,i})=>i>=job.currentStep&&!s.destructive).map(({i})=>i);
+ return Array.from(new Set([...(job.approvedSteps||[]),...all])).sort((a,b)=>a-b);
+}
+
+/** Approve the plan and every remaining non-destructive step at once, so the job runs to the end unattended (overnight). */
+export async function approveAll(id:string){
+ const job=await getJob(id);if(!job)throw new Error("Job not found.");
+ if(job.status!=="awaiting_approval"&&job.status!=="awaiting_step_approval")throw new Error("Job is not waiting for approval.");
+ const approvedSteps=unattendedSteps(job);
+ const held=job.plan.steps.filter((s,i)=>i>=job.currentStep&&s.destructive).length;
+ await updateJob(id,{approvedSteps,logs:[...job.logs,{at:new Date().toISOString(),level:"info",message:"Approved all remaining steps: the job runs to the end without stopping"+(held?" (except "+held+" destructive step(s), which still ask first)":"")+"."}]});
+ return runApprovedJob(id,job.status==="awaiting_step_approval");
+}
+
 /** "45 s", "3 min 12 s", "1 h 04 min". */
 export function formatDuration(secs:number){
  const s=Math.max(0,Math.round(secs));

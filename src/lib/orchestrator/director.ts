@@ -14,6 +14,7 @@ import type { IntegrationId, WorkspaceMode } from "../types";
 import type { StepInput } from "./planner";
 import { readCues, type Angle, type Mood, type ShotKind } from "./cues";
 import { setIn } from "../sets/library";
+import { isEpisodeScript, parseEpisodeScript } from "./script";
 
 export const LOCATION_WORDS:[string,RegExp][]=[
  ["hallway",/\b(hallway|corridor|lockers?)\b/],
@@ -35,12 +36,15 @@ const NOT_NAMES=new Set(["The","A","An","In","At","On","Then","Later","She","He"
  "My","Your","Panel","Page","Chapter","Episode","Manga","Manhwa","Roblox","Blender","Krita","Clip","Studio","Piper","FFmpeg","Both","Everyone",
  "Nobody","Someone","One","Two","Three","Hello","Hi","Hey","Yes","No","Okay","Ok","Please","Thanks","Thank","Oh","Wow","Good","Sorry","What","Why","How","Where","Who"]);
 
-export interface Beat{at:number;line?:{speaker:string;text:string};shot?:ShotKind;angle?:Angle;mood?:Mood;target?:string;together?:boolean}
+export interface Beat{at:number;line?:{speaker:string;text:string};shot?:ShotKind;angle?:Angle;mood?:Mood;target?:string;together?:boolean;
+ caption?:string;sfx?:string}
 export interface DirectedScene{preset:string;timeOfDay:"day"|"dusk"|"night";characters:string[];lines:{speaker:string;text:string}[];text:string;
  /** an imported background (set id) rather than a generated location */
  imported?:boolean;interior?:boolean;
  /** dialogue and written camera directions, in prompt order */
- beats?:Beat[]}
+ beats?:Beat[];
+ /** written as an episode script: every panel is explicit (no automatic establishing shot, no panel cap) */
+ script?:boolean}
 export interface SetRef{id:string;name:string;aliases:string[];interior?:boolean}
 export interface DirectorResult{
  summary:string;
@@ -135,6 +139,7 @@ export function direct(input:{prompt:string;mode:WorkspaceMode;allowed:Integrati
  const notes:string[]=[];
  const has=(id:IntegrationId)=>allowed.includes(id);
  const globalTime=timeOf(prompt.replace(QUOTE," "),"day");
+ if(isEpisodeScript(prompt))return planSteps(input,readScript(input,notes),notes);
 
  // ---- characters
  const characters:{name:string;id:string;isNew:boolean}[]=[];const newCharacters:CharacterSpec[]=[];
@@ -235,6 +240,66 @@ export function direct(input:{prompt:string;mode:WorkspaceMode;allowed:Integrati
  for(const sc of scenes)if(!sc.characters.length)sc.characters=characters.map(c=>c.name);
  notes.push(...cueNotes);
  for(const sc of scenes)notes.push("Scene: "+(sc.imported?"imported set ":"")+sc.preset.replace("_"," ")+" ("+sc.timeOfDay+") with "+(sc.characters.join(", ")||"no characters")+(sc.lines.length?", "+sc.lines.length+" line(s) of dialogue":"")+".");
+ return planSteps(input,{characters,newCharacters,lines,scenes},notes);
+}
+
+interface Read{characters:{name:string;id:string;isNew:boolean}[];newCharacters:CharacterSpec[];lines:{speaker:string;text:string}[];scenes:DirectedScene[]}
+
+/** An episode script: characters from CAST lines, speakers and saved names; one scene per SCENE heading. */
+function readScript(input:{prompt:string;saved:CharacterSpec[];sets?:SetRef[]},notes:string[]):Read{
+ const sets=input.sets||[];
+ const script=parseEpisodeScript(input.prompt,input.saved.map(s=>s.name));
+ const characters:Read["characters"]=[];const newCharacters:CharacterSpec[]=[];
+ const add=(name:string,description:string)=>{
+  if(characters.some(c=>c.name.toLowerCase()===name.toLowerCase()))return;
+  const saved=input.saved.find(s=>s.name.toLowerCase()===name.toLowerCase());
+  if(saved&&!description){characters.push({name:saved.name,id:saved.id,isNew:false});notes.push("Using saved character "+saved.name+".");return;}
+  const spec=parseCharacterSpec(description||"a person",undefined);spec.name=name;
+  if(saved){spec.id=saved.id;spec.revision=saved.revision+1;notes.push("Updating saved character "+name+" from the script's cast list: "+description+".");}
+  else if(description)notes.push("New character "+name+": "+description+".");
+  else notes.push(name+" speaks but is not in the cast list or saved characters; created with default looks. Add \"CAST: "+name+" - a tall man with short black hair\" to control how they look.");
+  newCharacters.push(spec);characters.push({name,id:spec.id,isNew:true});
+ };
+ for(const c of script.cast)add(c.name,c.description);
+ const mentioned=(t:string)=>input.saved.filter(s=>s.name&&new RegExp("\\b"+s.name.replace(/[^A-Za-z0-9 ]/g,"")+"\\b","i").test(t));
+ for(const sc of script.scenes)for(const p of sc.panels){
+  if(p.line)add(p.line.speaker,"");
+  for(const s of mentioned(p.text))add(s.name,"");
+ }
+ const scenes:DirectedScene[]=[];let prev="street";
+ script.scenes.forEach((sc,i)=>{
+  const all=sc.heading+" "+sc.panels.map(p=>p.text).join(" ");
+  const where=locationOf(sc.heading,sets)||locationOf(all,sets);
+  if(!where)notes.push("Scene "+(i+1)+" (\""+(sc.heading||"no heading")+"\"): no known place; "+(i?"kept the previous one":"staged on a street")+". Use a place word or an imported set's name.");
+  const preset=where||prev;prev=preset;
+  const set=sets.find(x=>x.id===preset);
+  const cast:string[]=[];
+  for(const p of sc.panels){
+   for(const n of [p.line?.speaker,p.target].filter((x):x is string=>!!x))if(!cast.includes(n))cast.push(n);
+   for(const c of characters)if(new RegExp("\\b"+c.name+"\\b","i").test(p.text)&&!cast.includes(c.name))cast.push(c.name);
+  }
+  // "both of them", "they", "together": the people already on screen come along into the new scene
+  const prevCast=scenes[scenes.length-1]?.characters||[];
+  if(sc.panels.some(p=>p.together||/\b(they|both|together|the two|everyone)\b/i.test(p.text)))for(const n of prevCast)if(!cast.includes(n))cast.push(n);
+  const beats:Beat[]=sc.panels.map((p,k)=>({at:k,...(p.line?{line:p.line}:{}),...(p.shot?{shot:p.shot}:{}),...(p.angle?{angle:p.angle}:{}),
+   ...(p.mood?{mood:p.mood}:{}),...(p.target?{target:p.target}:{}),...(p.together?{together:true}:{}),...(p.caption?{caption:p.caption}:{}),...(p.sfx?{sfx:p.sfx}:{})}));
+  scenes.push({preset,timeOfDay:timeOf(all.replace(QUOTE," ").toLowerCase(),"day"),characters:cast,lines:sc.panels.filter(p=>p.line).map(p=>p.line!),text:all,beats,script:true,
+   ...(set?{imported:true,interior:!!set.interior}:{})});
+ });
+ if(script.title)notes.push("Episode: "+script.title+".");
+ const panels=scenes.reduce((a,s)=>a+(s.beats?.length||0),0);
+ notes.push("Read as an episode script: "+scenes.length+" scene(s), "+panels+" panel(s).");
+ const capt=script.scenes.flatMap(s=>s.panels).filter(p=>p.caption||p.sfx).length;
+ if(capt)notes.push(capt+" caption/SFX note(s) kept with their panels; drawn lettering for them is not built yet (roadmap M6).");
+ return {characters,newCharacters,lines:scenes.flatMap(s=>s.lines),scenes};
+}
+
+function planSteps(input:{prompt:string;mode:WorkspaceMode;allowed:IntegrationId[];saved:CharacterSpec[];built:Set<string>;redraw?:boolean;sets?:SetRef[]},
+ read:Read,notes:string[]):DirectorResult{
+ const {mode,allowed}=input;
+ const has=(id:IntegrationId)=>allowed.includes(id);
+ const {characters,newCharacters,lines,scenes}=read;
+ const byName=(n:string)=>characters.find(c=>c.name.toLowerCase()===n.toLowerCase());
 
  // ---- steps: three finished productions
  //  roblox:        voices -> Blender-rendered animation per scene -> finished MP4; Roblox Studio cutscene per scene
@@ -254,17 +319,19 @@ export function direct(input:{prompt:string;mode:WorkspaceMode;allowed:Integrati
   }
   scenes.forEach((sc,i)=>{
    const cast=castOf(sc);
-   const shots:{shot:string;target:number|null;yaw:number;angle?:string;line?:{speaker:string;text:string};mood?:string}[]=[];
-   const beats=(sc.beats||[]).slice(0,16);
-   if(cast.length&&!(beats[0]&&beats[0].shot==="wide"&&!beats[0].line))shots.push({shot:"wide",target:null,yaw:0});
+   type Shot={shot:string;target:number|null;yaw:number;angle?:string;line?:{speaker:string;text:string};mood?:string;caption?:string;sfx?:string};
+   const shots:Shot[]=[];
+   // a prose prompt gets at most 16 shots and an establishing shot; a script's panels are taken as written
+   const beats=sc.script?(sc.beats||[]):(sc.beats||[]).slice(0,16);
+   if(!sc.script&&cast.length&&!(beats[0]&&beats[0].shot==="wide"&&!beats[0].line))shots.push({shot:"wide",target:null,yaw:0});
    if(beats.length){
     let k=0;
     for(const b of beats){
      const who=b.target||b.line?.speaker;const idx=who?cast.findIndex(c=>c.name===who):-1;
-     const kind=b.shot||(k%3===2?"medium":"close");
-     const shot:{shot:string;target:number|null;yaw:number;angle?:string;line?:{speaker:string;text:string};mood?:string}=
-      {shot:kind,target:kind==="wide"&&(b.together||idx<0)?null:Math.max(0,idx),yaw:k%2?-15:15};
+     const kind=b.shot||(sc.script&&!b.line&&!b.target?"wide":k%3===2?"medium":"close");
+     const shot:Shot={shot:kind,target:kind==="wide"&&(b.together||idx<0)?null:Math.max(0,idx),yaw:k%2?-15:15};
      if(b.angle)shot.angle=b.angle;if(b.mood)shot.mood=b.mood;if(b.line)shot.line=b.line;
+     if(b.caption)shot.caption=b.caption;if(b.sfx)shot.sfx=b.sfx;
      shots.push(shot);k++;
     }
    }else{

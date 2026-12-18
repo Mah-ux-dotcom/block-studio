@@ -27,8 +27,8 @@ const MOOD: [Mood, RegExp][] = [
  ["scared", /\b(?:scared|afraid|terrified|frightened|fearful(?:ly)?)\b/i],
  ["sad", /\b(?:sad|sadly|upset|heartbroken|gloomy|downcast)\b/i],
  ["nervous", /\b(?:nervous(?:ly)?|anxious(?:ly)?|worried|hesitant(?:ly)?|awkward(?:ly)?)\b/i],
- ["smiling", /\b(?:smile|smiles|smiling|smiled|grins?|grinning|happy|happily|cheerful(?:ly)?|beams?|beaming)\b/i],
- ["serious", /\b(?:serious(?:ly)?|stern(?:ly)?|calm(?:ly)?)\b/i],
+ ["smiling", /\b(?:smile|smiles|smiling|smiled|smirks?|smirking|grins?|grinning|happy|happily|cheerful(?:ly)?|beams?|beaming)\b/i],
+ ["serious", /\b(?:serious(?:ly)?|stern(?:ly)?|calm(?:ly)?|cold(?:ly)?|blank(?:ly)?|expressionless|flatly|quiet(?:ly)?)\b/i],
 ];
 
 export function shotCue(text: string): ShotKind | null { for (const [k, re] of SHOT) if (re.test(text)) return k; return null; }

@@ -1,0 +1,63 @@
+# Roadmap: weekly releases with Blockstudio
+
+**The goal, in the owner's words:** Blockstudio takes 70–90% of the work off the creator's hands, so that AJA Studio can release
+1. a **weekly manhwa episode** (The Crew first; The Overlap's ten pages as the first sample), and
+2. regular **Roblox animation stories** for a social media channel (vertical shorts).
+
+The creator stays the director and the finishing artist. Blockstudio drafts; the creator approves, fixes and polishes. See PROJECT_BRIEF.md, "Studio context".
+
+## What "70–90% of the work" means, in numbers
+
+| | Manhwa episode | Roblox short |
+|---|---|---|
+| Size | 50–80 panels | 30–90 s, 9:16, 4–12 lines of dialogue |
+| Creator's input | the episode script (scenes, panels, dialogue) | the story script |
+| Machine time | overnight, unattended (target: ≤ 8 h for 60 panels on the creator's PC) | ≤ 1 h per short |
+| Creator's finishing | ≤ 15 min per panel → 10–15 h per episode | ≤ 30 min per short (check, trim, post) |
+| Buffer before launch | 5–10 episodes finished | 6–10 shorts finished |
+
+A milestone is done only when it has been tested on a real script (not the Kai/Mara test scene), and when it measurably saves time.
+
+## Milestones
+
+Status: ✅ done · 🟡 partly · ⬜ not started
+
+### Shared foundations
+| # | Milestone | Status |
+|---|---|---|
+| F1 | **Episode scripts:** a structured script (scenes, panels, dialogue, captions) becomes a whole episode plan, with no cap on panels per scene. One format is used for manhwa and Roblox. | ✅ round 12 (tested: 2 scenes, 5 panels) |
+| F2 | **Unattended runs:** approve a job once and it runs to the end overnight. A failed panel doesn't stop the rest, and you get a morning report of what to check. | 🟡 round 12: approve once, waits for the AI server; one failed panel still stops the step |
+| F3 | **Step timings** in the job log, measured on the creator's own PC. | ✅ round 11 |
+| F4 | **Redo one panel or shot** without redoing the episode (redraw cache, per-panel rerun). | 🟡 cache done; per-panel rerun not started |
+| F5 | **First run on the creator's Windows PC** (Blender, MPFB, Krita AI server, Piper, FFmpeg), with timings recorded. | ⬜ needs the creator |
+
+### Manhwa
+| # | Milestone | Status |
+|---|---|---|
+| M1 | **The Crew's cast** built once from the story bible: Jake, Park Min Jay, James Park, Peter, Baek Ho, Renji Park, Taryu Kim, the Drug Lord and others, with their outfits (suits, coats, street clothes). | ⬜ |
+| M2 | **Same face every panel:** each main character keeps the same face from panel to panel and week to week, through a per-character reference for the AI pass and fixed 3D designs. | ⬜ hardest |
+| M3 | **Pose library:** walking, sitting, leaning, threatening, fight stances, punch, kick, hit reaction, grapple, fallen; chosen from the script's words. | ⬜ |
+| M4 | **Facial expressions** in Blender (MPFB face targets): anger, smirk, cold stare, shock, pain, laughing. They drive the drawing pass, so the AI doesn't guess them. | ⬜ |
+| M5 | **Recurring sets:** prison, pharmaceutical office, party HQ, night streets in Tokyo and Seoul, Italian villa, car interior. Imported once, reused every week. | 🟡 import works |
+| M6 | **Captions, SFX lettering and speed lines** in the composed strip. | ⬜ |
+| M7 | **Webtoon export:** strip slices at platform sizes, plus a thumbnail. | ⬜ |
+| M8 | **Finishing quality:** selective ink, skin and hair cel shading, clean backgrounds. Fix the remaining weak spots (large greyish face shadows), and night and rain lighting. | 🟡 round 11 |
+
+### Roblox stories for social media
+| # | Milestone | Status |
+|---|---|---|
+| R1 | Voices, a Blender-rendered Roblox-style animation and a finished MP4 with subtitles. | ✅ |
+| R2 | **Vertical shorts by default:** 9:16, large burned-in captions, a hook in the first 2 s, a 30–90 s pacing target. | 🟡 vertical framing exists |
+| R3 | **More acting:** emotes, walking between marks, sitting, reactions, simple fights. | ⬜ |
+| R4 | **Music and sound effects** under the dialogue (a local library, ducked under the voices). | ⬜ |
+| R5 | **Series continuity:** recurring characters, intro and outro, and episode numbering. | ⬜ |
+| R6 | **Posting kit:** a title, description, hashtags and thumbnail per short. Posting itself stays manual (no paid APIs or account automation). | 🟡 cover exists |
+| R7 | **Better voices:** pick from Piper's local voices per character; check the pacing. | 🟡 |
+
+## Order of work
+1. F1 + F2: a whole episode from one script, overnight. Everything else builds on this.
+2. M1 + M3 + M4: The Crew's cast, poses and expressions.
+3. R2 + R4 + R6: the Roblox shorts format for the channel (small steps, so it can launch early).
+4. M2: consistent faces.
+5. M5–M7: sets, lettering, export.
+6. F5 runs as soon as the creator can run Blockstudio on their PC. Its timings decide whether weekly manhwa is realistic now or after more speed work.

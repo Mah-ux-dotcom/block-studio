@@ -272,7 +272,15 @@ async function kritaRedraw(context:DriverContext){
  if(!doc.panels.length)throw new Error("krita.redraw: the job has no panels.");
  const mode:ComicMode=p.layout==="manhwa"||(!p.layout&&context.job.plan.mode==="manhwa")?"manhwa":"manga";
  const client=new ComfyClient(String(p.comfyUrl||o.comfyUrl||"http://127.0.0.1:8188"));
- await client.ping();
+ // an unattended (overnight) run should survive the AI server starting late or restarting: wait for it
+ for(let attempt=1;;attempt++){
+  try{await client.ping();break;}
+  catch(e){
+   if(attempt>=7||await context.isCancelled())throw e;
+   await context.log("Krita's AI server is not answering yet (attempt "+attempt+" of 7); trying again in 30 s.","warn");
+   await new Promise(r=>setTimeout(r,30000));
+  }
+ }
  const checkpoint=pickModel(await client.options("CheckpointLoaderSimple","ckpt_name"),String(p.checkpoint||o.redrawCheckpoint||"")||undefined,
   ["anime","manhwa","manga","webtoon","anything","counterfeit","meina","illustrious","dreamshaper"]);
  if(!checkpoint)throw new Error("ComfyUI has no checkpoint installed. In Krita: AI Image Generation docker → Configure → Styles, or put a .safetensors model in ComfyUI/models/checkpoints.");

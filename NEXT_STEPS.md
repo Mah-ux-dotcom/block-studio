@@ -78,6 +78,30 @@ npm run dev         # open http://127.0.0.1:3000
 - Places: a built-in location word (cafe, classroom, street...) or the name of an imported set. "That evening / at night / at dusk" sets the time.
 The plan lists every direction it read; check it before approving.
 
+## 3e. Writing a whole episode as a script (manhwa, manga or Roblox)
+For anything longer than a few panels, write a script; the director recognises it by its headings. One panel or line per line:
+```
+EPISODE 1: The Release
+CAST: Jake - a tall man with short black hair, black suit, white shirt
+CAST: Jay - a tall slim man with short black hair, grey suit
+
+SCENE: street outside the prison, dawn          (or INT. OFFICE - NIGHT / EXT. STREET - DAY)
+PANEL 1: Wide shot. The gate opens and Jake walks out.
+PANEL 2: Close-up of Jake from below, smirking.
+JAKE: Took you long enough.
+JAY (coldly): "Get in the car."
+CAPTION: Tokyo. Three years later.
+SFX: CLANG
+```
+- **CAST** lines describe new characters, or update saved ones. Saved characters only need their name.
+- **SCENE** starts a new place. Use a place word (office, street, cafe...) or an imported background's name. Time words (night, dusk, dawn) set the light.
+- **PANEL** (also `P3:` or `3.`) describes one panel. Its shot, angle, mood and who it's on come from the same words as in prose ("close-up of Jake", "from below", "smirking"). A wide shot that names several people frames them all.
+- **NAME: line**. Write the name in capitals, or use a saved character's name. A mood goes in brackets: `JAY (coldly):`. A line belongs to the panel above it. A line with no panel, or a second line in the same panel, gets its own panel framed on the speaker (one balloon per panel for now).
+- **CAPTION** and **SFX** are kept with their panel; drawing them on the page is roadmap M6.
+- Every panel is taken as written: no establishing shot is added, and there is no panel limit.
+
+Then, in the Job queue, **Approve all and run**: the job runs to the end without stopping (destructive steps still ask), which suits an overnight episode. The log ends with the working time per step.
+
 ## 4. Send back
 - Any failed stage text from the job logs or `character-stage-report.json`.
 - The probe report `data/characters/probes/<job>/character-stage-report.json`.

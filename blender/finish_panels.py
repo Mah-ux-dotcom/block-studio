@@ -151,7 +151,8 @@ def finish(panel, opts):
                 region = hm * (1 - np.clip(F.gauss(sm, 2.0) * 3, 0, 1))
             body = gray(sk.get("mask"), rgb.shape)
             colour, lines = F.hair_draw(colour, region, tone_c, (head[1] * h, head[0] * w), (mouth[1] * h, mouth[0] * w),
-                                        light_dir=F.light_direction(light_img, body), seed=int(panel["index"]) * 31 + i)
+                                        light_dir=F.light_direction(light_img, body), seed=int(panel["index"]) * 31 + i,
+                                        skin=sm)
             ink = np.maximum(ink, lines)
             drawn += 1
             drawn_area = region if drawn_area is None else np.maximum(drawn_area, region)

@@ -390,8 +390,9 @@ class DrawnHair(unittest.TestCase):
         sel = hair > 0.5
         self.assertLess(out[sel].mean(), 0.3)                       # dark hair
         self.assertGreater(np.percentile(N.luminance(out)[sel], 99), N.luminance(out)[sel].mean() + 0.1)  # streaks
-        self.assertTrue(np.allclose(out[~sel & (F.gauss(hair, 3) < 0.01)], 0.6))  # outside untouched
-        self.assertEqual(float(ink.max()), 0.0)
+        far = F.gauss(hair, 30) < 0.001
+        self.assertTrue(np.allclose(out[far], 0.6))  # away from the hair untouched
+        self.assertEqual(float(ink[sel & (F.gauss(hair, 2) > 0.99)].max()), 0.0)  # no ink lines inside dark hair
 
     def test_light_hair_gets_ink_strands_and_is_deterministic(self):
         rgb, hair, head, mouth = self.head()
@@ -399,7 +400,20 @@ class DrawnHair(unittest.TestCase):
         b, ink2 = F.hair_draw(rgb, hair, (0.8, 0.6, 0.3), head, mouth, seed=4)
         self.assertGreater(float(ink.max()), 0.5)
         self.assertTrue(np.array_equal(a, b) and np.array_equal(ink, ink2))
-        self.assertEqual(float(ink[hair < 0.5].max()), 0.0)
+        self.assertEqual(float(ink[F.gauss(hair, 30) < 0.001].max()), 0.0)  # ink only on the hair and its locks
+
+    def test_locks_grow_past_the_shape_with_points_and_stop_on_skin(self):
+        rgb, hair, head, mouth = self.head()
+        skin = np.zeros_like(hair)
+        skin[75:, :] = 1  # the face below the hairline
+        out, _ = F.hair_draw(rgb, hair, (0.03, 0.03, 0.04), head, mouth, seed=2, skin=skin)
+        dark = N.luminance(out) < 0.3
+        grown = dark & (hair < 0.5)
+        self.assertGreater(int(grown.sum()), 30)               # locks beyond the 3D outline
+        self.assertFalse(dark[75 + int(0.2 * 30 * 1.45) + 4:, :].any())  # bangs stop short over the face
+        _, ink = F.hair_draw(rgb, hair, (0.03, 0.03, 0.04), head, mouth, seed=2, locks=False)
+        plain = N.luminance(F.hair_draw(rgb, hair, (0.03, 0.03, 0.04), head, mouth, seed=2, locks=False)[0]) < 0.3
+        self.assertFalse((plain & (F.gauss(hair, 1) < 0.01)).any())
 
     def test_no_head_no_change(self):
         rgb, hair, _, _ = self.head()

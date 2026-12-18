@@ -385,6 +385,7 @@ HAIR_DEEP = (0.40, 0.33, 0.42)
 HAIR_FLOOR = 0.11
 HAIR_BLACK = (0.15, 0.16, 0.21)
 HAIR_SHEEN = (0.55, 0.60, 0.72)
+HAIR_INK = (0.055, 0.055, 0.07)  # drawn black hair: near black, as the target manhwa ink it
 
 
 def hue(rgb):
@@ -705,8 +706,10 @@ def stroke(canvas, pts, width):
         canvas[y0:y1, x0:x1] = np.maximum(canvas[y0:y1, x0:x1], np.clip(r + 0.5 - d, 0, 1))
 
 
-def strands(region, flow, dist, radius, rng, count, width):
-    """`count` strand lines traced along the flow inside the hair, from seeds away from the crown."""
+def strands(region, flow, dist, radius, rng, count, width, reach=(0.15, 0.5)):
+    """`count` strand lines traced along the flow inside the hair, from seeds away from the crown, each
+    of a different length (`reach`, shares of the head size) and width, so they read as drawn strands,
+    not stripes."""
     out = np.zeros(region.shape, np.float32)
     inside = region > 0.5
     ys, xs = np.nonzero(inside & (dist > radius * 0.35))
@@ -716,10 +719,11 @@ def strands(region, flow, dist, radius, rng, count, width):
     step = max(1.0, radius / 60.0)
     for k in pick:
         line = []
+        half = radius * rng.uniform(*reach) / 2
         for sign in (-1.0, 1.0):
             y, x = float(ys[k]), float(xs[k])
             part = []
-            for _ in range(int(radius * 0.7 / step)):
+            for _ in range(int(half / step)):
                 v = flow[int(np.clip(round(y), 0, flow.shape[0] - 1)), int(np.clip(round(x), 0, flow.shape[1] - 1))]
                 y += sign * step * float(v[0])
                 x += sign * step * float(v[1])
@@ -728,12 +732,85 @@ def strands(region, flow, dist, radius, rng, count, width):
                     break
                 part.append((y, x))
             line = part[::-1] + [(float(ys[k]), float(xs[k]))] + line if sign < 0 else line + part
-        stroke(out, line, width)
+        stroke(out, line, width * rng.uniform(0.6, 1.4))
+    return out
+
+
+def wedge(canvas, pts, width):
+    """A lock of hair along points (y, x): `width` px at the root, tapering to a sharp point."""
+    n = len(pts)
+    if n < 2:
+        return
+    h, w = canvas.shape
+    for i, (y, x) in enumerate(pts):
+        t = i / (n - 1)
+        r = max(0.3, width * 0.5 * (1 - t) ** 0.85)
+        y0, y1 = max(0, int(y - r - 1)), min(h, int(y + r + 2))
+        x0, x1 = max(0, int(x - r - 1)), min(w, int(x + r + 2))
+        if y0 >= y1 or x0 >= x1:
+            continue
+        yy, xx = np.mgrid[y0:y1, x0:x1].astype(np.float32)
+        d = np.sqrt((yy - y) ** 2 + (xx - x) ** 2)
+        canvas[y0:y1, x0:x1] = np.maximum(canvas[y0:y1, x0:x1], np.clip(r + 0.5 - d, 0, 1))
+
+
+def hair_locks(region, flow, radius, rng, reach=(0.14, 0.42), root=(0.07, 0.15), stray=0.18, skin=None,
+               over_skin=0.12):
+    """The hair's outline as an artist draws it: pointed locks grow out of the shape wherever the hair
+    flows outward (the tips, and bangs falling over the forehead), each following the flow and ending
+    in a point; a share are thin stray strands. Over skin (`skin` mask) a lock runs at most `over_skin`
+    of the head size, so bangs touch the forehead but never cover the eyes. Returns the locks' alpha."""
+    out = np.zeros(region.shape, np.float32)
+    soft = gauss(np.clip(region, 0, 1), 2.0)
+    edge = (region > 0.5) & (soft < 0.8)
+    ys, xs = np.nonzero(edge)
+    if len(ys) == 0:
+        return out
+    gy, gx = np.gradient(soft)
+    gap = max(2.0, radius / 9.0)
+    order = rng.permutation(len(ys))
+    taken = []
+    for k in order:
+        y, x = float(ys[k]), float(xs[k])
+        if any((y - a) ** 2 + (x - b) ** 2 < gap * gap for a, b in taken):
+            continue
+        taken.append((y, x))
+        o = -np.array([gy[ys[k], xs[k]], gx[ys[k], xs[k]]], np.float32)
+        on = float(np.linalg.norm(o))
+        if on < 1e-6:
+            continue
+        o /= on
+        v = flow[ys[k], xs[k]]
+        out_ward = float(v[0] * o[0] + v[1] * o[1])
+        if out_ward < 0.15:
+            continue
+        thin = rng.random() < stray
+        length = radius * rng.uniform(*reach) * (0.6 + 0.6 * out_ward) * (1.3 if thin else 1.0)
+        width = radius * (0.022 if thin else rng.uniform(*root))
+        py, px = y - o[0] * radius * 0.06, x - o[1] * radius * 0.06
+        pts = [(py, px)]
+        step = max(0.8, radius / 80.0)
+        bend = rng.uniform(-0.25, 0.25)
+        on_skin = 0.0
+        for _ in range(int(length / step)):
+            vy, vx = flow[int(np.clip(round(py), 0, flow.shape[0] - 1)), int(np.clip(round(px), 0, flow.shape[1] - 1))]
+            vy, vx = vy - bend * vx, vx + bend * vy  # a slight curl, different per lock
+            nrm = math.hypot(vy, vx) + 1e-6
+            py += step * vy / nrm
+            px += step * vx / nrm
+            if not (0 <= py < region.shape[0] - 1 and 0 <= px < region.shape[1] - 1):
+                break
+            if skin is not None and skin[int(py), int(px)] > 0.5:
+                on_skin += step
+                if on_skin > over_skin * radius:
+                    break
+            pts.append((py, px))
+        wedge(out, pts, width)
     return out
 
 
 def hair_draw(rgb, region, lit, head, mouth, light_dir=None, seed=0, shadow=0.42, ring=(0.28, 0.72),
-              density=1.0):
+              density=1.0, locks=True, skin=None):
     """Repaint a character's hair `region` (0..1) in its design colour `lit`, drawn: the head is read
     as a sphere lit from `light_dir` (dy, dx; see light_direction) and from above, the shadow edge
     is broken along the strands into pointed clumps, a glossy band of streaks rings the skull on the
@@ -757,13 +834,16 @@ def hair_draw(rgb, region, lit, head, mouth, light_dir=None, seed=0, shadow=0.42
     ys, xs = np.nonzero(reg > 0.5)
     if len(ys) < 20:
         return rgb, np.zeros(rgb.shape[:2], np.float32)
-    pad = int(radius * 0.3) + 4
+    pad = int(radius * 0.5) + 4  # room for locks growing out of the shape
     y0, y1 = max(0, ys.min() - pad), min(rgb.shape[0], ys.max() + pad + 1)
     x0, x1 = max(0, xs.min() - pad), min(rgb.shape[1], xs.max() + pad + 1)
     sub = (slice(y0, y1), slice(x0, x1))
     r = reg[sub]
     flow, dist = hair_flow(r.shape, (crown[0] - y0, crown[1] - x0), up, radius)
     rng = np.random.default_rng(seed)
+    shape = r
+    if locks:
+        r = np.maximum(r, hair_locks(r, flow, radius, rng, skin=None if skin is None else skin[sub]))
     grain = max(1.0, radius / 30.0)
     noise = gauss(rng.random(r.shape).astype(np.float32), grain * 0.6)
     noise = (noise - noise.mean()) / (noise.std() + 1e-6)
@@ -788,11 +868,11 @@ def hair_draw(rgb, region, lit, head, mouth, light_dir=None, seed=0, shadow=0.42
     Llit = float(N.luminance(lit[None])[0])
     dark_hair = N.smoothstep(0.12, 0.04, Llit)
     # the panel's light level, as the drawing shows it (grey hair reads light grey in daylight)
-    seen = N.luminance(rgb[sub])[r > 0.5]
+    seen = N.luminance(rgb[sub])[shape > 0.5]
     level = float(np.clip(np.percentile(seen, 75) / max(Llit, 1e-3), 0.55, 1.7)) if Llit > 0.05 and len(seen) else 1.0
     lit = np.clip(lit * level, 0, 1)
     base = lit + HAIR_FLOOR * np.clip(1.0 - lit / (2 * HAIR_FLOOR), 0, 1) ** 2
-    base = base * (1 - dark_hair) + np.array(HAIR_BLACK, np.float32) * dark_hair
+    base = base * (1 - dark_hair) + np.array(HAIR_INK, np.float32) * dark_hair
     col = np.broadcast_to(base, r.shape + (3,)).astype(np.float32)
     col = col * (1 - sh[..., None] * (1 - np.array(HAIR_SHADOW, np.float32)))
     col = col * (1 - deep[..., None] * (1 - np.array(HAIR_DEEP, np.float32) / np.array(HAIR_SHADOW, np.float32)))
@@ -800,15 +880,19 @@ def hair_draw(rgb, region, lit, head, mouth, light_dir=None, seed=0, shadow=0.42
     col = col + (sheen_col - col) * (shine * 0.85)[..., None]
     inner = N.smoothstep(0.5, 0.95, gauss(r, max(1.0, grain)))
     area = float((r > 0.5).sum()) / (radius * radius)
-    count = int(max(4, 30 * area * density))
+    # fewer strands on small heads: at a distance hair reads as a shape, not as strands
+    count = int(max(2, 22 * area * density * min(1.0, radius / 80.0)))
     lines = strands(r * inner, flow, dist, radius, rng, count, width=max(1.0, radius / 70.0)) * inner
     if dark_hair > 0.5:  # light streaks in the colour, brightest where the light falls
         streak = lines * (0.35 + 0.5 * N.smoothstep(0.35, 0.75, lum))
         col = col + (sheen_col - col) * (streak * 0.7)[..., None]
         lines = lines * 0
+    # the locks' outline on the Lines layer, where they leave the 3D shape (its own outline is inked already)
+    gy, gx = np.gradient(gauss(r, 0.7))
+    rim = np.clip(np.hypot(gy, gx) * 2.2, 0, 1) * (1 - N.smoothstep(0.3, 0.7, gauss(shape, 1.0)))
     out = rgb.copy()
     w = r[..., None]
     out[sub] = rgb[sub] * (1 - w) + col * w
     ink = np.zeros(rgb.shape[:2], np.float32)
-    ink[sub] = lines * 0.9
+    ink[sub] = np.maximum(lines * 0.9, rim)
     return out.astype(np.float32), ink

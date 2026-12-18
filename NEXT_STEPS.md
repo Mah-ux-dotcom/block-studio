@@ -62,6 +62,7 @@ npm run dev         # open http://127.0.0.1:3000
 10. Wide shots log "N small face(s) … redrawn close up". If a job stops (app closed, PC restarted), open Production queue: the job says *Interrupted*; press **Resume from step N**.
 11. Wide shots stay sharp: the set's arches, tiles and trim keep their lines in the finished panel (not a blurred photo). Standing characters' hands hang relaxed, fingers together, thumb along the index finger. Resuming from step 1 still gives the story's panel count (no duplicates).
 12. Characters built in manhwa/manga mode are about 8 heads tall with long legs (rebuild older characters to get this). In a wide shot each figure keeps a firm outline and its arm/torso/leg lines; faces far away stay simple. Black clothing shows its folds and shadow shapes instead of a flat black.
+13. Close-ups show inked hair strand lines; backgrounds keep the set's clean lines (arches, columns, furniture edges). Run the same job again from the redraw step: the log says "unchanged since an earlier redraw, reused at once" for every panel and the run takes a couple of minutes.
 
 ## 3c. Imported backgrounds (sets)
 1. Download a scene: a furnished room or building from **Sketchfab** (filter "Downloadable"; many are CC-BY, credit the author), **BlenderKit** (save the scene as a .blend), **Poly Haven** (free CC0 models), CGTrader, or anywhere else. Formats: .blend, .glb/.gltf, .fbx, .obj, .usd, .dae, or a .zip of one.

@@ -762,6 +762,7 @@ class Location:
     camera: dict = field(default_factory=dict)  # default "pos" and "lens"
     interior: bool = False
     notes: list = field(default_factory=list)
+    crowd: list = field(default_factory=list)  # (x, y, facing_degrees) where extras (guards, inmates, onlookers) stand
 
 
 def room_shell(k, w, d, h=2.8, floor="floorboards", wall="plaster:#e8e2d6", windows_back=0, window_left=0,

@@ -26,7 +26,8 @@ export function parseCharacterSpec(description:string,base?:CharacterSpec):Chara
  else if(has(s,/\b(african|black (?:man|woman|person|character))\b/))spec.race="African";
  else if(has(s,/\b(european|white (?:man|woman|person|character))\b/))spec.race="European";
  else if(has(s,/\b(latino|latina|hispanic)\b/))spec.race="Latino/Hispanic";
- if(has(s,/\b(muscular|muscle[- ]?bound|bodybuilder|very muscular)\b/))spec.muscle=0.9;
+ if(has(s,/\b(hulking|massive|huge|enormous|giant|colossal|extremely muscular)\b/)&&has(s,/\b(muscular|muscles?|build|body|frame)\b/)){spec.muscle=1;spec.weight=Math.max(spec.weight,0.75);}
+ else if(has(s,/\b(muscular|muscle[- ]?bound|bodybuilder|very muscular)\b/))spec.muscle=0.9;
  else if(has(s,/\b(athletic|toned|fit)\b/))spec.muscle=0.7;
  else if(has(s,/\b(slim|lean|slender)\b/))spec.muscle=0.3;
  // "short"/"long" also describe hair, legs and sleeves; only bare body descriptors set height.
@@ -50,8 +51,11 @@ export function parseCharacterSpec(description:string,base?:CharacterSpec):Chara
   if(has(s,/\bolder\b/))spec.age=clamp(spec.age+10,1,90);
   else if(has(s,/\byounger\b/))spec.age=clamp(spec.age-10,1,90);
  }
- const explicitHeight=s.match(/\b(\d+(?:\.\d+)?)\s*(m|cm|ft|feet)\b/);
- if(explicitHeight){const n=Number(explicitHeight[1]);const unit=explicitHeight[2];spec.height=clamp(unit==="cm"?n/100:unit==="ft"||unit==="feet"?n*0.3048:n,0.8,2.5);}
+ // 6 ft 7 in, 6'7", 6 feet 2, 188 cm, 1.88 m, 7ft+
+ const feetInches=s.match(/\b(\d)\s*(?:ft|feet|foot|'|’)\s*(\d{1,2})\s*(?:in|inch|inches|"|”|'')?(?![\d.])/);
+ const explicitHeight=s.match(/\b(\d+(?:\.\d+)?)\s*(m|cm|ft|feet|foot)(?![a-z])/);
+ if(feetInches)spec.height=clamp(Number(feetInches[1])*0.3048+Number(feetInches[2])*0.0254,0.8,2.5);
+ else if(explicitHeight){const n=Number(explicitHeight[1]);const unit=explicitHeight[2];spec.height=clamp(unit==="cm"?n/100:unit==="ft"||unit==="feet"||unit==="foot"?n*0.3048:n,0.8,2.5);}
  const mass=s.match(/\b(\d{2,3})\s*kg\b/);if(mass)spec.weight=clamp((Number(mass[1])-35)/115,0,1);
  if(has(s,/\b(broad shoulders|wide shoulders)\b/))spec.proportions.shoulderWidth=0.8;
  else if(has(s,/\bnarrow shoulders\b/))spec.proportions.shoulderWidth=0.3;
@@ -79,10 +83,18 @@ export function parseCharacterSpec(description:string,base?:CharacterSpec):Chara
  if(has(s,/\b(beard|bearded)\b/))spec.facialHair="beard";
  else if(has(s,/\b(moustache|mustache)\b/))spec.facialHair="moustache";
  else if(has(s,/\b(clean[- ]shaven)\b/))spec.facialHair="none";
- const colors=["red","blue","black","white","green","yellow","brown","purple","grey","gray"];
- for(const g of ["jeans","shorts","skirt","hoodie","t-shirt","sweater","jacket","dress","suit"]){if(new RegExp("\\b(?:an?|in|wearing|and)\\s+"+g+"\\b").test(s)&&!spec.clothing.some(x=>x.split(" ").pop()===g))spec.clothing.push(g);}
- for(const color of colors){const re=new RegExp("\\b"+color+"\\s+(?:leather\\s+)?(jacket|coat|hoodie|t-shirt|tshirt|shirt|sweater|blouse|top|suit|dress|skirt|trousers|pants|jeans|shorts)\\b");const m=s.match(re);if(m){const item=color+" "+m[1];spec.clothing=spec.clothing.filter(x=>x.split(" ").pop()!==m[1]);spec.clothing.push(item);}}
+ const colors=["red","blue","black","white","green","yellow","brown","purple","grey","gray","orange","navy","khaki","beige"];
+ for(const g of ["jeans","shorts","skirt","hoodie","t-shirt","sweater","jacket","dress","suit","pants","trousers","uniform","jumpsuit"]){if(new RegExp("\\b(?:an?|in|wearing|and)\\s+"+g+"\\b").test(s)&&!spec.clothing.some(x=>x.split(" ").pop()===g))spec.clothing.push(g);}
+ for(const color of colors){const re=new RegExp("\\b"+color+"\\s+(?:leather\\s+|loose\\s+|baggy\\s+|prison\\s+|tank\\s+)?(jacket|coat|hoodie|t-shirt|tshirt|shirt|sweater|blouse|top|suit|dress|skirt|trousers|pants|jeans|shorts|uniform|jumpsuit)\\b");const m=s.match(re);if(m){const item=color+" "+m[1];spec.clothing=spec.clothing.filter(x=>x.split(" ").pop()!==m[1]);spec.clothing.push(item);}}
+ // bare-chested: no top at all (a bottom garment still applies)
+ if(has(s,/\b(shirtless|bare[- ]chested|topless|no shirt)\b/)){
+  spec.clothing=spec.clothing.filter(x=>!/\b(jacket|coat|hoodie|t-shirt|tshirt|shirt|sweater|blouse|top|suit|uniform|jumpsuit)$/.test(x));
+  if(!spec.details.includes("shirtless"))spec.details.push("shirtless");
+  if(!spec.clothing.some(x=>/\b(trousers|pants|jeans|shorts|skirt)$/.test(x)))spec.clothing.push("pants");
+ }
  if(has(s,/\b(glasses|spectacles)\b/)&&!spec.details.includes("glasses"))spec.details.push("glasses");
+ if(has(s,/\bmole\b/)&&!spec.details.includes("mole"))spec.details.push("mole");
+ const eye=s.match(/\b(split[- ]iris|heterochromia|scarred eye|one eye)\b/);if(eye&&!spec.details.includes(eye[1]))spec.details.push(eye[1]);
  if(has(s,/\b(scar|scarred)\b/)&&!spec.details.includes("scar"))spec.details.push("scar");
  const removed=s.match(/\b(?:no|without|remove(?: the)?)\s+(?:\w+\s+)?(jacket|coat|hoodie|shirt|suit|dress|trousers|pants|glasses|beard|moustache|mustache)\b/g)||[];
  for(const phrase of removed){const garment=phrase.split(/\s+/).pop()!;spec.clothing=spec.clothing.filter(x=>x.split(" ").pop()!==garment);if(garment==="glasses")spec.details=spec.details.filter(x=>x!=="glasses");if(["beard","moustache","mustache"].includes(garment))spec.facialHair="none";}

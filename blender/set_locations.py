@@ -254,4 +254,9 @@ LOCATIONS = {
     "street": street, "park": park, "bedroom": bedroom, "living_room": living_room, "kitchen": kitchen,
     "classroom": classroom, "office": office, "cafe": cafe, "shop": shop, "hallway": hallway,
 }
+try:  # prison locations (The Crew); kept in their own module
+    import set_prison as _P
+    LOCATIONS.update(_P.LOCATIONS)
+except ImportError:
+    pass
 ALIASES = {"room": "bedroom"}

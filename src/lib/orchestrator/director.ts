@@ -13,10 +13,15 @@ import { parseCharacterSpec, type CharacterSpec } from "../characters/characterS
 import type { IntegrationId, WorkspaceMode } from "../types";
 import type { StepInput } from "./planner";
 import { readCues, type Angle, type Mood, type ShotKind } from "./cues";
-import { setIn } from "../sets/library";
+import { setMatch } from "../sets/library";
 import { isEpisodeScript, parseEpisodeScript } from "./script";
 
 export const LOCATION_WORDS:[string,RegExp][]=[
+ // prison: before hallway/street, whose words ("corridor", "outside") also appear in prison scenes
+ ["prison_block",/\b(?:cell ?block|cell rows|catwalks?|prison (?:interior|corridor|block|wing|hall)|tiers of cells)\b/],
+ ["prison_yard",/\b(?:prison|exercise|jail|recreation) ?(?:court ?yard|yard)\b|\bthe yard\b/],
+ ["prison_cell",/\b(?:prison |jail |his |the |a |inside the )?cell\b(?! ?phone)|\bbunk\b/],
+ ["prison_exterior",/\b(?:prison|jail|penitentiary|correctional facility|maximum security|guard towers?|perimeter fenc\w*)\b/],
  ["hallway",/\b(hallway|corridor|lockers?)\b/],
  ["classroom",/\b(classroom|class ?room|lesson|blackboard|school)\b/],
  ["cafe",/\b(caf[eé]|coffee ?shop|coffeehouse|bistro|bakery)\b/],
@@ -127,10 +132,13 @@ export function findDialogue(text:string,known:string[]):{speaker:string;text:st
 }
 
 function locationOf(sentence:string,sets:SetRef[]=[]):string|null{
- const imported=setIn(sentence,sets);if(imported)return imported;
+ // the most specific words win: "prison courtyard" is the prison yard, not an imported "palace courtyard"
+ const imported=setMatch(sentence,sets);
  const s=sentence.toLowerCase();
- for(const [preset,re] of LOCATION_WORDS)if(re.test(s))return preset;
- return null;
+ let builtin:{id:string;len:number}|null=null;
+ for(const [preset,re] of LOCATION_WORDS){const m=re.exec(s);if(m){builtin={id:preset,len:m[0].length};break;}}
+ if(imported&&(!builtin||imported.len>=builtin.len))return imported.id;
+ return builtin?.id??null;
 }
 
 export function direct(input:{prompt:string;mode:WorkspaceMode;allowed:IntegrationId[];saved:CharacterSpec[];built:Set<string>;redraw?:boolean;sets?:SetRef[]}):DirectorResult{

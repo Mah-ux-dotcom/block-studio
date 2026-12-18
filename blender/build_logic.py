@@ -31,7 +31,8 @@ CLOTH_COLORS_SRGB = {
     "red": (0.65, 0.07, 0.06), "blue": (0.10, 0.22, 0.60), "black": (0.03, 0.03, 0.03),
     "white": (0.90, 0.90, 0.88), "green": (0.12, 0.40, 0.15), "yellow": (0.90, 0.75, 0.15),
     "brown": (0.35, 0.20, 0.10), "purple": (0.35, 0.12, 0.50), "grey": (0.45, 0.45, 0.45),
-    "gray": (0.45, 0.45, 0.45),
+    "gray": (0.45, 0.45, 0.45), "orange": (0.85, 0.40, 0.10), "navy": (0.08, 0.12, 0.30),
+    "khaki": (0.62, 0.56, 0.40), "beige": (0.80, 0.74, 0.62),
 }
 
 # Approximate race-macro mixes; MPFB's three race sliders always sum to 1.
@@ -233,8 +234,8 @@ SHOE_COLOR_SRGB = (0.05, 0.045, 0.04)
 DEFAULT_TOP_SRGB = (0.80, 0.80, 0.78)
 DEFAULT_BOTTOM_SRGB = (0.12, 0.12, 0.14)
 
-TOP_GARMENTS = {"jacket", "coat", "hoodie", "shirt", "tshirt", "t-shirt", "sweater", "top", "blouse", "suit"}
-BOTTOM_GARMENTS = {"trousers", "pants", "jeans", "shorts", "skirt", "suit"}
+TOP_GARMENTS = {"jacket", "coat", "hoodie", "shirt", "tshirt", "t-shirt", "sweater", "top", "blouse", "suit", "uniform", "jumpsuit"}
+BOTTOM_GARMENTS = {"trousers", "pants", "jeans", "shorts", "skirt", "suit", "uniform", "jumpsuit"}
 SHORT_SLEEVES = {"tshirt", "t-shirt", "top", "blouse"}
 
 

@@ -37,11 +37,16 @@ export function setWords(set: Pick<SetInfo, "id" | "name" | "aliases">): string[
 
 /** The installed set a sentence names, if any ("in the palace courtyard", "at Mara's apartment"). */
 export function setIn(sentence: string, sets: Pick<SetInfo, "id" | "name" | "aliases">[]): string | null {
+ return setMatch(sentence, sets)?.id ?? null;
+}
+
+/** The imported set a sentence names, with the length of the matched words (the longest, most specific match wins). */
+export function setMatch(sentence: string, sets: Pick<SetInfo, "id" | "name" | "aliases">[]): { id: string; len: number } | null {
  const s = sentence.toLowerCase();
  let best: { id: string; len: number } | null = null;
  for (const set of sets) for (const w of setWords(set)) {
   const re = new RegExp("(^|[^a-z0-9])" + w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + "($|[^a-z0-9])");
   if (re.test(s) && (!best || w.length > best.len)) best = { id: set.id, len: w.length };
  }
- return best?.id ?? null;
+ return best;
 }

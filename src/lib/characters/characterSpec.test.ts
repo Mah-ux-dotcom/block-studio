@@ -82,3 +82,11 @@ test("an imported base body is named in the description and kept through revisio
  assert.equal(baseModelIn("lean man, body from https://sketchfab.com/3d-models/lean-man-0123456789abcdef0123456789abcdef, black hair"),"https://sketchfab.com/3d-models/lean-man-0123456789abcdef0123456789abcdef");
  assert.equal(baseModelIn("a man standing at the base of the stairs"),undefined);
 });
+
+test("hair look picks the cut: falling fringe, slicked, messy, or none", () => {
+ assert.equal(parseCharacterSpec("lean man, short black hair falling over his forehead").hair.look,"fringe");
+ assert.equal(parseCharacterSpec("a man with slicked short black hair").hair.look,"slicked");
+ assert.equal(parseCharacterSpec("messy short brown hair").hair.look,"messy");
+ assert.equal(parseCharacterSpec("short black hair swept up, a few loose strands falling on his forehead").hair.look,"strands");
+ assert.equal(parseCharacterSpec("short black hair").hair.look,undefined);
+});

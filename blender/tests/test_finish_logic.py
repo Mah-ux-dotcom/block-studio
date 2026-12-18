@@ -360,6 +360,26 @@ class DrawnHair(unittest.TestCase):
         rgb = np.full((h, w, 3), 0.6, np.float32)
         return rgb, hair, (80.0, 80.0), (110.0, 80.0)  # head centre and mouth (y, x)
 
+    def test_forelocks_fall_over_the_forehead_and_stop_above_the_brows(self):
+        h = w = 160
+        yy, xx = np.mgrid[0:h, 0:w]
+        hair = (((yy - 70) ** 2 + (xx - 80) ** 2 < 45 ** 2) & (yy < 52)).astype(np.float32)  # high hairline
+        skin = (((yy - 80) ** 2 + (xx - 80) ** 2 < 40 ** 2) & (yy >= 52)).astype(np.float32)
+        up = np.array([-1.0, 0.0], np.float32)
+        rng = np.random.default_rng(3)
+        locks = F.forelocks(hair, (80.0, 80.0), up, 30.0, 43.5, rng, 3, skin=skin)
+        self.assertGreater(float((locks[56:75] > 0.5).sum()), 25)     # down over the forehead
+        self.assertEqual(float((locks[80:] > 0.1).sum()), 0.0)        # never down to the eyes
+        self.assertEqual(float(F.forelocks(hair, (80.0, 80.0), up, 30.0, 43.5, rng, 0, skin=skin).sum()), 0.0)
+
+    def test_hair_looks_change_the_drawing(self):
+        rgb, hair, head, mouth = self.head()
+        hair[(np.mgrid[0:160, 0:160][0] > 55)] = 0
+        a, _ = F.hair_draw(rgb, hair, (0.05, 0.05, 0.06), head, mouth, seed=1, look="fringe")
+        b, _ = F.hair_draw(rgb, hair, (0.05, 0.05, 0.06), head, mouth, seed=1, look="slicked")
+        dark = lambda im: float((im[56:78].mean(-1) < 0.3).sum())
+        self.assertGreater(dark(a), dark(b))
+
     def test_flow_runs_away_from_the_crown_and_falls(self):
         flow, d = F.hair_flow((100, 100), (10.0, 50.0), np.array([-1.0, 0.0], np.float32), 30.0)
         self.assertGreater(flow[60, 50, 0], 0.9)       # below the crown: downward

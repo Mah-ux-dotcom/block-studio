@@ -293,8 +293,9 @@ async function kritaRedraw(context:DriverContext){
  if(!vae)await context.log("No separate VAE in ComfyUI's models/vae: using the checkpoint's own. For cleaner colour put vae-ft-mse-840000-ema-pruned.safetensors there.","warn");
  const q=redrawQuality(context.job.plan.quality);
  const denoise=Math.min(0.9,Math.max(0.2,Number(p.strength||o.redrawStrength)||(mode==="manga"?0.62:0.58)));
- const cast:Record<string,string>={};const skinTone:Record<string,string>={};
- for(const c of (Array.isArray(p.characters)?p.characters:[]) as {name?:string;tags?:string;skin?:string}[]){
+ const cast:Record<string,string>={};const skinTone:Record<string,string>={};const hairLook:Record<string,string>={};
+ for(const c of (Array.isArray(p.characters)?p.characters:[]) as {name?:string;tags?:string;skin?:string;hairLook?:string|null}[]){
+  if(c.name&&c.hairLook)hairLook[c.name]=c.hairLook;
   if(c.name&&c.tags)cast[c.name]=c.tags;
   if(c.name)skinTone[c.name]=c.skin||"medium";
  }
@@ -386,7 +387,7 @@ async function kritaRedraw(context:DriverContext){
    lines:x.blender?.lines??null,out:path.join(finDir,"panel-"+String(x.index).padStart(2,"0")),
    // the characters' mask (cleaner background ink, bold outline) and each one's skin in their tone
    cast:x.mask??null,tone:x.blender?.tone??null,albedo:x.albedo??null,linesFull:x.linesFull??null,hairLines:x.hairLines??null,shot:x.shot??null,skins:(x.masks||[]).filter(m=>m.skin).map(m=>{const hd=(x.heads||[]).find(h=>h.name===m.name&&h.visible!==false);
-    return {file:m.skin,mask:m.file,hair:m.hair??null,tone:skinColour(skinTone[m.name]),name:m.name,
+    return {file:m.skin,mask:m.file,hair:m.hair??null,tone:skinColour(skinTone[m.name]),name:m.name,look:hairLook[m.name]??null,
      // the head's centre and mouth (panel shares, x right and y down) place the crown and size for drawn hair
      ...(hd&&typeof hd.mouthX==="number"&&typeof hd.mouthY==="number"?{head:[hd.x,hd.y],mouth:[hd.mouthX,hd.mouthY]}:{})};})}))});
   try{

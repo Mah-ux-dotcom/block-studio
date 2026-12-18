@@ -43,6 +43,18 @@ class BuildLogicTest(unittest.TestCase):
         self.assertEqual(BL.pick_asset(hair, BL.hair_keywords({"length": "long"})), ("long01", True))
         self.assertEqual(BL.pick_asset(hair, BL.hair_keywords({"length": "medium"}))[0], "bob02")
         self.assertEqual(BL.pick_asset(hair, ["mohawk"]), ("afro01", False))
+        shorts = ["short01", "short02", "short03", "short04", "long01"]
+        self.assertEqual(BL.pick_asset(shorts, BL.hair_keywords({"length": "short", "look": "fringe"}))[0], "short03")
+        self.assertEqual(BL.pick_asset(shorts, BL.hair_keywords({"length": "short", "look": "slicked"}))[0], "short04")
+        self.assertEqual(BL.pick_asset(shorts, BL.hair_keywords({"length": "short"}))[0], "short01")
+        self.assertEqual(BL.pick_asset(shorts, BL.hair_keywords({"length": "short", "look": "strands"}))[0], "short04")
+
+    def test_hair_volume_grows_toward_the_crown(self):
+        v = BL.hair_volume_offsets([0.0, 0.3, 0.7, 1.0], "strands")
+        self.assertEqual(v[0], 0.0)
+        self.assertEqual(v[1], 0.0)
+        self.assertLess(v[2], v[3])
+        self.assertAlmostEqual(v[3], BL.HAIR_VOLUME["strands"])
         self.assertEqual(BL.pick_asset([], ["x"]), (None, False))
         clothes = ["female_casualsuit01", "male_casualsuit02", "male_worksuit01"]
         self.assertEqual(BL.pick_asset(clothes, ["suit"], "male")[0], "male_casualsuit02")

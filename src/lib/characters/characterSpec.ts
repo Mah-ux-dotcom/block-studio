@@ -3,7 +3,7 @@ export type HairLength="bald"|"short"|"medium"|"long";
 export interface CharacterSpec {
  id:string; name:string; description:string; gender:"female"|"male"|"androgynous"|"unspecified";
  age:number; muscle:number; weight:number; height:number; race:string; proportions:{shoulderWidth:number;hipWidth:number;legLength:number};
- skinTone:string; hair:{length:HairLength;style:string;color:string}; facialHair:string;
+ skinTone:string; hair:{length:HairLength;style:string;color:string;look?:string}; facialHair:string;
  clothing:string[]; details:string[]; revision:number; updatedAt:string;
  /** an imported body the character is shaped onto: a name in the bases library, a file or folder, or a link */
  base?:string|null;
@@ -91,6 +91,11 @@ export function parseCharacterSpec(description:string,base?:CharacterSpec):Chara
  else if(has(s,/\b(ponytail)\b/))spec.hair.style="ponytail";
  else if(has(s,/\b(dreadlocks|locs)\b/))spec.hair.style="locs";
  else if(has(s,/\b(straight)\b/))spec.hair.style="straight";
+ // the cut's look picks between meshes of the same length (falling fringe, slicked back, messy)
+ if(has(s,/\b(?:a few|loose|stray|some)\s+(?:\w+\s+)?strands\b/))spec.hair.look="strands";
+ else if(has(s,/\b(falling|fringe|bangs|hair (?:falls|falling|hanging) over|over (?:his|her|their) (?:eyes|forehead))\b/))spec.hair.look="fringe";
+ else if(has(s,/\b(slicked|swept (?:back|up)|combed back|side[- ]swept|side part)\b/))spec.hair.look="slicked";
+ else if(has(s,/\b(messy|shaggy|tousled|spiky|unkempt)\b/))spec.hair.look="messy";
  if(has(s,/\b(beard|bearded)\b/))spec.facialHair="beard";
  else if(has(s,/\b(moustache|mustache)\b/))spec.facialHair="moustache";
  else if(has(s,/\b(clean[- ]shaven)\b/))spec.facialHair="none";

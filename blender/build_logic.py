@@ -189,13 +189,40 @@ def pick_asset(names, keywords, gender: str = "unspecified", preferred=None):
     return best[2], best[1] > 0
 
 
+# How each mesh of the CC0 MakeHuman hair pack looks; a user's own hair asset can carry the same words in its name.
+HAIR_LOOKS = {"fringe": ["fringe", "bangs", "short03"], "slicked": ["slick", "swept", "short04"],
+              "strands": ["swept", "slick", "short04"],
+              "messy": ["messy", "shaggy", "short02"]}
+
+
+def hair_preferred(hair: dict):
+    """Asset names (or name parts) to try first for the hair's look."""
+    return HAIR_LOOKS.get((hair or {}).get("look") or "", [])
+
+
+# How far (metres, at the top of the head) a hair mesh is pushed out along its normals: manhwa hair has
+# more volume than the MakeHuman meshes, swept-up hair most of all.
+HAIR_VOLUME = {"strands": 0.018, "slicked": 0.008, "messy": 0.014, "fringe": 0.01}
+
+
+def hair_volume_offsets(heights, look=None):
+    """Per-vertex push for a hair mesh from each vertex's height share (0 at the lowest hair, 1 at the
+    top): nothing at the nape and sides, growing toward the crown."""
+    top = HAIR_VOLUME.get(look or "", 0.006)
+    out = []
+    for t in heights:
+        t = min(1.0, max(0.0, float(t)))
+        out.append(top * (max(0.0, (t - 0.35) / 0.65) ** 1.5))
+    return out
+
+
 def hair_keywords(hair: dict):
     length = (hair or {}).get("length", "short")
     style = (hair or {}).get("style", "straight")
     words = {"long": ["long"], "medium": ["bob", "medium"], "short": ["short"]}.get(length, [])
     words += {"ponytail": ["ponytail"], "braided": ["braid"], "curly": ["afro", "curl"], "wavy": ["wav"],
               "locs": ["dread", "locs"]}.get(style, [])
-    return words
+    return words + hair_preferred(hair)
 
 
 GARMENT_KEYWORDS = {

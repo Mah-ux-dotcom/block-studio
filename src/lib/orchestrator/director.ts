@@ -375,8 +375,9 @@ function planSteps(input:{prompt:string;mode:WorkspaceMode;allowed:IntegrationId
    const specs=[...input.saved,...newCharacters];
    const tagsOf=(id:string)=>{const sp=specs.find(x=>x.id===id);return sp?characterTags(sp):"";};
    const skinOf=(id:string)=>specs.find(x=>x.id===id)?.skinTone||"medium";
+   const hairLookOf=(id:string)=>specs.find(x=>x.id===id)?.hair?.look||null;
    steps.push({action:"krita.redraw",title:"Redraw the panels in Krita's AI engine (guided by Blender's line art)",
-    params:{layout:mode,characters:characters.map(c=>({name:c.name,tags:tagsOf(c.id),skin:skinOf(c.id)}))}});
+    params:{layout:mode,characters:characters.map(c=>({name:c.name,tags:tagsOf(c.id),skin:skinOf(c.id),hairLook:hairLookOf(c.id)}))}});
   }
   if(has("blender"))steps.push({action:"pages.compose",title:mode==="manhwa"?"Compose the manhwa strip in Blender (balloons + lettering)":"Compose manga pages in Blender (screentone, balloons, lettering)",params:{layout:mode}});
   else if(has("ffmpeg"))steps.push({action:"pages.assemble",title:mode==="manhwa"?"Assemble vertical strip":"Assemble manga pages",params:{layout:mode}});

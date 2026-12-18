@@ -808,6 +808,14 @@ def build(spec: dict, output_dir: str, options: dict | None = None) -> dict:
                 if not obj.name.startswith("BT_Hair"):
                     obj.name = "BT_Hair_" + obj.name
                 details["asset"] = obj.name
+                if obj.type == "MESH" and len(obj.data.vertices):
+                    zs = [v.co.z for v in obj.data.vertices]
+                    lo, hi = min(zs), max(zs)
+                    pushes = BL.hair_volume_offsets([(z - lo) / max(hi - lo, 1e-6) for z in zs], hair.get("look"))
+                    for v, d in zip(obj.data.vertices, pushes):
+                        v.co += v.normal * d
+                    obj.data.update()
+                    details["volume_cm"] = round(max(pushes) * 100, 1)
             if obj is None:
                 head_bone = rig.data.bones.get("head") if rig else None
                 lo, hi = body_bounds(basemesh)
@@ -871,6 +879,17 @@ def build(spec: dict, output_dir: str, options: dict | None = None) -> dict:
             st["details"] = info
             if made:
                 added_assets.append({"type": "BrowsLashes", "asset": "procedural strands", "objects": [o.name for o in made]})
+                # strand brows and lashes replace the installed card meshes, or the face shows two sets of brows
+                dropped = []
+                for a in added_assets:
+                    grown = {"Eyebrows": (info or {}).get("brow_strands"), "Eyelashes": (info or {}).get("lashes")}
+                    if grown.get(a.get("type")) and a.get("object") in bpy.data.objects:
+                        bpy.data.objects.remove(bpy.data.objects[a["object"]], do_unlink=True)
+                        dropped.append(a["object"])
+                        a["replaced_by"] = "procedural strands"
+                if dropped:
+                    info = dict(info or {}, replaced_assets=dropped)
+                    st["details"] = info
 
     with Stage(report, "facial_hair") as st:
         fh = spec.get("facialHair", "none")

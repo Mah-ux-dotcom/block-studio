@@ -1,5 +1,5 @@
 EPISODE 1: The Crew - Chapter 1 (panels 1-10, audit target)
-CAST: Jake - a lean athletic man, 6 ft 7 in, slicked short black hair, mole, black t-shirt, grey pants, base model: jake-lean
+CAST: Jake - a lean athletic man, 6 ft 7 in, short black hair swept up with a few loose strands falling on his forehead, mole, black t-shirt, grey pants, base model: jake-lean
 CAST: The Giant - a hulking muscular bald man, 7 ft 6 in, dark skin, shirtless, loose grey pants, split iris, base model: giant-brute
 CAST: The Leader - a stocky man, 5 ft 11 in, short grey hair, orange jumpsuit
 CROWD: Guard - a man with short black hair, navy uniform

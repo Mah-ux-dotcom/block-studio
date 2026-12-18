@@ -809,8 +809,68 @@ def hair_locks(region, flow, radius, rng, reach=(0.14, 0.42), root=(0.07, 0.15),
     return out
 
 
+def forelocks(region, head, up, span, radius, rng, count, skin=None, width=(0.06, 0.09), reach=(0.35, 0.6)):
+    """Locks that fall from the hairline over the forehead (`count` of them), as the design's loose
+    strands: each starts inside the hair's front edge, falls down the face with a slight curve and ends
+    in a point above the brows (a line just above the head centre), so the eyes stay clear."""
+    out = np.zeros(region.shape, np.float32)
+    if count <= 0:
+        return out
+    side = np.array([-up[1], up[0]], np.float32)
+    soft = gauss(np.clip(region, 0, 1), 1.5)
+    ys, xs = np.nonzero((soft > 0.45) & (soft < 0.85))
+    if len(ys) == 0:
+        return out
+    rel_y, rel_x = ys - head[0], xs - head[1]
+    along = rel_y * up[0] + rel_x * up[1]   # height above the head centre
+    across = rel_y * side[0] + rel_x * side[1]
+    front = (np.abs(across) < radius * 0.45) & (along > span * 0.1) & (along < span * 1.1)
+    if skin is not None:  # the hairline: skin just below the edge
+        by = np.clip((ys - up[0] * radius * 0.12).astype(int), 0, region.shape[0] - 1)
+        bx = np.clip((xs - up[1] * radius * 0.12).astype(int), 0, region.shape[1] - 1)
+        front &= skin[by, bx] > 0.5
+    idx = np.nonzero(front)[0]
+    if len(idx) == 0:
+        return out
+    # spread across the forehead: start points sorted sideways, picked at even spacing
+    idx = idx[np.argsort(across[idx])]
+    picks = [idx[int((k + rng.uniform(0.2, 0.8)) * len(idx) / count)] for k in range(count)]
+    floor = span * 0.15  # the brow line: no lock ends below it
+    for k in picks:
+        y, x = float(ys[k]) + up[0] * radius * 0.08, float(xs[k]) + up[1] * radius * 0.08
+        length = radius * rng.uniform(*reach)
+        lean = rng.uniform(-0.45, 0.45)
+        curl = rng.uniform(-0.6, 0.6)
+        pts = [(y, x)]
+        step = max(0.8, radius / 80.0)
+        n = int(length / step)
+        for i in range(n):
+            t = i / max(n - 1, 1)
+            d = -up + side * (lean + curl * t)
+            d /= np.linalg.norm(d) + 1e-6
+            y += step * d[0]
+            x += step * d[1]
+            if not (0 <= y < region.shape[0] - 1 and 0 <= x < region.shape[1] - 1):
+                break
+            if (y - head[0]) * up[0] + (x - head[1]) * up[1] < floor:
+                break
+            pts.append((y, x))
+        wedge(out, pts, radius * rng.uniform(*width))
+    return out
+
+
+# How the drawn hair treats each look (see the character spec's hair.look): forelocks over the forehead,
+# how long the outline locks reach, and how many are thin stray strands.
+HAIR_LOOK_DRAW = {
+    "strands": {"forelocks": 3, "stray": 0.18, "reach": (0.14, 0.42)},
+    "fringe": {"forelocks": 7, "stray": 0.12, "reach": (0.14, 0.42)},
+    "slicked": {"forelocks": 0, "stray": 0.1, "reach": (0.08, 0.25)},
+    "messy": {"forelocks": 2, "stray": 0.35, "reach": (0.18, 0.5)},
+}
+
+
 def hair_draw(rgb, region, lit, head, mouth, light_dir=None, seed=0, shadow=0.42, ring=(0.28, 0.72),
-              density=1.0, locks=True, skin=None):
+              density=1.0, locks=True, skin=None, look=None):
     """Repaint a character's hair `region` (0..1) in its design colour `lit`, drawn: the head is read
     as a sphere lit from `light_dir` (dy, dx; see light_direction) and from above, the shadow edge
     is broken along the strands into pointed clumps, a glossy band of streaks rings the skull on the
@@ -842,8 +902,11 @@ def hair_draw(rgb, region, lit, head, mouth, light_dir=None, seed=0, shadow=0.42
     flow, dist = hair_flow(r.shape, (crown[0] - y0, crown[1] - x0), up, radius)
     rng = np.random.default_rng(seed)
     shape = r
+    how = HAIR_LOOK_DRAW.get(look or "", {"forelocks": 0, "stray": 0.18, "reach": (0.14, 0.42)})
     if locks:
-        r = np.maximum(r, hair_locks(r, flow, radius, rng, skin=None if skin is None else skin[sub]))
+        sk = None if skin is None else skin[sub]
+        r = np.maximum(r, hair_locks(r, flow, radius, rng, reach=how["reach"], stray=how["stray"], skin=sk))
+        r = np.maximum(r, forelocks(shape, (hy - y0, hx - x0), up, span, radius, rng, how["forelocks"], skin=sk))
     grain = max(1.0, radius / 30.0)
     noise = gauss(rng.random(r.shape).astype(np.float32), grain * 0.6)
     noise = (noise - noise.mean()) / (noise.std() + 1e-6)

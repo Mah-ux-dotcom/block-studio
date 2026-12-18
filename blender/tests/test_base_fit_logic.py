@@ -74,6 +74,20 @@ class Sections(unittest.TestCase):
         self.assertAlmostEqual(w, 0.3, delta=0.07)
 
 
+class MuscleFromDescription(unittest.TestCase):
+    def test_description_bounds_the_muscle(self):
+        # sections alone prefer a fat body (low muscle, high weight); the description says hulking muscular
+        m, w, _ = FL.best_macros(lambda m, w: (m - 0.05) ** 2 + (w - 0.95) ** 2, muscle_range=FL.muscle_range(1.0))
+        self.assertGreaterEqual(m, 0.8)
+        self.assertEqual(FL.muscle_range(0.5), (0.3, 0.7))
+
+    def test_parts(self):
+        self.assertEqual(FL.part_of("upperarm01.L"), "arms")
+        self.assertEqual(FL.part_of("spine03"), "torso")
+        self.assertEqual(FL.part_of("lowerleg02.R"), "legs")
+        self.assertIsNone(FL.part_of("head"))
+
+
 class Mesh(unittest.TestCase):
     def quad(self, off):
         p = np.array([(0, 0, 0), (1, 0, 0), (1, 1, 0), (0, 1, 0)], np.float32) + np.array(off, np.float32)

@@ -166,14 +166,15 @@ def mpfb_sections(basemesh):
     return FL.sections(p, 1.0)
 
 
-def fit_macros(mp, basemesh, imported, keep=None):
-    """MPFB muscle and weight that best match the import's sections. Returns (muscle, weight, error)."""
+def fit_macros(mp, basemesh, imported, muscle=None):
+    """MPFB muscle and weight that best match the import's sections (muscle kept near the description's,
+    `muscle`, when given). Returns (muscle, weight, error)."""
     def measure(m, w):
         mp.HOP.set_value("muscle", float(m), entity_reference=basemesh)
         mp.HOP.set_value("weight", float(w), entity_reference=basemesh)
         mp.TargetService.reapply_macro_details(basemesh)
         return FL.section_error(mpfb_sections(basemesh), imported.sections)
-    m, w, e = FL.best_macros(measure)
+    m, w, e = FL.best_macros(measure, muscle_range=FL.muscle_range(muscle) if muscle is not None else (0.0, 1.0))
     measure(m, w)
     return m, w, e
 
@@ -234,6 +235,18 @@ def wrap(basemesh, imported, limit_share=0.06, overrides=None):
     key.data.foreach_set("co", (b.reshape(-1, 3) + local_moves).ravel())
     key.value = 1.0
     basemesh.data.update()
-    return {"vertices_fitted": int(used.sum()), "share_of_body": round(float(used.sum()) / max(1, int(body.sum())), 3),
+    parts = {}
+    for v in basemesh.data.vertices:
+        if not body[v.index] or not v.groups:
+            continue
+        named = [(x.weight, FL.part_of(basemesh.vertex_groups[x.group].name)) for x in v.groups]
+        named = [t for t in named if t[1]]
+        part = max(named)[1] if named else None
+        if part:
+            a = parts.setdefault(part, [0, 0])
+            a[0] += 1
+            a[1] += int(used[v.index])
+    return {"fitted_by_part": {k: round(b / max(1, a), 2) for k, (a, b) in parts.items()},
+            "vertices_fitted": int(used.sum()), "share_of_body": round(float(used.sum()) / max(1, int(body.sum())), 3),
             "gap_before_cm": round(before * 100, 2), "gap_after_cm": round(after * 100, 2),
             "limit_cm": round(limit * 100, 1), "normals_flipped": flipped}

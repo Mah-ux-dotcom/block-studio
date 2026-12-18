@@ -127,7 +127,7 @@ A plain name is looked up in `<data>/characters/bases/` (drop downloads there; t
 name, ignoring case, spaces and dashes). A Sketchfab link uses your Sketchfab API token, as for backgrounds.
 
 What Blender does with it (`blender/base_fit.py`): stands the model up, turns it to face the camera, scales it to the
-character's height, picks MPFB's muscle and weight that best match its torso and limb sections, then moves our body's
+character's height, picks MPFB's muscle and weight that best match its torso and limb sections (the muscle stays near what the description says: sections alone can't tell muscle from fat), then moves our body's
 surface onto the download's (torso, shoulders, arms and legs; within a limit and only where the surfaces face the
 same way, smoothed so no lumps or tears appear). The face, hands and feet stay MPFB's, so expressions, fingers, eyes,
 clothes fitting, poses and the comic masks all keep working. The build report's `base_fit` stage says how much of the

@@ -722,7 +722,7 @@ def build(spec: dict, output_dir: str, options: dict | None = None) -> dict:
         with Stage(report, "base_model") as st:
             import base_fit
             imported = base_fit.ImportedBody(base["file"], turn=base.get("turn"))
-            m, w, err = base_fit.fit_macros(mp, basemesh, imported)
+            m, w, err = base_fit.fit_macros(mp, basemesh, imported, muscle=macros["muscle"])
             # the height changes MPFB's proportions: fit at the target height, then put the height back
             lo, hi = 0.0, 1.0
             for _ in range(9):

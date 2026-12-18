@@ -240,12 +240,16 @@ def section_error(a, b):
     return float(np.mean(errs)) if errs else 1.0
 
 
-def best_macros(measure, grid=(0.0, 0.25, 0.5, 0.75, 1.0), refine=2):
+def best_macros(measure, grid=(0.0, 0.25, 0.5, 0.75, 1.0), refine=2, muscle_range=(0.0, 1.0)):
     """Search (muscle, weight) to minimise measure(muscle, weight) -> error: a coarse grid, then finer
-    grids around the best. Returns (muscle, weight, error)."""
+    grids around the best. A body's sections can't tell muscle from fat, so the character's description
+    bounds the muscle (`muscle_range`: a "hulking muscular" giant is never fitted as a fat man).
+    Returns (muscle, weight, error)."""
+    lo_m, hi_m = muscle_range
     best = None
     span = (grid[1] - grid[0]) if len(grid) > 1 else 0.25
-    cands = [(m, w) for m in grid for w in grid]
+    mgrid = sorted({min(hi_m, max(lo_m, g)) for g in grid})
+    cands = [(m, w) for m in mgrid for w in grid]
     for r in range(refine + 1):
         for m, w in cands:
             e = measure(m, w)
@@ -253,8 +257,8 @@ def best_macros(measure, grid=(0.0, 0.25, 0.5, 0.75, 1.0), refine=2):
                 best = (m, w, e)
         span /= 2
         m0, w0 = best[0], best[1]
-        vals = lambda c: sorted({min(1.0, max(0.0, c + k * span)) for k in (-1, 0, 1)})
-        cands = [(m, w) for m in vals(m0) for w in vals(w0)]
+        vals = lambda c, a=0.0, b=1.0: sorted({min(b, max(a, c + k * span)) for k in (-1, 0, 1)})
+        cands = [(m, w) for m in vals(m0, lo_m, hi_m) for w in vals(w0)]
     return best
 
 
@@ -288,3 +292,21 @@ def smooth_moves(moves, edges, n_verts, iterations=6, keep=0.5):
         np.add.at(acc, e[:, 1], m[e[:, 0]])
         m = keep * m + (1 - keep) * acc / deg[:, None]
     return m
+
+
+def muscle_range(described, spread=0.2):
+    """The muscle values a fit may use, around what the description says (0..1)."""
+    d = float(min(1.0, max(0.0, described)))
+    return (max(0.0, d - spread), min(1.0, d + spread))
+
+
+PARTS = (("arms", ("upperarm", "lowerarm", "shoulder", "clavicle")), ("legs", ("upperleg", "lowerleg")),
+         ("torso", ("spine", "pelvis", "breast", "neck")))
+
+
+def part_of(group_name):
+    n = group_name.lower()
+    for part, prefixes in PARTS:
+        if any(n.startswith(p) for p in prefixes):
+            return part
+    return None

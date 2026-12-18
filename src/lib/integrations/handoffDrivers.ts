@@ -12,7 +12,7 @@ import { RedrawCache, cacheKey, fileHash } from "./redrawCache";
 import { runBlender, script as blenderScript, type PanelEntry as JobPanel } from "./blenderDriver";
 
 interface PanelEntry{index:number;lines:string|null;tone:string;flat:string;redraw?:string;blender?:{tone:string;lines:string|null};
- finish?:{ink:string;colour:string;flats:string;shadow:string;highlight:string;finished:string;raw:string}}
+ finish?:{ink:string;colour:string;flats:string;shadow:string;highlight:string;finished:string;raw:string;score?:number;notes?:string[]}}
 async function panelLayers(context:DriverContext){
  const manifest=path.join(context.workspace,"panels","panels.json");
  if(!await exists(manifest))throw new Error("This step needs rendered panels: run a Blender panels.render step first.");
@@ -388,15 +388,23 @@ async function kritaRedraw(context:DriverContext){
    cast:x.mask??null,tone:x.blender?.tone??null,albedo:x.albedo??null,linesFull:x.linesFull??null,hairLines:x.hairLines??null,shot:x.shot??null,skins:(x.masks||[]).filter(m=>m.skin).map(m=>({file:m.skin,mask:m.file,hair:m.hair??null,tone:skinColour(skinTone[m.name]),name:m.name}))}))});
   try{
    await runBlender(context,["--python",blenderScript("finish_panels.py"),"--",freq],"line and colour finishing",30*60*1000);
-   const fr=await readJson<{ok:boolean;error?:string;panels?:{index:number;ink:string;colour:string;flats:string;shadow:string;highlight:string;finished:string;inkCoverage:number;skinCoverage?:number}[]}>(path.join(finDir,"finish-result.json"));
+   const fr=await readJson<{ok:boolean;error?:string;panels?:{index:number;ink:string;colour:string;flats:string;shadow:string;highlight:string;finished:string;inkCoverage:number;skinCoverage?:number;score?:number;notes?:string[];tone?:{applied:boolean}}[]}>(path.join(finDir,"finish-result.json"));
    if(!fr.ok)throw new Error(fr.error||"no result");
    for(const f of fr.panels||[]){
     const k=doc.panels.findIndex(x=>x.index===f.index);if(k<0)continue;
     const raw=String(doc.panels[k].redraw);
-    finished.set(f.index,{ink:f.ink,colour:f.colour,flats:f.flats,shadow:f.shadow,highlight:f.highlight,finished:f.finished,raw});
+    finished.set(f.index,{ink:f.ink,colour:f.colour,flats:f.flats,shadow:f.shadow,highlight:f.highlight,finished:f.finished,raw,
+     ...(typeof f.score==="number"?{score:f.score,notes:f.notes||[]}:{})});
     doc.panels[k]={...doc.panels[k],redraw:f.colour,lines:f.ink,redrawKeepLines:true,finish:finished.get(f.index)} as typeof doc.panels[number];
    }
    await context.log("Finishing: clean ink and colour for "+finished.size+" panel(s) (ink coverage "+(fr.panels||[]).map(f=>Math.round(f.inkCoverage*1000)/10+"%").join(", ")+")"+((fr.panels||[]).some(f=>f.skinCoverage)?", skin cel-shaded in each character's tone":"")+"; flats, shadow and highlight kept as separate layers.");
+   // the critic: every panel scored against the target references (0-100), with what an editor would flag
+   const scored=(fr.panels||[]).filter(f=>typeof f.score==="number");
+   if(scored.length){
+    const toned=scored.filter(f=>f.tone?.applied).length;
+    await context.log("Critic: panel scores "+scored.map(f=>f.index+": "+f.score).join(", ")+(toned?" ("+toned+" washed-out panel(s) brought to the references' value range)":"")+".");
+    for(const f of scored)if((f.score??100)<CRITIC_FLAG&&f.notes?.length)await context.log("Critic, panel "+f.index+" ("+f.score+"): "+f.notes.join("; ")+".","warn");
+   }
   }catch(e){await context.log("Finishing skipped, pages use the raw redraw: "+(e instanceof Error?e.message:String(e)),"warn");}
  }
  await writeJson(manifest,doc);
@@ -414,6 +422,8 @@ async function kritaRedraw(context:DriverContext){
  }catch(e){await context.log("Krita panel files not written: "+(e instanceof Error?e.message:String(e)),"warn");}
  await context.log("Redrew "+stacks.length+" panel(s); pages.compose will use them"+(keepLines?" with Blender's lines on top":"")+".");
 }
+// below this the critic flags a panel for the artist (the target references score 78-100 against each other)
+const CRITIC_FLAG=75;
 registerIntegrationDriver("krita",{async execute(context){
  if(context.step.action==="krita.redraw")return kritaRedraw(context);
  if(context.step.action==="krita.compose")return kritaCompose(context);

@@ -1,0 +1,43 @@
+{
+ "name": "manhwa-default",
+ "about": "Numbers only: mean/spread of six image measures over 11 colour manhwa reference panels the creator chose as the target look. No images are stored or trained on.",
+ "measures": {
+  "ink": {
+   "mean": 0.03247,
+   "sd": 0.02217,
+   "min": 0.01178,
+   "max": 0.08893
+  },
+  "solid": {
+   "mean": 0.25494,
+   "sd": 0.14599,
+   "min": 0.01577,
+   "max": 0.44862
+  },
+  "contrast": {
+   "mean": 0.88212,
+   "sd": 0.13232,
+   "min": 0.71807,
+   "max": 0.99388
+  },
+  "sharpness": {
+   "mean": 0.43329,
+   "sd": 0.06499,
+   "min": 0.37487,
+   "max": 0.54972
+  },
+  "flatness": {
+   "mean": 0.62265,
+   "sd": 0.09527,
+   "min": 0.48775,
+   "max": 0.7669
+  },
+  "saturation": {
+   "mean": 0.20112,
+   "sd": 0.09696,
+   "min": 0.05545,
+   "max": 0.34142
+  },
+  "count": 11
+ }
+}

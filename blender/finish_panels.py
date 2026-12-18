@@ -26,7 +26,10 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import bpy  # type: ignore
 import numpy as np
 
+import critic_logic as C  # noqa: E402
 import finish_logic as F  # noqa: E402
+
+DEFAULT_PROFILE = Path(__file__).resolve().parent / "critic_profiles" / "manhwa-default.json"
 
 
 def read_png(path):
@@ -127,6 +130,12 @@ def finish(panel, opts):
         if tone:
             colour, wgt = F.hair_cel(colour, hm, tone, body=gray(sk.get("mask"), rgb.shape), skin=skin_all)
             hair_px += float((wgt > 0.5).mean())
+    # the critic: values pulled toward the target references' range (skin kept exact), then the
+    # finished panel is scored against them with plain-language notes for the artist
+    prof = opts.get("_profile")
+    tone = {"applied": False}
+    if prof and opts.get("toneFix", True):
+        colour, tone = C.tone_fix(colour, prof, keep=skin_all)
     cel = F.cel(rgb)
     files = {
         "ink": out / "ink.png", "colour": out / "colour.png", "flats": out / "flats.png",
@@ -137,16 +146,20 @@ def finish(panel, opts):
     write_png(files["flats"], cel["flats"])
     write_png(files["shadow"], layer(cel["shadowTint"], cel["shadow"]))
     write_png(files["highlight"], layer((1.0, 1.0, 1.0), cel["highlight"]))
-    write_png(files["finished"], F.composite(colour, ink))
+    final = F.composite(colour, ink)
+    write_png(files["finished"], final)
+    verdict = C.judge(C.stats(final[..., :3]), prof, panel.get("shot")) if prof else None
     return {"index": panel["index"], **{k: str(v) for k, v in files.items()},
             "inkCoverage": round(float((ink > 0.5).mean()), 4), "skinCoverage": round(skin_px, 4),
             "hairCoverage": round(hair_px, 4),
-            "stains": round(stained, 4)}
+            "stains": round(stained, 4), "tone": tone,
+            **({"score": verdict["score"], "notes": verdict["notes"]} if verdict else {})}
 
 
 def main():
     req_path = Path(sys.argv[sys.argv.index("--") + 1])
     req = json.loads(req_path.read_text(encoding="utf8"))
+    req["_profile"] = C.load_profile(req.get("criticProfile") or DEFAULT_PROFILE)
     try:
         result = {"ok": True, "panels": [finish(p, req) for p in req["panels"]]}
     except Exception as exc:

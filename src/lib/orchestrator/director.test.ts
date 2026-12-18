@@ -72,3 +72,13 @@ test("with AI redraw on, panels are redrawn in Krita before the pages, with each
  assert.match(chars.find(c=>c.name==="Mara")!.tags,/1girl, red long hair/);
  assert.equal(direct({prompt:PROMPT,mode:"manhwa",allowed:["blender","ffmpeg","clipStudioPaint"],saved:[],built:new Set(),redraw:true}).steps.some(s=>s.action==="krita.redraw"),false);
 });
+
+test("a cast line that updates a saved character drives the redraw tags and hair look, not the saved copy",()=>{
+ const old=parseCharacterSpec("a man with short brown hair");old.name="Jake";
+ const script="EPISODE 1: Test\nCAST: Jake - a lean man, short black hair swept up with a few loose strands falling on his forehead\nSCENE: a street, day\nPANEL 1: Wide shot: Jake walks down the street.\n";
+ const r=direct({prompt:script,mode:"manhwa",allowed:["blender","ffmpeg","krita","clipStudioPaint"],saved:[old],built:new Set([old.id]),redraw:true});
+ const redraw=r.steps.find(s=>s.action==="krita.redraw")!;
+ const jake=(redraw.params as {characters:{name:string;tags:string;hairLook:string|null}[]}).characters.find(c=>c.name==="Jake")!;
+ assert.match(jake.tags,/black/);
+ assert.equal(jake.hairLook,"strands");
+});

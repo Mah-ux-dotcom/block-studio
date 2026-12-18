@@ -372,7 +372,7 @@ function planSteps(input:{prompt:string;mode:WorkspaceMode;allowed:IntegrationId
  }
  if(comic&&scenes.length){
   if(input.redraw&&has("krita")&&has("blender")){
-   const specs=[...input.saved,...newCharacters];
+   const specs=[...newCharacters,...input.saved]; // a cast list that updates a saved character wins over the saved copy
    const tagsOf=(id:string)=>{const sp=specs.find(x=>x.id===id);return sp?characterTags(sp):"";};
    const skinOf=(id:string)=>specs.find(x=>x.id===id)?.skinTone||"medium";
    const hairLookOf=(id:string)=>specs.find(x=>x.id===id)?.hair?.look||null;

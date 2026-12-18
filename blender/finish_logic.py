@@ -118,7 +118,7 @@ def drop_small(alpha, min_area, cut=0.35):
 
 
 def ink(rgb, contour=None, strength=1.0, sigma=0.9, k=1.6, threshold=0.016, min_density=0.18, weight=1.25,
-        cast=None, min_area=None, scene_lines=None):
+        cast=None, min_area=None, scene_lines=None, cast_detail=0.00001):
     """Line art from a painting: dark edges (difference of Gaussians on the luminance), soft-thresholded
     into ink, isolated specks removed. `contour` (0..1 alpha, e.g. Blender's lines) is merged in.
     `cast` (0..1, the characters' mask): outside it, on the background, only clear edges are inked and
@@ -168,7 +168,7 @@ def ink(rgb, contour=None, strength=1.0, sigma=0.9, k=1.6, threshold=0.016, min_
     if min_area is None:
         n = h * w
         bg_area = 0.0002 if scene_lines is not None else 0.00012
-        min_area = max(n * 0.00001, 6.0) * (1.0 - bg) + max(n * bg_area, 60.0) * bg
+        min_area = max(n * cast_detail, 6.0) * (1.0 - bg) + max(n * bg_area, 60.0) * bg
     alpha = drop_small(alpha, min_area)
     return alpha.astype(np.float32)
 
@@ -388,3 +388,17 @@ def composite(colour, line_alpha, ink_colour=(0.10, 0.07, 0.07)):
     """Lines over colour (as a page shows them)."""
     a = line_alpha[..., None]
     return np.clip(colour * (1 - a) + np.array(ink_colour, np.float32) * a, 0, 1).astype(np.float32)
+
+
+# Ink per camera distance, as a manhwa artist inks: a close-up gets a bolder, confident line and no
+# short scratchy hatch marks (strokes smaller than cast_detail of the panel are dropped); a wide shot
+# keeps a firm line and the small shaping marks a figure needs at that size.
+SHOT_INK = {"close": {"weight": 1.4, "cast_detail": 0.00004},
+            "medium": {"weight": 1.15, "cast_detail": 0.00002},
+            "wide": {"weight": 1.0, "cast_detail": 0.00001}}
+
+
+def shot_ink(shot, base_weight=1.25):
+    """(weight, cast_detail) for a shot kind ("close", "medium", "wide"; anything else: medium)."""
+    o = SHOT_INK.get(shot or "medium", SHOT_INK["medium"])
+    return base_weight * o["weight"], o["cast_detail"]

@@ -91,13 +91,22 @@ def _scale(shape):
 ROOM_BLUR = {"close": 11.0, "medium": 6.0, "wide": 2.5}
 
 
+DARK_LIT = np.array([0.15, 0.15, 0.175], np.float32)   # added to black albedo in the light
+DARK_SHADOW = 0.42                                    # its shadow: a clear step darker
+
+
 def manhwa_colour(lit, albedo, mask, threshold=0.5, shot="medium"):
     """Cel-shaded characters (flat colour, tinted two-tone shadow, highlight) over a blurred room."""
     k = _scale(mask.shape)
     s = shade(lit, albedo, mask, 0.8 * k)
     lit_part = smoothstep(threshold - 0.04, threshold + 0.04, s)[..., None]
-    base = np.clip(albedo * 1.04, 0, 1)
-    col = base * SHADOW_TINT + (base - base * SHADOW_TINT) * lit_part
+    # black and near-black materials (clothes, hair, leather) are painted as a dark cool grey in the
+    # light with a hard, much darker shadow step, as manhwa colourists do: a flat black hides the form,
+    # and the redraw then draws a featureless blob
+    dark = smoothstep(0.25, 0.05, luminance(albedo))[..., None]
+    base = np.clip(albedo * 1.04 + DARK_LIT * dark, 0, 1)
+    mul = SHADOW_TINT * (1 - dark) + DARK_SHADOW * dark
+    col = base * mul + (base - base * mul) * lit_part
     deep = smoothstep(0.2, 0.1, s)[..., None]          # contact / occlusion: a second, darker step
     col = col * (1 - 0.28 * deep)
     gloss = (smoothstep(1.25, 1.4, s) * smoothstep(0.45, 0.6, luminance(lit)))[..., None]

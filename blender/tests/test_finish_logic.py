@@ -193,6 +193,22 @@ class CleanRound4(unittest.TestCase):
         self.assertTrue(np.allclose(out[20, 25], 0.6, atol=1e-3))          # mid colours untouched
         self.assertTrue(np.allclose(out[20, 38], rgb[20, 38]))             # background untouched
 
+    def test_close_ups_ink_bolder_and_cleaner(self):
+        wc, dc = F.shot_ink("close")
+        ww, dw = F.shot_ink("wide")
+        self.assertGreater(wc, ww)
+        self.assertGreater(dc, dw)
+        self.assertEqual(F.shot_ink(None), F.shot_ink("medium"))
+
+    def test_black_material_keeps_its_form(self):
+        alb = np.full((40, 40, 3), 0.02, np.float32)          # a black sweater
+        lit = alb.copy(); lit[:, 20:] *= 0.3                   # right half turned away from the light
+        mask = np.ones((40, 40), np.float32)
+        out = N.manhwa_colour(lit * 10, alb, mask)
+        lit_side, shadow_side = out[20, 5].mean(), out[20, 35].mean()
+        self.assertGreater(lit_side, 0.1)                      # painted dark grey, not flat black
+        self.assertGreater(lit_side - shadow_side, 0.05)       # and a visible shadow step
+
     def test_scene_lines_ink_the_background(self):
         rgb = np.full((80, 80, 3), 0.7, np.float32)
         rgb[:, 40:] = 0.55                        # a soft painted wall edge

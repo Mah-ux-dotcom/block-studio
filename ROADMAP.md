@@ -34,7 +34,7 @@ Status: ✅ done · 🟡 partly · ⬜ not started
 ### Manhwa
 | # | Milestone | Status |
 |---|---|---|
-| M1 | **The Crew's cast** built once from the story bible: Jake, Park Min Jay, James Park, Peter, Baek Ho, Renji Park, Taryu Kim, the Drug Lord and others, with their outfits (suits, coats, street clothes). | ⬜ |
+| M1 | **The Crew's cast** built once from the story bible: Jake, Park Min Jay, James Park, Peter, Baek Ho, Renji Park, Taryu Kim, the Drug Lord and others, with their outfits (suits, coats, street clothes). | 🟡 round 15: any downloaded body can be the base a character is shaped onto |
 | M2 | **Same face every panel:** each main character keeps the same face from panel to panel and week to week, through a per-character reference for the AI pass and fixed 3D designs. | ⬜ hardest |
 | M3 | **Pose library:** walking, sitting, leaning, threatening, fight stances, punch, kick, hit reaction, grapple, fallen; chosen from the script's words. | 🟡 round 13: arms raised, fist raised, clap, reach, arms crossed, guard; crowds of extras |
 | M4 | **Facial expressions** in Blender (MPFB face targets): anger, smirk, cold stare, shock, pain, laughing. They drive the drawing pass, so the AI doesn't guess them. | ⬜ |

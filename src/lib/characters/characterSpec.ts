@@ -5,9 +5,20 @@ export interface CharacterSpec {
  age:number; muscle:number; weight:number; height:number; race:string; proportions:{shoulderWidth:number;hipWidth:number;legLength:number};
  skinTone:string; hair:{length:HairLength;style:string;color:string}; facialHair:string;
  clothing:string[]; details:string[]; revision:number; updatedAt:string;
+ /** an imported body the character is shaped onto: a name in the bases library, a file or folder, or a link */
+ base?:string|null;
 }
 const clamp=(n:number,min:number,max:number)=>Math.max(min,Math.min(max,n));
 const has=(s:string,re:RegExp)=>re.test(s);
+/** "base model: giant-body", "base body: C:\\Models\\brute.fbx", "body from https://sketchfab.com/3d-models/..."
+ * (the value runs to the next comma or semicolon; quotes keep commas); "no base model" clears it. */
+export function baseModelIn(text:string):string|null|undefined{
+ if(/\bno base (?:model|body)\b/i.test(text))return null;
+ const m=/\b(?:base(?:[- ](?:model|body|mesh))?\s*[:=]|base (?:model|body|mesh)\s+(?:is\s+)?|body from\s+)\s*("[^"]+"|'[^']+'|https?:\/\/[^\s,;]+|[^,;\n]+)/i.exec(text);
+ if(!m)return undefined;
+ const v=m[1].trim().replace(/^["']|["']$/g,"").replace(/[.)]+$/,"").trim();
+ return v||undefined;
+}
 export function parseCharacterSpec(description:string,base?:CharacterSpec):CharacterSpec {
  const text=description.trim();const s=text.toLowerCase();
  const spec:CharacterSpec=base?structuredClone(base):{
@@ -98,6 +109,7 @@ export function parseCharacterSpec(description:string,base?:CharacterSpec):Chara
  if(has(s,/\b(scar|scarred)\b/)&&!spec.details.includes("scar"))spec.details.push("scar");
  const removed=s.match(/\b(?:no|without|remove(?: the)?)\s+(?:\w+\s+)?(jacket|coat|hoodie|shirt|suit|dress|trousers|pants|glasses|beard|moustache|mustache)\b/g)||[];
  for(const phrase of removed){const garment=phrase.split(/\s+/).pop()!;spec.clothing=spec.clothing.filter(x=>x.split(" ").pop()!==garment);if(garment==="glasses")spec.details=spec.details.filter(x=>x!=="glasses");if(["beard","moustache","mustache"].includes(garment))spec.facialHair="none";}
+ const baseModel=baseModelIn(text);if(baseModel!==undefined)spec.base=baseModel;
  spec.revision=(base?.revision??0)+1;spec.updatedAt=new Date().toISOString();return spec;
 }
 export function reviseCharacterSpec(base:CharacterSpec,revision:string):CharacterSpec{return parseCharacterSpec(revision,base);}

@@ -40,6 +40,28 @@ async function probe(context:DriverContext){
 
 interface StageReport{status?:string;stages?:{name:string;status:string;missing?:string[];error?:string}[];outputs?:{renders?:Record<string,string>;exports?:Record<string,string>};error?:string}
 
+/** The bases library: downloaded bodies to shape characters onto (any .blend/.glb/.gltf/.fbx/.obj/.usd/.dae,
+ * a .zip of one, or a folder), in <data>/characters/bases. */
+export const basesDir=()=>path.join(charactersDir(),"bases");
+const MODEL_EXT=/\.(blend|glb|gltf|fbx|obj|usd|usda|usdc|usdz|dae|zip)$/i;
+export function baseKey(text:string){return text.toLowerCase().replace(/\.[a-z0-9]+$/,"").replace(/[^a-z0-9]+/g,"");}
+async function resolveBase(raw:string,context:DriverContext):Promise<string>{
+ if(/^https?:\/\//i.test(raw)){
+  const settings=await readIntegrationSettings();
+  const dir=await ensureDir(path.join(basesDir(),"downloads",baseKey(raw).slice(-40)||"model"));
+  const got=await fetchSource(parseSource(raw),dir,{sketchfabToken:String(settings.blender.options?.sketchfabToken||""),log:m=>context.log(m)});
+  return got.local;
+ }
+ if(path.isAbsolute(raw)){if(!await exists(raw))throw new Error("no file at "+raw+".");return raw;}
+ const dir=await ensureDir(basesDir());
+ const want=baseKey(raw);
+ const entries=await fs.readdir(dir,{withFileTypes:true});
+ const pick=entries.find(e=>baseKey(e.name)===want&&(e.isDirectory()||MODEL_EXT.test(e.name)))
+  ||entries.find(e=>baseKey(e.name).includes(want)&&(e.isDirectory()||MODEL_EXT.test(e.name)));
+ if(!pick)throw new Error("no model named like that in "+dir+" (put the downloaded file or folder there).");
+ return path.join(dir,pick.name);
+}
+
 async function buildCharacter(context:DriverContext){
  const p=context.step.params||{};
  const characterId=String(p.characterId||"");
@@ -55,7 +77,14 @@ async function buildCharacter(context:DriverContext){
  const spec=await readJson<Record<string,unknown>>(specPath);
  const mode=context.job.plan.mode;
  const sculpt=p.sculpt!==undefined?String(p.sculpt):(spec.sculpt!==undefined?String(spec.sculpt):(mode==="manga"||mode==="manhwa"?mode:"none"));
- await writeJson(path.join(out,"spec.json"),{...spec,sculpt:sculpt==="none"?null:sculpt});
+ // an imported body to shape the character onto (base_fit.py): found in the bases library, on disk, or downloaded
+ let baseFile:string|null=null;
+ const baseRaw=String(p.base??spec.base??"").trim();
+ if(baseRaw){
+  try{baseFile=await resolveBase(baseRaw,context);await context.log("Base model: "+path.basename(baseFile)+"; the character is shaped onto it.");}
+  catch(e){await context.log("Base model '"+baseRaw+"' not used: "+(e instanceof Error?e.message:String(e))+" The character is built from its description alone.","warn");}
+ }
+ await writeJson(path.join(out,"spec.json"),{...spec,sculpt:sculpt==="none"?null:sculpt,base:baseFile?{file:baseFile,...(typeof p.baseOptions==="object"&&p.baseOptions?p.baseOptions:{})}:null});
  await writeJson(optionsPath,options);
  await context.log("Building character in Blender (quality "+options.quality+", pose "+options.pose+", rig "+options.rig+(sculpt!=="none"?", "+sculpt+" sculpt":"")+").");
  await runBlender(context,["--python",script("character_engine.py"),"--","build",path.join(out,"spec.json"),out,optionsPath],"character build",90*60*1000);

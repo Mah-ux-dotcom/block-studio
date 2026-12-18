@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { parseCharacterSpec, reviseCharacterSpec } from "./characterSpec";
+import { baseModelIn, parseCharacterSpec, reviseCharacterSpec } from "./characterSpec";
 
 test("recognises long red hair (reported regression)",()=>{
  const spec=parseCharacterSpec("A tall athletic male character with long red hair and a black jacket");
@@ -70,4 +70,15 @@ test("hair length is read when colour or style words sit between length and 'hai
 test("more garments are recognised, with or without a colour",()=>{
  assert.deepEqual(parseCharacterSpec("a girl with a white t-shirt and blue jeans").clothing.sort(),["blue jeans","white t-shirt"]);
  assert.deepEqual(parseCharacterSpec("a man wearing a grey sweater and shorts").clothing.sort(),["grey sweater","shorts"]);
+});
+
+test("an imported base body is named in the description and kept through revisions",()=>{
+ const s=parseCharacterSpec("7 ft 6 in hulking man, dark skin, bald, base model: brute-bodybuilder, grey pants");
+ assert.equal(s.base,"brute-bodybuilder");
+ assert.equal(s.height>2.2,true);
+ assert.equal(reviseCharacterSpec(s,"add a scar").base,"brute-bodybuilder");
+ assert.equal(reviseCharacterSpec(s,"no base model").base,null);
+ assert.equal(baseModelIn('base body: "C:\\Models\\Big, Guy.fbx", tall'),"C:\\Models\\Big, Guy.fbx");
+ assert.equal(baseModelIn("lean man, body from https://sketchfab.com/3d-models/lean-man-0123456789abcdef0123456789abcdef, black hair"),"https://sketchfab.com/3d-models/lean-man-0123456789abcdef0123456789abcdef");
+ assert.equal(baseModelIn("a man standing at the base of the stairs"),undefined);
 });

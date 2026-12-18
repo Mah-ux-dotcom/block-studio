@@ -111,6 +111,31 @@ A worked example, The Crew chapter 1 panels 1-10, is in `examples/the-crew-ch1-p
 
 Then, in the Job queue, **Approve all and run**: the job runs to the end without stopping (destructive steps still ask), which suits an overnight episode. The log ends with the working time per step.
 
+## 3f. Characters shaped onto a downloaded body (base models)
+
+When MPFB's sliders can't reach a design (a hulking giant, a very lean fighter), download a body that looks close
+(Sketchfab, CGTrader, BlenderKit, TurboSquid, your own sculpt: .blend, .glb, .gltf, .fbx, .obj, .usd, .dae, a .zip of
+one, or a folder) and name it in the character's description:
+
+```
+CAST: The Giant - 7 ft 6 in, hulking, dark skin, bald, shirtless, grey pants, base model: brute-bodybuilder
+CAST: Jake - 6 ft 7 in, lean, black t-shirt, base body: C:\Models\lean-fighter.fbx
+CAST: Mara - body from https://sketchfab.com/3d-models/<name>-<id>
+```
+
+A plain name is looked up in `<data>/characters/bases/` (drop downloads there; the name matches the file or folder
+name, ignoring case, spaces and dashes). A Sketchfab link uses your Sketchfab API token, as for backgrounds.
+
+What Blender does with it (`blender/base_fit.py`): stands the model up, turns it to face the camera, scales it to the
+character's height, picks MPFB's muscle and weight that best match its torso and limb sections, then moves our body's
+surface onto the download's (torso, shoulders, arms and legs; within a limit and only where the surfaces face the
+same way, smoothed so no lumps or tears appear). The face, hands and feet stay MPFB's, so expressions, fingers, eyes,
+clothes fitting, poses and the comic masks all keep working. The build report's `base_fit` stage says how much of the
+body was fitted and how close it got.
+Best results: a bare or tightly dressed body (clothes on the download count as body), standing in an A- or T-pose
+(arms held out are skipped, the torso and legs still fit). The download is used only as a shape; check its licence
+allows that for your comic.
+
 ## 4. Send back
 - Any failed stage text from the job logs or `character-stage-report.json`.
 - The probe report `data/characters/probes/<job>/character-stage-report.json`.

@@ -712,6 +712,31 @@ def build(spec: dict, output_dir: str, options: dict | None = None) -> dict:
         elif abs(final - target) > 0.03:
             st["missing"].append(f"Height {target} m is outside what MPFB's height slider reaches for this body; got {final:.2f} m.")
 
+    # an imported body (any humanoid model) as the clay: MPFB's build is matched to it, then the body is
+    # shaped onto it after rigging (see base_fit_logic)
+    imported = None
+    base = spec.get("base")
+    if isinstance(base, str):
+        base = {"file": base}
+    if base and base.get("file"):
+        with Stage(report, "base_model") as st:
+            import base_fit
+            imported = base_fit.ImportedBody(base["file"], turn=base.get("turn"))
+            m, w, err = base_fit.fit_macros(mp, basemesh, imported)
+            # the height changes MPFB's proportions: fit at the target height, then put the height back
+            lo, hi = 0.0, 1.0
+            for _ in range(9):
+                value = (lo + hi) / 2
+                mp.HOP.set_value("height", value, entity_reference=basemesh)
+                mp.TargetService.reapply_macro_details(basemesh)
+                if body_height(basemesh) < target / beyond:
+                    lo = value
+                else:
+                    hi = value
+            st["details"] = {"file": os.path.basename(base["file"]), **imported.info, "muscle": round(m, 3),
+                             "weight": round(w, 3), "section_error": round(err, 3),
+                             "sections": {k: [round(a, 3), round(b, 3)] for k, (a, b) in imported.sections.items()}}
+
     with Stage(report, "detail_targets") as st:
         root = mp.LocationService.get_mpfb_data("targets")
         applied = []
@@ -730,6 +755,12 @@ def build(spec: dict, output_dir: str, options: dict | None = None) -> dict:
         if rig is None:
             raise RuntimeError(f"Built-in rig '{rig_name}' was not found.")
         st["details"] = {"rig": rig.name, "bones": len(rig.data.bones), "note": "Rig added before mesh assets."}
+
+    if imported is not None:
+        with Stage(report, "base_fit") as st:
+            import base_fit
+            st["details"] = base_fit.wrap(basemesh, imported, limit_share=float(base.get("limit", 0.06)),
+                                          overrides=base.get("parts"))
 
     gender = spec.get("gender", "unspecified")
     added_assets = []

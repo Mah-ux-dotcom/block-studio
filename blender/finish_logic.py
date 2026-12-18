@@ -553,3 +553,262 @@ def shot_ink(shot, base_weight=0.85):
     """(weight, cast_detail) for a shot kind ("close", "medium", "wide"; anything else: medium)."""
     o = SHOT_INK.get(shot or "medium", SHOT_INK["medium"])
     return base_weight * o["weight"], o["cast_detail"]
+
+
+# Art rules from the target manhwa (round 16): spotted blacks, form shading on figures, depth on sets.
+# Each is the same rule for every panel; strengths are shares, not per-character numbers.
+
+def spot_blacks(rgb, albedo, cast, light=None, skin=None, dark=0.16, share=0.8, min_area=0.0015, solid=0.32,
+                soften=0.015, min_lit=0.005):
+    """Spotted blacks: manhwa artists fill the shadow side of black hair and black clothes with solid
+    black (a hint of the material's hue), and keep only the clearly lit planes as dark grey shapes. Where
+    the design colour (Blender's flat-colour render) is dark, the darker `share` of that area becomes
+    solid, and only lit planes bigger than `min_lit` of the panel stay grey. The light is read from `light` (Blender's shaded render: clean 3D form, so the shapes follow
+    the body) or else the drawing, smoothed (`soften` of the panel size) so the blacks are a few big,
+    simple shapes; specks are dropped. Skin is never filled, however dark.
+    Returns (rgb, solid mask)."""
+    if albedo is None or cast is None:
+        return rgb, np.zeros(rgb.shape[:2], np.float32)
+    on = np.clip(cast, 0, 1) > 0.5
+    material = (N.luminance(albedo) < dark) & on
+    if skin is not None:
+        material &= gauss(np.clip(skin, 0, 1), 2.0) < 0.2
+    if material.sum() < 50:
+        return rgb, np.zeros(rgb.shape[:2], np.float32)
+    src = light if light is not None and light.shape[:2] == rgb.shape[:2] else rgb
+    lum = N.luminance(gauss(src, max(1.5, soften * min(rgb.shape[:2]))))
+    cut = float(np.percentile(lum[material], share * 100))
+    m = (material & (lum <= cut)).astype(np.float32)
+    m = gauss(m, max(1.5, 0.006 * min(rgb.shape[:2]))) > 0.5  # round, simple shapes
+    area = max(12, int(min_area * m.size))
+    m = drop_small(m.astype(np.float32), area) > 0.5
+    # only big lit planes stay grey (a shoulder, the chest facing the light); small lit holes are filled
+    lit = drop_small((material & ~m).astype(np.float32), max(area, int(min_lit * m.size))) > 0.5
+    m = gauss((material & ~lit).astype(np.float32), 0.7) * material
+    fill = rgb * solid  # near black, keeps a trace of the hue (blue-black hair, warm black cloth)
+    out = rgb * (1 - m[..., None]) + fill * m[..., None]
+    return out.astype(np.float32), m.astype(np.float32)
+
+
+def form_shading(rgb, cast, skin=None, rim=0.14, fall=0.07, tint=(0.86, 0.85, 0.95)):
+    """Volume on figures as a colourist airbrushes it: a soft, slightly cool shade around the inside of
+    each figure's silhouette (forms turn away from the light at their edges) and a gentle fall-off
+    toward the feet. Skin gets half, so its chosen tones stay close."""
+    if cast is None:
+        return rgb
+    c = np.clip(cast, 0, 1)
+    if c.max() < 0.5:
+        return rgb
+    ys, xs = np.nonzero(c > 0.5)
+    size = max(ys.max() - ys.min(), xs.max() - xs.min(), 8)
+    inner = np.clip(gauss(c, max(1.5, size * 0.025)), 0, 1)
+    edge = (1 - N.smoothstep(0.5, 0.97, inner)) * c
+    t = np.clip((np.arange(rgb.shape[0], dtype=np.float32) - ys.min()) / max(1, ys.max() - ys.min()), 0, 1)
+    shade = rim * edge + fall * t[:, None] * c
+    if skin is not None:
+        shade = shade * (1 - 0.5 * np.clip(skin, 0, 1))
+    mul = 1 - shade[..., None] * (1 - np.array(tint, np.float32))
+    mul = mul - shade[..., None] * 0.35
+    return np.clip(rgb * mul, 0, 1).astype(np.float32)
+
+
+def set_depth(rgb, cast=None, top=0.1, corner=0.06):
+    """Depth on the set as the target backgrounds have it: a gradient that deepens toward the top of the
+    panel (skies and ceilings darken away from the horizon) and soft corners that hold the eye in the
+    panel. Figures are left alone."""
+    h, w = rgb.shape[:2]
+    y = np.linspace(0, 1, h, dtype=np.float32)[:, None]
+    x = np.linspace(-1, 1, w, dtype=np.float32)[None, :]
+    yy = np.linspace(-1, 1, h, dtype=np.float32)[:, None]
+    mul = (1 - top * (1 - y) ** 2) * (1 - corner * np.clip((x * x + yy * yy - 0.6) / 1.4, 0, 1))
+    if cast is not None:
+        m = np.clip(gauss(np.clip(cast, 0, 1), 1.5), 0, 1)
+        mul = mul * (1 - m) + m
+    return np.clip(rgb * mul[..., None], 0, 1).astype(np.float32)
+
+
+# Drawn hair (round 16): the 3D hair only gives the shape. Inside it, hair is drawn as a manhwa artist
+# draws it: strands flow from the crown, shadow clumps end in points, a glossy band of streaks rings
+# the skull on the lit side, and a few fine strand lines go on the ink layer.
+
+def _sample(a, y, x):
+    h, w = a.shape[:2]
+    return a[np.clip(np.rint(y).astype(np.int64), 0, h - 1), np.clip(np.rint(x).astype(np.int64), 0, w - 1)]
+
+
+def hair_flow(shape, crown, up, radius, fall=0.8):
+    """Unit flow vectors (dy, dx) per pixel: away from the crown, bending downward (away from `up`, the
+    head's up direction in the image) the further the hair is from the crown, as hair falls."""
+    h, w = shape
+    yy, xx = np.mgrid[0:h, 0:w].astype(np.float32)
+    dy, dx = yy - crown[0], xx - crown[1]
+    d = np.sqrt(dy * dy + dx * dx) + 1e-3
+    dy, dx = dy / d, dx / d
+    g = np.clip(d / max(radius, 1.0) - 0.6, 0, 2.0)[..., None] * fall
+    v = np.stack([dy, dx], -1) - np.array(up, np.float32)[None, None] * g
+    v /= np.linalg.norm(v, axis=-1, keepdims=True) + 1e-6
+    return v.astype(np.float32), d
+
+
+def lic(flow, noise, length):
+    """Line-integral convolution: the noise averaged along the flow, both ways: strand texture."""
+    h, w = noise.shape
+    y0, x0 = np.mgrid[0:h, 0:w].astype(np.float32)
+    acc = noise.astype(np.float32).copy()
+    n = 1
+    for sign in (1.0, -1.0):
+        y, x = y0.copy(), x0.copy()
+        for _ in range(int(length)):
+            v = _sample(flow, y, x)
+            y += sign * v[..., 0]
+            x += sign * v[..., 1]
+            acc += _sample(noise, y, x)
+            n += 1
+    return acc / n
+
+
+def light_direction(light, mask):
+    """Where the light comes from in the image, as a unit (dy, dx): the brightness-weighted centre of the
+    figure against its plain centre (Blender's render is lit consistently; noise averages out). Falls back
+    to upper left."""
+    if light is None or mask is None:
+        return np.array([-0.7, -0.7], np.float32) / np.float32(math.sqrt(0.98))
+    m = np.clip(mask, 0, 1)
+    if m.sum() < 50:
+        return np.array([-0.7, -0.7], np.float32) / np.float32(math.sqrt(0.98))
+    L = N.luminance(light) * m
+    ys, xs = np.mgrid[0:m.shape[0], 0:m.shape[1]].astype(np.float32)
+    c = np.array([(ys * m).sum() / m.sum(), (xs * m).sum() / m.sum()])
+    b = np.array([(ys * L).sum() / max(L.sum(), 1e-6), (xs * L).sum() / max(L.sum(), 1e-6)])
+    d = b - c
+    n = float(np.linalg.norm(d))
+    if n < 0.5:
+        return np.array([-1.0, 0.0], np.float32)
+    return (d / n).astype(np.float32)
+
+
+def stroke(canvas, pts, width):
+    """A tapered stroke along points (y, x): thin at both ends, `width` px at the middle; soft edge."""
+    n = len(pts)
+    if n < 3:
+        return
+    h, w = canvas.shape
+    for i, (y, x) in enumerate(pts):
+        t = i / (n - 1)
+        r = max(0.35, width * 0.5 * math.sin(math.pi * t) ** 0.7)
+        y0, y1 = max(0, int(y - r - 1)), min(h, int(y + r + 2))
+        x0, x1 = max(0, int(x - r - 1)), min(w, int(x + r + 2))
+        if y0 >= y1 or x0 >= x1:
+            continue
+        yy, xx = np.mgrid[y0:y1, x0:x1].astype(np.float32)
+        d = np.sqrt((yy - y) ** 2 + (xx - x) ** 2)
+        canvas[y0:y1, x0:x1] = np.maximum(canvas[y0:y1, x0:x1], np.clip(r + 0.5 - d, 0, 1))
+
+
+def strands(region, flow, dist, radius, rng, count, width):
+    """`count` strand lines traced along the flow inside the hair, from seeds away from the crown."""
+    out = np.zeros(region.shape, np.float32)
+    inside = region > 0.5
+    ys, xs = np.nonzero(inside & (dist > radius * 0.35))
+    if len(ys) == 0:
+        return out
+    pick = rng.choice(len(ys), size=min(count, len(ys)), replace=False)
+    step = max(1.0, radius / 60.0)
+    for k in pick:
+        line = []
+        for sign in (-1.0, 1.0):
+            y, x = float(ys[k]), float(xs[k])
+            part = []
+            for _ in range(int(radius * 0.7 / step)):
+                v = flow[int(np.clip(round(y), 0, flow.shape[0] - 1)), int(np.clip(round(x), 0, flow.shape[1] - 1))]
+                y += sign * step * float(v[0])
+                x += sign * step * float(v[1])
+                iy, ix = int(round(y)), int(round(x))
+                if not (0 <= iy < region.shape[0] and 0 <= ix < region.shape[1]) or region[iy, ix] < 0.5:
+                    break
+                part.append((y, x))
+            line = part[::-1] + [(float(ys[k]), float(xs[k]))] + line if sign < 0 else line + part
+        stroke(out, line, width)
+    return out
+
+
+def hair_draw(rgb, region, lit, head, mouth, light_dir=None, seed=0, shadow=0.42, ring=(0.28, 0.72),
+              density=1.0):
+    """Repaint a character's hair `region` (0..1) in its design colour `lit`, drawn: the head is read
+    as a sphere lit from `light_dir` (dy, dx; see light_direction) and from above, the shadow edge
+    is broken along the strands into pointed clumps, a glossy band of streaks rings the skull on the
+    lit side, and tapered strands follow the flow: on dark hair they are painted as light streaks (as
+    manhwa paints black hair), on lighter hair they are ink lines (returned as an ink alpha, for the
+    Lines layer).
+    `head` and `mouth` are (y, x) pixels: they give the crown, the head's up direction and its size,
+    for any head angle. Returns (rgb, strand ink alpha)."""
+    reg = np.clip(region, 0, 1)
+    if reg.max() < 0.5 or head is None or mouth is None:
+        return rgb, np.zeros(rgb.shape[:2], np.float32)
+    hy, hx = head
+    my, mx = mouth
+    up = np.array([hy - my, hx - mx], np.float32)
+    span = float(np.linalg.norm(up))
+    if span < 2:
+        return rgb, np.zeros(rgb.shape[:2], np.float32)
+    up /= span
+    radius = span * 1.45
+    crown = (hy + up[0] * radius * 0.75, hx + up[1] * radius * 0.75)
+    ys, xs = np.nonzero(reg > 0.5)
+    if len(ys) < 20:
+        return rgb, np.zeros(rgb.shape[:2], np.float32)
+    pad = int(radius * 0.3) + 4
+    y0, y1 = max(0, ys.min() - pad), min(rgb.shape[0], ys.max() + pad + 1)
+    x0, x1 = max(0, xs.min() - pad), min(rgb.shape[1], xs.max() + pad + 1)
+    sub = (slice(y0, y1), slice(x0, x1))
+    r = reg[sub]
+    flow, dist = hair_flow(r.shape, (crown[0] - y0, crown[1] - x0), up, radius)
+    rng = np.random.default_rng(seed)
+    grain = max(1.0, radius / 30.0)
+    noise = gauss(rng.random(r.shape).astype(np.float32), grain * 0.6)
+    noise = (noise - noise.mean()) / (noise.std() + 1e-6)
+    tex = lic(flow, noise, max(6, radius * 0.45))
+    tex = (tex - tex.mean()) / (tex.std() + 1e-6)
+    # sphere light: the hair's outward direction from the head centre against the light and the up
+    yy, xx = np.mgrid[y0:y1, x0:x1].astype(np.float32)
+    ny, nx = (yy - hy) / radius, (xx - hx) / radius
+    nl = np.sqrt(ny * ny + nx * nx) + 1e-6
+    ny, nx = ny / np.maximum(nl, 1.0), nx / np.maximum(nl, 1.0)
+    ld = np.array([-0.7, -0.7], np.float32) if light_dir is None else np.asarray(light_dir, np.float32)
+    lum = 0.5 + 0.45 * (ny * ld[0] + nx * ld[1]) + 0.3 * (ny * up[0] + nx * up[1])
+    lum = np.clip(lum, 0, 1)
+    t = lum + 0.2 * tex
+    sh = N.smoothstep(shadow + 0.03, shadow - 0.03, t)
+    deep = N.smoothstep(shadow * 0.5 + 0.03, shadow * 0.5 - 0.03, t)
+    d = dist / radius
+    band = N.smoothstep(ring[0], ring[0] + 0.07, d) * N.smoothstep(ring[1], ring[1] - 0.07, d)
+    shine = band * N.smoothstep(0.5, 0.7, lum) * N.smoothstep(0.2, 0.9, tex)
+    shine = N.smoothstep(0.3, 0.5, shine)
+    lit = np.maximum(np.array(lit, np.float32), 0.0)
+    Llit = float(N.luminance(lit[None])[0])
+    dark_hair = N.smoothstep(0.12, 0.04, Llit)
+    # the panel's light level, as the drawing shows it (grey hair reads light grey in daylight)
+    seen = N.luminance(rgb[sub])[r > 0.5]
+    level = float(np.clip(np.percentile(seen, 75) / max(Llit, 1e-3), 0.55, 1.7)) if Llit > 0.05 and len(seen) else 1.0
+    lit = np.clip(lit * level, 0, 1)
+    base = lit + HAIR_FLOOR * np.clip(1.0 - lit / (2 * HAIR_FLOOR), 0, 1) ** 2
+    base = base * (1 - dark_hair) + np.array(HAIR_BLACK, np.float32) * dark_hair
+    col = np.broadcast_to(base, r.shape + (3,)).astype(np.float32)
+    col = col * (1 - sh[..., None] * (1 - np.array(HAIR_SHADOW, np.float32)))
+    col = col * (1 - deep[..., None] * (1 - np.array(HAIR_DEEP, np.float32) / np.array(HAIR_SHADOW, np.float32)))
+    sheen_col = np.array(HAIR_SHEEN, np.float32) * dark_hair + np.minimum(1.0, base * 1.45 + 0.12) * (1 - dark_hair)
+    col = col + (sheen_col - col) * (shine * 0.85)[..., None]
+    inner = N.smoothstep(0.5, 0.95, gauss(r, max(1.0, grain)))
+    area = float((r > 0.5).sum()) / (radius * radius)
+    count = int(max(4, 30 * area * density))
+    lines = strands(r * inner, flow, dist, radius, rng, count, width=max(1.0, radius / 70.0)) * inner
+    if dark_hair > 0.5:  # light streaks in the colour, brightest where the light falls
+        streak = lines * (0.35 + 0.5 * N.smoothstep(0.35, 0.75, lum))
+        col = col + (sheen_col - col) * (streak * 0.7)[..., None]
+        lines = lines * 0
+    out = rgb.copy()
+    w = r[..., None]
+    out[sub] = rgb[sub] * (1 - w) + col * w
+    ink = np.zeros(rgb.shape[:2], np.float32)
+    ink[sub] = lines * 0.9
+    return out.astype(np.float32), ink

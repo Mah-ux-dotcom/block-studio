@@ -306,5 +306,106 @@ class CreatorSkinMix(unittest.TestCase):
         self.assertTrue(np.allclose(mid, 1.0, atol=0.08), mid)
 
 
+class ArtRules(unittest.TestCase):
+    def scene(self):
+        h, w = 120, 100
+        rgb = np.full((h, w, 3), 0.8, np.float32)
+        cast = np.zeros((h, w), np.float32)
+        cast[20:110, 30:70] = 1
+        albedo = np.full((h, w, 3), 0.7, np.float32)
+        albedo[20:70, 30:70] = 0.05          # a black shirt
+        rgb[20:70, 30:70] = 0.25
+        light = np.full((h, w, 3), 0.6, np.float32)
+        light[20:70, 30:37] = 0.9            # lit from the left (a lit plane, ~a sixth of the shirt)
+        light[20:70, 37:70] = 0.2
+        skin = np.zeros((h, w), np.float32)
+        skin[70:110, 30:70] = 1
+        albedo[70:110, 30:70] = 0.1          # very dark skin: never filled
+        return rgb, cast, albedo, light, skin
+
+    def test_spot_blacks_fill_the_shadow_side_of_dark_designs_only(self):
+        rgb, cast, albedo, light, skin = self.scene()
+        out, m = F.spot_blacks(rgb, albedo, cast, light=light, skin=skin)
+        self.assertGreater(m[40:60, 52:68].mean(), 0.9)       # shadow side: solid
+        self.assertLess(m[40:60, 30:34].mean(), 0.1)          # lit side kept
+        self.assertEqual(float(m[80:105, 35:65].max()), 0.0)  # skin untouched
+        self.assertEqual(float(m[:, :25].max()), 0.0)         # background untouched
+        self.assertLess(out[50, 60].mean(), 0.1)
+
+    def test_spot_blacks_without_design_colour_does_nothing(self):
+        rgb, cast, _, _, _ = self.scene()
+        out, m = F.spot_blacks(rgb, None, cast)
+        self.assertTrue(np.array_equal(out, rgb))
+        self.assertEqual(float(m.max()), 0.0)
+
+    def test_form_shading_darkens_figure_edges_not_the_set(self):
+        rgb, cast, _, _, _ = self.scene()
+        out = F.form_shading(rgb, cast)
+        self.assertLess(out[60, 31].mean(), out[60, 50].mean())
+        self.assertTrue(np.allclose(out[:, :20], rgb[:, :20]))
+        self.assertLess((out[105, 50] / rgb[105, 50]).mean(), (out[25, 50] / rgb[25, 50]).mean())  # falls off downward
+
+    def test_set_depth_deepens_the_top_and_leaves_figures(self):
+        rgb, cast, _, _, _ = self.scene()
+        out = F.set_depth(rgb, cast)
+        self.assertLess(out[0, 10].mean(), out[110, 10].mean())
+        self.assertTrue(np.allclose(out[60, 50], rgb[60, 50], atol=1e-4))
+
+
+class DrawnHair(unittest.TestCase):
+    def head(self, h=160, w=160):
+        hair = np.zeros((h, w), np.float32)
+        yy, xx = np.mgrid[0:h, 0:w]
+        hair[((yy - 70) ** 2 + (xx - 80) ** 2 < 45 ** 2) & (yy < 75)] = 1  # a cap of hair
+        rgb = np.full((h, w, 3), 0.6, np.float32)
+        return rgb, hair, (80.0, 80.0), (110.0, 80.0)  # head centre and mouth (y, x)
+
+    def test_flow_runs_away_from_the_crown_and_falls(self):
+        flow, d = F.hair_flow((100, 100), (10.0, 50.0), np.array([-1.0, 0.0], np.float32), 30.0)
+        self.assertGreater(flow[60, 50, 0], 0.9)       # below the crown: downward
+        self.assertGreater(flow[12, 80, 1], 0)         # right of the crown: rightward
+        self.assertTrue(np.allclose(np.linalg.norm(flow, axis=-1)[d > 2], 1, atol=1e-3))
+
+    def test_lic_smooths_along_the_flow_only(self):
+        flow = np.zeros((60, 60, 2), np.float32)
+        flow[..., 0] = 1  # vertical flow
+        noise = np.random.default_rng(0).random((60, 60)).astype(np.float32)
+        t = F.lic(flow, noise, 10)
+        along = np.abs(np.diff(t[10:50, 30])).mean()
+        across = np.abs(np.diff(t[30, 10:50])).mean()
+        self.assertLess(along, across * 0.5)
+
+    def test_light_direction_points_to_the_lit_side(self):
+        m = np.zeros((50, 50), np.float32)
+        m[10:40, 10:40] = 1
+        light = np.zeros((50, 50, 3), np.float32)
+        light[:, :25] = 0.9
+        light[:, 25:] = 0.2
+        d = F.light_direction(light, m)
+        self.assertLess(d[1], -0.9)
+
+    def test_dark_hair_repainted_with_light_streaks_and_no_ink(self):
+        rgb, hair, head, mouth = self.head()
+        out, ink = F.hair_draw(rgb, hair, (0.03, 0.03, 0.04), head, mouth, light_dir=(-0.7, -0.7), seed=1)
+        sel = hair > 0.5
+        self.assertLess(out[sel].mean(), 0.3)                       # dark hair
+        self.assertGreater(np.percentile(N.luminance(out)[sel], 99), N.luminance(out)[sel].mean() + 0.1)  # streaks
+        self.assertTrue(np.allclose(out[~sel & (F.gauss(hair, 3) < 0.01)], 0.6))  # outside untouched
+        self.assertEqual(float(ink.max()), 0.0)
+
+    def test_light_hair_gets_ink_strands_and_is_deterministic(self):
+        rgb, hair, head, mouth = self.head()
+        a, ink = F.hair_draw(rgb, hair, (0.8, 0.6, 0.3), head, mouth, seed=4)
+        b, ink2 = F.hair_draw(rgb, hair, (0.8, 0.6, 0.3), head, mouth, seed=4)
+        self.assertGreater(float(ink.max()), 0.5)
+        self.assertTrue(np.array_equal(a, b) and np.array_equal(ink, ink2))
+        self.assertEqual(float(ink[hair < 0.5].max()), 0.0)
+
+    def test_no_head_no_change(self):
+        rgb, hair, _, _ = self.head()
+        out, ink = F.hair_draw(rgb, hair, (0.1, 0.1, 0.1), None, None)
+        self.assertTrue(np.array_equal(out, rgb))
+
+
 if __name__ == "__main__":
     unittest.main()

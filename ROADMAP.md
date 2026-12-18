@@ -41,7 +41,7 @@ Status: ✅ done · 🟡 partly · ⬜ not started
 | M5 | **Recurring sets:** prison, pharmaceutical office, party HQ, night streets in Tokyo and Seoul, Italian villa, car interior. Imported once, reused every week. | 🟡 import works; built-in prison (exterior, cell block, yard, cell) |
 | M6 | **Captions, SFX lettering and speed lines** in the composed strip. | ✅ round 13: caption boxes, thought boxes, chant bursts, SFX, focus lines; tails stop at the face |
 | M7 | **Webtoon export:** strip slices at platform sizes, plus a thumbnail. | ⬜ |
-| M8 | **Finishing quality:** selective ink, skin and hair cel shading, clean backgrounds. Fix the remaining weak spots (large greyish face shadows), and night and rain lighting. | 🟡 round 11; round 14: a panel critic scores every panel against the target references and fixes washed-out values |
+| M8 | **Finishing quality:** selective ink, skin and hair cel shading, clean backgrounds. Fix the remaining weak spots (large greyish face shadows), and night and rain lighting. | 🟡 round 11; round 14: panel critic; round 16: spotted blacks, form shading, set depth, drawn hair |
 
 ### Roblox stories for social media
 | # | Milestone | Status |

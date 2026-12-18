@@ -130,6 +130,42 @@ def finish(panel, opts):
         if tone:
             colour, wgt = F.hair_cel(colour, hm, tone, body=gray(sk.get("mask"), rgb.shape), skin=skin_all)
             hair_px += float((wgt > 0.5).mean())
+    # drawn hair: the 3D hair gives the shape only; inside it the hair is drawn (flow, clumps, gloss,
+    # strands) from the head's position and the scene's light
+    drawn = 0
+    drawn_area = None
+    if opts.get("drawnHair", True):
+        light_img = read_png(panel["tone"])[..., :3] if panel.get("tone") and Path(panel["tone"]).exists() else None
+        h, w = rgb.shape[:2]
+        for i, sk in enumerate(panel.get("skins") or []):
+            hm = gray(sk.get("hair"), rgb.shape)
+            head, mouth = sk.get("head"), sk.get("mouth")
+            if hm is None or not head or not mouth:
+                continue
+            tone_c = sk.get("hairTone") or F.hair_tone(albedo, hm)
+            if not tone_c:
+                continue
+            region = hm
+            sm = gray(sk.get("file"), rgb.shape)
+            if sm is not None:
+                region = hm * (1 - np.clip(F.gauss(sm, 2.0) * 3, 0, 1))
+            body = gray(sk.get("mask"), rgb.shape)
+            colour, lines = F.hair_draw(colour, region, tone_c, (head[1] * h, head[0] * w), (mouth[1] * h, mouth[0] * w),
+                                        light_dir=F.light_direction(light_img, body), seed=int(panel["index"]) * 31 + i)
+            ink = np.maximum(ink, lines)
+            drawn += 1
+            drawn_area = region if drawn_area is None else np.maximum(drawn_area, region)
+    # art rules from the target manhwa: spotted blacks on dark designs, volume on figures, depth on the set
+    solid_px = 0.0
+    if opts.get("artRules", True):
+        light = None
+        if panel.get("tone") and Path(panel["tone"]).exists():
+            light = read_png(panel["tone"])[..., :3]
+        keep = skin_all if drawn_area is None else (drawn_area if skin_all is None else np.maximum(skin_all, drawn_area))
+        colour, solid = F.spot_blacks(colour, albedo, cast, light=light, skin=keep)
+        solid_px = float((solid > 0.5).mean())
+        colour = F.form_shading(colour, cast, skin_all)
+        colour = F.set_depth(colour, cast)
     # the critic: values pulled toward the target references' range (skin kept exact), then the
     # finished panel is scored against them with plain-language notes for the artist
     prof = opts.get("_profile")
@@ -152,7 +188,7 @@ def finish(panel, opts):
     return {"index": panel["index"], **{k: str(v) for k, v in files.items()},
             "inkCoverage": round(float((ink > 0.5).mean()), 4), "skinCoverage": round(skin_px, 4),
             "hairCoverage": round(hair_px, 4),
-            "stains": round(stained, 4), "tone": tone,
+            "stains": round(stained, 4), "tone": tone, "solidBlacks": round(solid_px, 4), "drawnHair": drawn,
             **({"score": verdict["score"], "notes": verdict["notes"]} if verdict else {})}
 
 

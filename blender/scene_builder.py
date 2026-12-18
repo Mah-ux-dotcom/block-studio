@@ -483,7 +483,7 @@ def render_passes(scene, base, char_objs, placed=None):
     return files
 
 
-def comic_layers(scene, cam, base, placed, report, i):
+def comic_layers(scene, cam, base, placed, report, i, cast_all=None):
     """Colour render, albedo and mask passes, and Line Art ink for one comic shot."""
     import time
     t0 = time.perf_counter()
@@ -500,7 +500,7 @@ def comic_layers(scene, cam, base, placed, report, i):
     files["flat"] = str(base) + "-flat.png"
     mask = N.luminance(read_png(files["mask"])[..., :3])
     try:
-        objs = LA.setup(scene, [p["rig"].users_collection[0] for p in placed])
+        objs = LA.setup(scene, [p["rig"].users_collection[0] for p in (cast_all or placed)])
         cov, n, hair_cov = LA.draw(scene, cam, objs, mask, seed=i)
         report.setdefault("lineArt", []).append({"shot": i, "strokes": n})
         if hair_cov.max() > 0:
@@ -713,19 +713,29 @@ def make_extras(src, count, coll_name, seed):
                         sl.link = "OBJECT"
                         sl.material = variants[key]
             if o.name.startswith("BT_Hair") and rng.random() < 0.25:
-                o.hide_render = o.hide_viewport = True
+                set_shown(o, False)
                 o["bt_bald"] = True
         copies.append({"rig": r2, "objs": o2, "scale": rng.uniform(0.94, 1.06), "turn": rng.uniform(-12, 12),
                        "low": low, "pose": None, "rest": PZ.save_pose(r2)})
     return copies
 
 
+def set_shown(o, on):
+    """Show or hide an object everywhere a shot looks: the render, the viewport (strand-hair ink reads
+    it) and Line Art (which draws hidden objects otherwise, and the AI redraw then paints a ghost)."""
+    o.hide_render = not on
+    o.hide_viewport = not on
+    try:
+        o.lineart.usage = "INHERIT" if on else "EXCLUDE"
+    except AttributeError:
+        pass
+
+
 def show_extra(c, on):
     for o in c["objs"]:
         if o.get("bt_bald"):
             continue
-        o.hide_render = not on
-        o.hide_viewport = not on
+        set_shown(o, on)
 
 
 def pose_extra(c, name, cache):
@@ -930,7 +940,7 @@ def main():
             present = [p for t, p in enumerate(placed) if t not in hidden]
             for t in hidden:
                 for o in placed[t]["objs"]:
-                    o.hide_render = True
+                    set_shown(o, False)
             turned = []
             if placed and shot.get("pov") is not None:
                 # through someone's eyes: the one they look at faces them squarely, for this shot only
@@ -960,8 +970,9 @@ def main():
                     target = tgt["head"] + Vector((0, 0, -0.7))
                 facing = tgt["facing"]
                 # two-shot: frame the midpoint of everyone for wide shots with several characters
-                if kind == "wide" and len(placed) > 1 and shot.get("target") is None:
-                    target = sum((p["head"] for p in placed), Vector()) / len(placed) + Vector((0, 0, -0.6))
+                if kind in ("wide", "medium") and len(placed) > 1 and shot.get("target") is None:
+                    # a medium on two people ("Jake and the Leader face each other") is a two-shot too
+                    target = sum((p["head"] for p in placed), Vector()) / len(placed) + Vector((0, 0, -0.6 if kind == "wide" else -0.3))
             else:
                 target, facing = loc.focus, 0.0
             # shoot from the location's open side (where the default camera is), swung by the shot's yaw;
@@ -972,11 +983,13 @@ def main():
                 base_dir += diff * 0.6
             yaw = math.radians(base_dir + float(shot.get("yaw", 15)))
             dist = SHOT_DISTANCE[kind]
+            if kind == "medium" and placed and len(placed) > 1 and shot.get("target") is None:
+                dist *= 1.45  # room for both
             front = Vector((math.sin(yaw), -math.cos(yaw), 0))
             cam.location = clamp(target + front * dist + Vector((0, 0, ANGLE_HEIGHT.get(shot.get("angle", "eye"), 0.0))))
             angle = shot.get("angle", "eye")
             if placed and angle == "overhead":  # straight down on the target, a little in front so faces read
-                cam.location = clamp(target + front * (dist * 0.18) + Vector((0, 0, dist * 1.1 + 0.6)))
+                cam.location = clamp(target + front * (dist * 0.15) + Vector((0, 0, dist * 0.8 + 0.5)))
             elif placed and angle == "worm":  # from the floor, looking up
                 low = target + front * (dist * 0.85)
                 cam.location = clamp(Vector((low.x, low.y, floor_height(low.x, low.y) + 0.22)))
@@ -1034,7 +1047,7 @@ def main():
                     entry[key] = shot[key]
             if line_art:  # separate layers for pages, Krita and Clip Studio: tone, lines, and lines-over-tone
                 if style:
-                    layers = comic_layers(scene, cam, out / f"shot-{i:02d}", present, report, i)
+                    layers = comic_layers(scene, cam, out / f"shot-{i:02d}", present, report, i, cast_all=placed)
                 else:
                     layers = render_layers(scene, out / f"shot-{i:02d}", hold)
                 if style:
@@ -1056,7 +1069,7 @@ def main():
                 PZ.restore_pose(rig, saved_pose)
             for t in hidden:
                 for o in placed[t]["objs"]:
-                    o.hide_render = bool(o.get("bt_hidden", False))
+                    set_shown(o, True)
             for rig, rot in turned:
                 rig.rotation_euler = rot
 

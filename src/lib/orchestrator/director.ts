@@ -350,7 +350,7 @@ function planSteps(input:{prompt:string;mode:WorkspaceMode;allowed:IntegrationId
     for(const b of beats){
      const who=b.target||b.line?.speaker;const idx=who?cast.findIndex(c=>c.name===who):-1;
      const kind=b.shot||(sc.script&&!b.line&&!b.target?"wide":b.angle==="overhead"?"medium":k%3===2?"medium":"close");
-     const shot:Shot={shot:kind,target:kind==="wide"&&(b.together||idx<0)?null:Math.max(0,idx),yaw:k%2?-15:15};
+     const shot:Shot={shot:kind,target:(kind==="wide"&&(b.together||idx<0))||(kind==="medium"&&b.together&&cast.length>1)?null:Math.max(0,idx),yaw:k%2?-15:15};
      if(b.angle)shot.angle=b.angle;if(b.mood)shot.mood=b.mood;if(b.line)shot.line=b.line;
      if(b.caption)shot.caption=b.caption;if(b.sfx)shot.sfx=b.sfx;
      // a wide panel on nobody in particular (a building, an empty corridor, a crowd) uses the place's own camera

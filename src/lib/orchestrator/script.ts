@@ -102,7 +102,9 @@ export function parseEpisodeScript(text: string, known: string[] = []): EpisodeS
   if (c.target) p.target = c.target; if (c.together) p.together = true;
   // a wide panel naming two or more characters is on all of them
   const named = names.filter(n => new RegExp("\\b" + n.replace(/[^A-Za-z0-9 ]/g, "") + "\\b", "i").test(p.text));
-  if (p.shot === "wide" && named.length >= 2) p.together = true;
+  // a wide or medium panel naming two or more characters (not seen through one of them) is on all of them
+  const onScreen = named.filter(n => !c.absent.includes(n) && n !== c.pov);
+  if ((p.shot === "wide" || p.shot === "medium") && onScreen.length >= 2) p.together = true;
   if (c.pose) p.pose = c.pose; else delete p.pose;
   if (c.pov) p.pov = c.pov; if (c.motion) p.motion = true;
   if (c.absent.length) { p.absent = c.absent; if (p.target && c.absent.includes(p.target)) { const other = named.find(n => !c.absent.includes(n)); if (other) p.target = other; else delete p.target; } }

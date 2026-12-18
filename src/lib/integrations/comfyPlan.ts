@@ -223,7 +223,7 @@ export function redrawWorkflow(o: RedrawOptions): Record<string, { class_type: s
   w["10"] = { class_type: "ImageScale", inputs: { image: ["9", 0], upscale_method: "lanczos", width: o.width, height: o.height, crop: "disabled" } };
   w["11"] = { class_type: "ControlNetLoader", inputs: { control_net_name: o.controlnet } };
   w["12"] = { class_type: "ControlNetApplyAdvanced", inputs: { positive, negative, control_net: ["11", 0], image: ["10", 0],
-   strength: o.lineStrength, start_percent: 0, end_percent: 0.85 } };
+   strength: o.lineStrength, start_percent: 0, end_percent: 0.9 } };
   positive = ["12", 0]; negative = ["12", 1];
  }
  w["13"] = { class_type: "KSampler", inputs: { model: ["1", 0], positive, negative, latent_image: ["6", 0], seed: o.seed, steps: o.steps, cfg: o.cfg,

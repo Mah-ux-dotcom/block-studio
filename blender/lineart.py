@@ -21,6 +21,7 @@ import npr_logic as N
 
 # line weights in pixels at 1280 px across, scaled with the image
 WEIGHT = {"BT_Ink_CastOuter": 3.0, "BT_Ink_CastInner": 1.6, "BT_Ink_Set": 2.0}
+HAIR_WEIGHT = 1.3  # strand flow lines: finer than the outline
 
 
 def _lineart_object(scene, name, collection, invert, contour, detail):
@@ -99,6 +100,103 @@ def _strokes(obj, depsgraph):
     return out
 
 
+def _curve_arrays(cv):
+    """(positions N x 3, offsets n+1) of a Curves datablock, in its object's local space."""
+    npts = len(cv.points)
+    pos = np.empty(npts * 3, dtype=np.float32)
+    try:
+        cv.position_data.foreach_get("vector", pos)
+    except Exception:
+        cv.attributes["position"].data.foreach_get("vector", pos)
+    offs = np.empty(len(cv.curves) + 1, dtype=np.int32)
+    cv.curve_offset_data.foreach_get("value", offs)
+    return pos.reshape(-1, 3), offs
+
+
+def _spread(points, count, rng):
+    """Indices of `count` points spread evenly (farthest-point sampling): strand lines cover the whole
+    head instead of bunching where the random roots happen to cluster."""
+    first = int(rng.integers(len(points)))
+    chosen = [first]
+    dist = np.linalg.norm(points - points[first], axis=1)
+    while len(chosen) < count:
+        nxt = int(np.argmax(dist))
+        chosen.append(nxt)
+        dist = np.minimum(dist, np.linalg.norm(points - points[nxt], axis=1))
+    return np.array(chosen)
+
+
+def hair_strokes(scene, cam, depsgraph, project, W, H, k, seed=7):
+    """Ink for strand hair, which Line Art cannot see (it reads meshes only): a selection of the actual
+    3D strands, drawn as thin tapered lines so the hair has its flow lines like a drawn manhwa head
+    instead of a flat painted mass. Strands are hidden where the face, body or clothes are in front
+    (a ray cast from the camera per point). The count follows the head's size on screen: a close-up
+    gets dozens of flowing strands, a far figure a handful of clump lines."""
+    from mathutils import Vector  # type: ignore
+    eye = cam.matrix_world.translation.copy()
+    out = []
+    rng = np.random.default_rng(seed)
+    for obj in scene.objects:
+        if obj.type != "CURVES" or not obj.name.startswith("BT_HairStrands") or not obj.visible_get():
+            continue
+        ev = obj.evaluated_get(depsgraph)
+        pos, offs = _curve_arrays(ev.data)
+        if len(offs) < 2:
+            continue
+        mw = np.array(ev.matrix_world, dtype=np.float64)
+        world = np.c_[pos, np.ones(len(pos))] @ mw.T
+        world = world[:, :3]
+        roots = world[offs[:-1]]
+        centre = roots.mean(0) - np.array([0, 0, 0.05])
+        rx, ry, ok = project(roots)
+        if not ok.any():
+            continue
+        head_px = float(np.hypot(np.ptp(rx[ok]), np.ptp(ry[ok])))
+        want = int(np.clip(head_px / 5.0, 5, 45))
+        to_cam = np.array(eye) - roots
+        to_cam /= np.maximum(np.linalg.norm(to_cam, axis=1, keepdims=True), 1e-6)
+        out_dir = roots - centre
+        out_dir /= np.maximum(np.linalg.norm(out_dir, axis=1, keepdims=True), 1e-6)
+        facing = np.nonzero((out_dir * to_cam).sum(1) > -0.15)[0]
+        if len(facing) == 0:
+            continue
+        pick = _spread(roots[facing], min(want, len(facing)), rng)
+        pick = facing[pick]
+        for c in sorted(pick):
+            pts = world[offs[c]:offs[c + 1]]
+            vis = []
+            for p in pts:
+                pv = Vector(p)
+                d = pv - eye
+                dist = d.length
+                d.normalize()
+                origin, seen = eye.copy(), True
+                for _ in range(4):  # look through the hair cap and hair shell meshes
+                    hit, loc, _n, _i, hobj, _m = scene.ray_cast(depsgraph, origin, d, distance=max(dist - (origin - eye).length - 0.01, 0.0))
+                    if not hit:
+                        break
+                    if hobj is not None and hobj.name.startswith("BT_Hair"):
+                        origin = loc + d * 0.002
+                        continue
+                    seen = False
+                    break
+                vis.append(seen)
+            vis = np.array(vis)
+            # split into visible runs
+            run = []
+            for i, v in enumerate(vis):
+                if v:
+                    run.append(i)
+                if (not v or i == len(vis) - 1) and len(run) >= 3:
+                    seg = pts[run]
+                    x, y, okp = project(seg)
+                    if okp.all() and N.keep_detail_stroke(x, y, W, H, min_frac=0.015):
+                        out.append((np.c_[x, y], N.stroke_widths(len(x), HAIR_WEIGHT * k * 0.5, seed=seed + c)))
+                if not v:
+                    run = []
+    return out
+
+
 def draw(scene, cam, objs, mask=None, seed=7):
     """Ink coverage (H x W, 0..1) of the Line Art strokes seen by `cam`, plus the cast silhouette."""
     depsgraph = bpy.context.evaluated_depsgraph_get()
@@ -113,6 +211,7 @@ def draw(scene, cam, objs, mask=None, seed=7):
     for obj in objs:
         base = WEIGHT.get(obj.name, 1.2) * k
         inner = obj.name == "BT_Ink_CastInner"
+        setting = obj.name == "BT_Ink_Set"
         for pts in _strokes(obj, depsgraph):
             v = np.c_[pts, np.ones(len(pts))] @ view.T
             depth = -v[:, 2]
@@ -121,13 +220,26 @@ def draw(scene, cam, objs, mask=None, seed=7):
             c = v @ proj.T
             x = (c[:, 0] / c[:, 3] * 0.5 + 0.5) * W
             y = (1 - (c[:, 1] / c[:, 3] * 0.5 + 0.5)) * H
-            if inner and not N.keep_detail_stroke(x, y, W, H):
+            if (inner and not N.keep_detail_stroke(x, y, W, H)) or \
+                    (setting and not N.keep_detail_stroke(x, y, W, H, min_frac=0.012)):
                 dropped += 1   # a far character's tiny face/fold detail: the shaping lines carry it
                 continue
             near = N.line_distance_weight(depth)
             rng += 1
             radii = N.stroke_widths(len(x), base * 0.5, seed=seed * 1000 + rng) * near
             strokes.append((np.c_[x, y], radii))
+    def project(pts):
+        v = np.c_[pts, np.ones(len(pts))] @ view.T
+        ok = -v[:, 2] > 0.01
+        c = v @ proj.T
+        w4 = np.where(np.abs(c[:, 3]) < 1e-9, 1e-9, c[:, 3])
+        return (c[:, 0] / w4 * 0.5 + 0.5) * W, (1 - (c[:, 1] / w4 * 0.5 + 0.5)) * H, ok
+    try:
+        hair = hair_strokes(scene, cam, depsgraph, project, W, H, k, seed=seed)
+    except Exception as exc:  # strand ink is a refinement: the outline still holds the hair's shape
+        print("hair strand ink skipped:", exc)
+        hair = []
+    strokes += hair
     cov = N.draw_strokes(H, W, strokes)
     if mask is not None:
         cov = np.maximum(cov, N.silhouette(mask, WEIGHT["BT_Ink_CastOuter"] * k))

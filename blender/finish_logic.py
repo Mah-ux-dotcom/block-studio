@@ -118,7 +118,7 @@ def drop_small(alpha, min_area, cut=0.35):
 
 
 def ink(rgb, contour=None, strength=1.0, sigma=0.9, k=1.6, threshold=0.016, min_density=0.18, weight=1.25,
-        cast=None, min_area=None, scene_lines=None, cast_detail=0.00001):
+        cast=None, min_area=None, scene_lines=None, cast_detail=0.00001, scene_agree=0.15):
     """Line art from a painting: dark edges (difference of Gaussians on the luminance), soft-thresholded
     into ink, isolated specks removed. `contour` (0..1 alpha, e.g. Blender's lines) is merged in.
     `cast` (0..1, the characters' mask): outside it, on the background, only clear edges are inked and
@@ -155,8 +155,11 @@ def ink(rgb, contour=None, strength=1.0, sigma=0.9, k=1.6, threshold=0.016, min_
     if scene_lines is not None:
         # background ink from the set's 3D line art: clean, continuous, at any distance. Kept per stretch
         # of line where the drawing has some edge (the redraw may have moved or dropped a detail)
-        agree = N.smoothstep(threshold * 0.2, threshold * 0.6, edge)
-        agree = N.smoothstep(0.2, 0.45, gauss(agree, 4.0))
+        # The redraw follows the line guide but drifts a few pixels, so an edge *near* the line counts
+        # (edge spread over ~4 px), and agreement is averaged along a long stretch of line: a wall edge
+        # the painting kept is inked whole, a detail it dropped or moved far is left out.
+        near = N.smoothstep(threshold * scene_agree * 0.5, threshold * scene_agree * 1.5, gauss(edge, 3.0) * 1.8)
+        agree = N.smoothstep(0.15, 0.35, gauss(near, 6.0))
         sl = np.clip(scene_lines, 0, 1) * agree * bg
         alpha = np.maximum(alpha, sl)
     if cast is not None:

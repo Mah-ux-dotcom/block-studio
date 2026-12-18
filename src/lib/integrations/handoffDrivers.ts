@@ -8,6 +8,7 @@ import { runProcess, tail } from "./proc";
 import type { DriverContext } from "../jobs/worker";
 import { ComfyClient, pngSize } from "./comfyClient";
 import { panelDenoise, panelPrompt, regionalPrompts, pickModel, skinColour, faceBoxes, faceWorkflow, facePrompt, redrawQuality, redrawWorkflow, workingSize, type ComicMode } from "./comfyPlan";
+import { RedrawCache, cacheKey, fileHash } from "./redrawCache";
 import { runBlender, script as blenderScript, type PanelEntry as JobPanel } from "./blenderDriver";
 
 interface PanelEntry{index:number;lines:string|null;tone:string;flat:string;redraw?:string;blender?:{tone:string;lines:string|null};
@@ -294,55 +295,78 @@ async function kritaRedraw(context:DriverContext){
  const dir=await ensureDir(path.join(context.workspace,"panels","redraw"));
  const stacks:{index:number;render:string;lines:string|null;redraw:string;kra:string;finish?:NonNullable<PanelEntry["finish"]>}[]=[];
  const kraDir=await ensureDir(path.join(context.workspace,"final","krita","panels"));
+ // how closely the redraw follows the 3D line art: high, so walls, arches and furniture stay where the set
+ // has them and the finishing pass can ink the set's clean lines on top
+ const LINE_STRENGTH=0.95;
+ const cache=o.redrawCache==="off"?null:new RedrawCache(path.join(dataRoot(),"cache","redraw"));
+ let reused=0;
  for(const [k,panel] of doc.panels.entries()){
   if(await context.isCancelled())throw new Error("Cancelled.");
   const base=panel.blender||{tone:panel.tone,lines:panel.lines};
   const colour=mode==="manga"?(panel.render||panel.flat||base.tone):base.tone;
   const size=await pngSize(colour);const ws=workingSize(size.width,size.height,q.longSide);
   const tag="bt-"+context.job.id.slice(0,8)+"-"+String(panel.index).padStart(2,"0");
-  const colourName=await client.upload(colour,tag+"-colour.png");
+  const dest=path.join(dir,"panel-"+String(panel.index).padStart(2,"0")+".png");
   // the AI follows the full line art (set included), so backgrounds are drawn on the 3D set's clean
   // structure instead of invented freely (and the finishing pass can ink them with the same lines)
-  const guide=panel.linesFull&&await exists(panel.linesFull)?panel.linesFull:base.lines;
-  const linesName=controlnet&&guide&&await exists(guide)?await client.upload(guide,tag+"-lines.png"):null;
+  const guidePath=panel.linesFull&&await exists(panel.linesFull)?panel.linesFull:base.lines;
+  const guide=controlnet&&guidePath&&await exists(guidePath)?guidePath:null;
   // two or more characters: each one's tags only inside their own mask (no hair colour swaps)
   const regional=o.redrawRegional==="off"?null:regionalPrompts(mode,panel,cast,String(o.redrawPrompt||""));
-  const regions:{mask:string;positive:string}[]=[];
-  if(regional)for(const [r,reg] of regional.regions.entries()){
-   if(!await exists(reg.mask)){regions.length=0;break;}
-   regions.push({mask:await client.upload(reg.mask,tag+"-mask-"+(r+1)+".png"),positive:reg.positive});
-  }
-  if(regions.length)await context.log("Panel "+(k+1)+": regional prompts for "+regional!.regions.map(r=>r.name).join(" and ")+".");
-  const prompt=regions.length?regional!.base:panelPrompt(mode,panel,cast,String(o.redrawPrompt||""));
-  const wf=redrawWorkflow({checkpoint,controlnet,colourImage:colourName,linesImage:linesName,positive:prompt.positive,negative:prompt.negative,regions,
-   width:ws.width,height:ws.height,outWidth:size.width,outHeight:size.height,seed:1000+panel.index,steps:q.steps,cfg:6.5,denoise:panelDenoise(denoise,panel.shot),
-   lineStrength:0.85,prefix:tag,vae});
-  const started=Date.now();
-  const id=await client.queue(wf);
-  const images=await client.wait(id,{timeoutMs:45*60*1000,isCancelled:()=>context.isCancelled()});
-  const dest=path.join(dir,"panel-"+String(panel.index).padStart(2,"0")+".png");
-  await client.download(images[images.length-1],dest);
+  let regionPlan=regional?regional.regions:[];
+  for(const reg of regionPlan)if(!await exists(reg.mask)){regionPlan=[];break;}
+  const prompt=regionPlan.length?regional!.base:panelPrompt(mode,panel,cast,String(o.redrawPrompt||""));
+  const denoiseHere=panelDenoise(denoise,panel.shot);
   // small faces (wide and medium shots) are redrawn close up and pasted back
   const faces=o.redrawFaces==="off"?[]:faceBoxes(panel,size.width,size.height);
-  if(faces.length){
-   const fStart=Date.now();
-   const img=await client.upload(dest,tag+"-first.png");
-   const list=[];
-   for(const f of faces){
-    const m=(panel.masks||[]).find(x=>x.name===f.name);
-    list.push({...f,positive:facePrompt(mode,cast[f.name]||"",panel.mood,panel.shot),mask:m&&await exists(m.file)?await client.upload(m.file,tag+"-fmask-"+f.name.replace(/\W/g,"")+".png"):null});
-   }
-   const fw=faceWorkflow({checkpoint,controlnet,image:img,linesImage:linesName,faces:list,negative:prompt.negative,seed:2000+panel.index,
-    steps:q.steps,cfg:6.5,denoise:0.5,prefix:tag+"-face",vae});
-   const fid=await client.queue(fw);
-   const fimgs=await client.wait(fid,{timeoutMs:45*60*1000,isCancelled:()=>context.isCancelled()});
-   await client.download(fimgs[fimgs.length-1],dest);
-   await context.log("Panel "+(k+1)+": "+faces.length+" small face(s) ("+faces.map(f=>f.name).join(", ")+") redrawn close up in "+Math.round((Date.now()-fStart)/1000)+" s.");
+  const facePlan=[];
+  for(const f of faces){
+   const m=(panel.masks||[]).find(x=>x.name===f.name);
+   facePlan.push({...f,positive:facePrompt(mode,cast[f.name]||"",panel.mood,panel.shot),maskFile:m&&await exists(m.file)?m.file:null});
   }
-  await context.log("Panel "+(k+1)+"/"+doc.panels.length+" redrawn in "+Math.round((Date.now()-started)/1000)+" s.");
+  // everything the redraw depends on: same inputs, same picture
+  const key=cacheKey({mode,checkpoint,controlnet,vae,colour:await fileHash(colour),guide:await fileHash(guide),
+   regions:await Promise.all(regionPlan.map(async r=>({mask:await fileHash(r.mask),positive:r.positive}))),prompt,ws,size,
+   seed:1000+panel.index,steps:q.steps,cfg:6.5,denoise:denoiseHere,lineStrength:LINE_STRENGTH,
+   faces:await Promise.all(facePlan.map(async f=>({...f,maskFile:await fileHash(f.maskFile)}))),faceDenoise:0.5,faceSeed:2000+panel.index});
+  const started=Date.now();
+  if(cache&&await cache.get(key,dest)){
+   reused++;
+   await context.log("Panel "+(k+1)+"/"+doc.panels.length+": unchanged since an earlier redraw, reused at once.");
+  }else{
+   const colourName=await client.upload(colour,tag+"-colour.png");
+   const linesName=guide?await client.upload(guide,tag+"-lines.png"):null;
+   const regions:{mask:string;positive:string}[]=[];
+   for(const [r,reg] of regionPlan.entries())regions.push({mask:await client.upload(reg.mask,tag+"-mask-"+(r+1)+".png"),positive:reg.positive});
+   if(regions.length)await context.log("Panel "+(k+1)+": regional prompts for "+regionPlan.map(r=>r.name).join(" and ")+".");
+   const wf=redrawWorkflow({checkpoint,controlnet,colourImage:colourName,linesImage:linesName,positive:prompt.positive,negative:prompt.negative,regions,
+    width:ws.width,height:ws.height,outWidth:size.width,outHeight:size.height,seed:1000+panel.index,steps:q.steps,cfg:6.5,denoise:denoiseHere,
+    lineStrength:LINE_STRENGTH,prefix:tag,vae});
+   const id=await client.queue(wf);
+   const images=await client.wait(id,{timeoutMs:45*60*1000,isCancelled:()=>context.isCancelled()});
+   await client.download(images[images.length-1],dest);
+   if(facePlan.length){
+    const fStart=Date.now();
+    const img=await client.upload(dest,tag+"-first.png");
+    const list=[];
+    for(const f of facePlan){
+     const {maskFile,...box}=f;
+     list.push({...box,mask:maskFile?await client.upload(maskFile,tag+"-fmask-"+f.name.replace(/\W/g,"")+".png"):null});
+    }
+    const fw=faceWorkflow({checkpoint,controlnet,image:img,linesImage:linesName,faces:list,negative:prompt.negative,seed:2000+panel.index,
+     steps:q.steps,cfg:6.5,denoise:0.5,prefix:tag+"-face",vae});
+    const fid=await client.queue(fw);
+    const fimgs=await client.wait(fid,{timeoutMs:45*60*1000,isCancelled:()=>context.isCancelled()});
+    await client.download(fimgs[fimgs.length-1],dest);
+    await context.log("Panel "+(k+1)+": "+facePlan.length+" small face(s) ("+facePlan.map(f=>f.name).join(", ")+") redrawn close up in "+Math.round((Date.now()-fStart)/1000)+" s.");
+   }
+   if(cache)await cache.put(key,dest);
+   await context.log("Panel "+(k+1)+"/"+doc.panels.length+" redrawn in "+Math.round((Date.now()-started)/1000)+" s.");
+  }
   doc.panels[k]={...panel,blender:base,redraw:dest,redrawKeepLines:keepLines};
   stacks.push({index:panel.index,render:base.tone,lines:base.lines,redraw:dest,kra:path.join(kraDir,"panel-"+String(panel.index).padStart(2,"0")+".kra")});
  }
+ if(reused)await context.log(reused+" of "+doc.panels.length+" panel(s) were unchanged and reused from earlier redraws.");
  // finishing: split each redraw as an artist colours it (ink, clean colour, flats, shadow, highlight);
  // the pages then use the clean colour with the ink on its own Lines layer
  const finishOn=String(o.redrawFinish||"on")!=="off";

@@ -455,13 +455,17 @@ def render_passes(scene, base, char_objs, placed=None):
 
 def comic_layers(scene, cam, base, placed, report, i):
     """Colour render, albedo and mask passes, and Line Art ink for one comic shot."""
+    import time
+    t0 = time.perf_counter()
     files = {}
     scene.render.use_freestyle = False
     scene.render.film_transparent = False
     scene.render.image_settings.color_mode = "RGB"
     scene.render.filepath = files.setdefault("tone", str(base) + "-tone.png")
     bpy.ops.render.render(write_still=True)
+    t1 = time.perf_counter()
     files.update(render_passes(scene, base, [o for p in placed for o in p["objs"]], placed))
+    t2 = time.perf_counter()
     files["lines"] = str(base) + "-lines.png"
     files["flat"] = str(base) + "-flat.png"
     mask = N.luminance(read_png(files["mask"])[..., :3])
@@ -475,6 +479,8 @@ def comic_layers(scene, cam, base, placed, report, i):
     ink = N.np.zeros(cov.shape + (4,), dtype=N.np.float32)
     ink[..., 3] = cov
     write_png(files["lines"], ink)
+    report.setdefault("timings", []).append({"shot": i, "colour_s": round(t1 - t0, 1), "passes_s": round(t2 - t1, 1),
+                                             "lines_s": round(time.perf_counter() - t2, 1)})
     return files
 
 

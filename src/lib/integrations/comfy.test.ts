@@ -1,3 +1,4 @@
+import { cacheKey } from "./redrawCache";
 import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs/promises";
@@ -132,4 +133,11 @@ test("no smiling at a distance unless the prompt asks for it",()=>{
  assert.match(expressionTags("medium","angry").negative,/smile/);assert.equal(expressionTags("close",undefined).positive,"");
  const p=panelPrompt("manhwa",{shot:"wide",heads:[{name:"A"}]},{A:"1man"});assert.match(p.negative,/smile/);assert.match(p.positive,/calm expression/);
  assert.match(facePrompt("manhwa","1man",undefined,"wide"),/closed mouth/);
+});
+
+test("redraw cache key: same inputs same key, any change a new key", () => {
+ const a = cacheKey({ prompt: { positive: "p", negative: "n" }, seed: 1, colour: "abc" });
+ assert.equal(a, cacheKey({ seed: 1, colour: "abc", prompt: { negative: "n", positive: "p" } }));
+ assert.notEqual(a, cacheKey({ prompt: { positive: "p", negative: "n" }, seed: 2, colour: "abc" }));
+ assert.notEqual(a, cacheKey({ prompt: { positive: "p", negative: "n" }, seed: 1, colour: "abd" }));
 });

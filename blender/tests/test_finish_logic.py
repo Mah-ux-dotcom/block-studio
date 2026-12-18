@@ -183,6 +183,16 @@ class CleanRound4(unittest.TestCase):
         self.assertGreater(contrast, 0.22)        # was ~0.3 in the input: the line keeps most of its contrast
         self.assertLess(out[5:25, 2:20].std(), rgb[5:25, 2:20].std())  # and the grain is still reduced
 
+    def test_black_clothes_lifted_so_lines_show(self):
+        rgb = np.zeros((40, 40, 3), np.float32)
+        rgb[:, 20:] = 0.6
+        cast = np.zeros((40, 40), np.float32)
+        cast[:, :30] = 1
+        out = F.lift_blacks(rgb, cast)
+        self.assertGreater(out[20, 5].min(), 0.1)                          # black jacket -> dark grey
+        self.assertTrue(np.allclose(out[20, 25], 0.6, atol=1e-3))          # mid colours untouched
+        self.assertTrue(np.allclose(out[20, 38], rgb[20, 38]))             # background untouched
+
     def test_scene_lines_ink_the_background(self):
         rgb = np.full((80, 80, 3), 0.7, np.float32)
         rgb[:, 40:] = 0.55                        # a soft painted wall edge

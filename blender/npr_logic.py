@@ -213,3 +213,25 @@ def silhouette(mask, width):
     grown = blur(m, max(width * 0.6, 0.6))
     edge = np.clip((grown - 0.02) * 6, 0, 1) * np.clip((1 - m) + (1 - blur(m, 0.8)) * 2, 0, 1)
     return np.clip(edge, 0, 1)
+
+
+def line_distance_weight(depth):
+    """Ink weight factor by distance from the camera (metres). Manhwa line art keeps a near-constant
+    weight on the page: a figure across the room is still drawn with a firm line (0.85 of the base),
+    a face in close-up only a little heavier (up to 1.35). Shapes stay readable at any distance."""
+    import numpy as np
+    return np.clip((3.0 / np.maximum(depth, 0.3)) ** 0.3, 0.85, 1.35)
+
+
+def keep_detail_stroke(x, y, width, height, min_frac=0.018):
+    """Level of detail for a character's inner lines (creases, material edges): keep a stroke only if it is
+    long enough on screen (min_frac of the frame's long side). Body-shaping lines (sleeve hems, collar,
+    belt, the arm against the torso) are long at any distance and stay; a distant face's eye and lip
+    strokes are a few pixels long and drop out, so they never smear into specks. In a close-up the same
+    face lines are long and are kept."""
+    import numpy as np
+    x, y = np.asarray(x, float), np.asarray(y, float)
+    if len(x) < 2:
+        return False
+    length = float(np.hypot(np.diff(x), np.diff(y)).sum())
+    return length >= min_frac * max(width, height)

@@ -12,7 +12,19 @@ import type { CharacterSpec } from "../characters/characterSpec";
 export type ComicMode = "manga" | "manhwa";
 
 /** Danbooru-style tags for a character, as anime/comic checkpoints expect them. */
-export function characterTags(spec: Pick<CharacterSpec, "gender" | "age" | "hair" | "clothing" | "skinTone" | "facialHair">): string {
+/** Body tags from the spec, so the redraw draws the build the 3D model has (any character). */
+export function bodyTags(spec: { gender?: string; muscle?: number; height?: number }): string {
+ const t: string[] = [];
+ const m = typeof spec.muscle === "number" ? spec.muscle : 0.5;
+ const male = spec.gender === "male";
+ if (m >= 0.8) t.push(male ? "very muscular, broad shoulders, defined muscles, veiny forearms" : "muscular, toned arms, defined muscles");
+ else if (m >= 0.6) t.push(male ? "muscular, broad shoulders" : "athletic, toned");
+ else if (male) t.push("broad shoulders");
+ if (typeof spec.height === "number" && spec.height >= 1.82) t.push("very tall");
+ return t.join(", ");
+}
+
+export function characterTags(spec: Pick<CharacterSpec, "gender" | "age" | "hair" | "clothing" | "skinTone" | "facialHair"> & { muscle?: number; height?: number }): string {
  const tags: string[] = [];
  const adult = spec.age >= 20;
  if (spec.gender === "female") tags.push(adult ? "1woman" : "1girl");
@@ -24,14 +36,16 @@ export function characterTags(spec: Pick<CharacterSpec, "gender" | "age" | "hair
  if (spec.facialHair && spec.facialHair !== "none") tags.push(spec.facialHair);
  const skinTag: Record<string, string> = { fair: "pale skin", light: "light skin", medium: "tan skin", tan: "tan skin", olive: "olive skin", dark: "dark skin", deep: "dark skin, very dark skin" };
  if (spec.skinTone && skinTag[spec.skinTone]) tags.push(skinTag[spec.skinTone]);
+ const body = bodyTags(spec);
+ if (body) tags.push(body);
  for (const c of (spec.clothing || []).slice(0, 4)) tags.push(c.toLowerCase());
  return tags.join(", ");
 }
 
 const STYLE: Record<ComicMode, { positive: string; negative: string }> = {
  manhwa: {
-  positive: "masterpiece, best quality, manhwa, webtoon, korean comic art, clean lineart, cel shading, soft gradient lighting, beautiful detailed face, detailed eyes, glossy detailed hair strands, sharp jawline, vivid colours",
-  negative: "lowres, worst quality, bad anatomy, bad hands, extra fingers, deformed face, blurry, 3d render, cgi, doll, plastic skin, photo, watermark, signature, text, speech bubble",
+  positive: "masterpiece, best quality, manhwa, webtoon, korean comic art, bold clean lineart, thick outlines, defined anatomy lines, cel shading, hard-edged shadows, sharp shadow shapes, dramatic lighting, tall, long legs, slender proportions, sharp jawline, detailed hair strands",
+  negative: "lowres, worst quality, bad anatomy, bad hands, extra fingers, deformed face, blurry, 3d render, cgi, doll, plastic skin, photo, watermark, signature, text, speech bubble, chibi, big head, short legs, stubby, soft shading, airbrushed, painterly, sketchy lines, messy lines, thin faint lines",
  },
  manga: {
   positive: "masterpiece, best quality, manga, monochrome, greyscale, black and white comic page art, bold ink lineart, screentone, hatching, beautiful detailed face, detailed eyes, detailed hair strands, sharp jawline",

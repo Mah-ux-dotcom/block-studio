@@ -13,7 +13,8 @@ const hana={gender:"female" as const,age:18,hair:{length:"long" as const,style:"
 
 test("character tags read like an anime model expects",()=>{
  assert.equal(characterTags(hana),"1girl, brown long hair, light skin, white blouse, blue skirt");
- assert.equal(characterTags({...hana,gender:"male",age:30,hair:{length:"bald",style:"straight",color:"black"},clothing:[],skinTone:"medium",facialHair:"beard"}),"1man, bald, beard, tan skin");
+ assert.equal(characterTags({...hana,gender:"male",age:30,hair:{length:"bald",style:"straight",color:"black"},clothing:[],skinTone:"medium",facialHair:"beard"}),"1man, bald, beard, tan skin, broad shoulders");
+ assert.match(characterTags({...hana,muscle:0.9,height:1.9} as never),/muscular.*very tall/);
 });
 
 test("panel prompt: style, shot, the visible characters and the place",()=>{

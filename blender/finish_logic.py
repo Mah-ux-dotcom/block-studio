@@ -184,6 +184,19 @@ def clean_background(rgb, cast, r=3, eps=0.0015):
     return (rgb * (1 - bg[..., None]) + flat * bg[..., None]).astype(np.float32)
 
 
+def lift_blacks(rgb, cast, floor=0.13):
+    """Manhwa colourists paint black clothes and hair as a dark grey (with the shading darker still),
+    never as pure black: then the ink lines on them, folds, seams, the arm against the torso, stay
+    visible. Inside the characters the darkest values are lifted to `floor`; lighter colours barely
+    move. Lines are a separate layer drawn on top, so they stay pure black."""
+    if cast is None:
+        return rgb
+    m = np.clip(gauss(np.clip(cast, 0, 1), 1.5), 0, 1)[..., None]
+    knee = np.clip(1.0 - rgb / (2.0 * floor), 0, 1) ** 2   # 1 at black, 0 from twice the floor up
+    lifted = rgb + floor * knee
+    return (rgb * (1 - m) + lifted * m).astype(np.float32)
+
+
 def restore_colour(rgb, albedo, cast, skin=None):
     """Colour lock for the characters: where the redraw lost a design colour (blue jeans come back grey),
     put the 3D design's hue back at the drawing's own brightness. Only restores missing colour: where the

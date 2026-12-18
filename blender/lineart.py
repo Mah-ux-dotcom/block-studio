@@ -109,8 +109,10 @@ def draw(scene, cam, objs, mask=None, seed=7):
     view = np.array(cam.matrix_world.inverted(), dtype=np.float64)
     strokes = []
     rng = 0
+    dropped = 0
     for obj in objs:
         base = WEIGHT.get(obj.name, 1.2) * k
+        inner = obj.name == "BT_Ink_CastInner"
         for pts in _strokes(obj, depsgraph):
             v = np.c_[pts, np.ones(len(pts))] @ view.T
             depth = -v[:, 2]
@@ -119,7 +121,10 @@ def draw(scene, cam, objs, mask=None, seed=7):
             c = v @ proj.T
             x = (c[:, 0] / c[:, 3] * 0.5 + 0.5) * W
             y = (1 - (c[:, 1] / c[:, 3] * 0.5 + 0.5)) * H
-            near = np.clip(2.2 / np.maximum(depth, 0.3), 0.55, 1.6)   # nearer lines are heavier
+            if inner and not N.keep_detail_stroke(x, y, W, H):
+                dropped += 1   # a far character's tiny face/fold detail: the shaping lines carry it
+                continue
+            near = N.line_distance_weight(depth)
             rng += 1
             radii = N.stroke_widths(len(x), base * 0.5, seed=seed * 1000 + rng) * near
             strokes.append((np.c_[x, y], radii))

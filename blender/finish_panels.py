@@ -94,6 +94,7 @@ def finish(panel, opts):
         if m is not None:
             skin_all = m if skin_all is None else np.maximum(skin_all, m)
     colour = F.restore_colour(colour, albedo, cast, skin_all)
+    colour = F.lift_blacks(colour, cast, floor=float(opts.get("blackLift", 0.13)))
     stained = 0.0
     if panel.get("tone") and Path(panel["tone"]).exists():
         ref = read_png(panel["tone"])[..., :3]

@@ -85,3 +85,61 @@ test("wide shots of several people frame them all; 'both of them' brings the cas
  assert.equal(shoots[0][0].target, null);
  assert.equal(shoots[1][0].target, null);
 });
+
+const PRISON = `CAST: Jake - a man, 6 ft 7 in, short black hair
+CAST: The Giant - a hulking bald man, 7 ft, dark skin, shirtless, grey pants
+CROWD: Guard - a man in a navy uniform
+CROWD: Inmate - a man in an orange jumpsuit
+
+SCENE: prison exterior, day
+PANEL 1: Wide shot, low angle. The prison dominates; 10 small guards stand at the gate.
+CAPTION: Korea -- Maximum Security Division
+SCENE: prison yard
+PANEL 2: High angle wide shot. Packed inmates with hands raised, chanting.
+INMATES (chanting): JAKE!
+SCENE: prison yard
+PANEL 3: Jake's POV, worm's-eye: the Giant's huge hands closing in. Speed lines.
+PANEL 4: Overhead shot of the Giant with his hands clapped together.
+SFX: CLAP
+PANEL 5: Close-up of the Giant, confused.
+THE GIANT (thinking): ...Nothing. I didn't even feel him land.`;
+
+test("crowds, poses, POV, overhead and worm's-eye angles, chants and thoughts", () => {
+ const s = parseEpisodeScript(PRISON);
+ assert.deepEqual(s.crowd.map(g => g.name), ["Guard", "Inmate"]);
+ const p = s.scenes.flatMap(x => x.panels);
+ assert.deepEqual(p[0].crowd, [{ name: "Guard", count: 10 }]);
+ assert.equal(p[0].caption, "Korea -- Maximum Security Division");
+ assert.deepEqual(p[1].crowd, [{ name: "Inmate", pose: "cheer" }]);
+ assert.equal(p[1].line?.kind, "chant");
+ assert.equal(p[2].pov, "Jake");
+ assert.equal(p[2].angle, "worm");
+ assert.equal(p[2].pose, "reach");
+ assert.ok(p[2].motion);
+ assert.equal(p[3].angle, "overhead");
+ assert.equal(p[3].pose, "clap");
+ assert.ok(!p[3].together);
+ assert.equal(p[4].mood, "surprised");
+ assert.equal(p[4].line?.kind, "thought");
+ assert.deepEqual(s.speakers, ["The Giant"]);
+});
+
+test("the director builds extras once, keeps them out of the cast and frames place panels on the location", () => {
+ const r = direct({ prompt: PRISON, mode: "manhwa", allowed: ALL, saved: [], built: new Set() });
+ assert.deepEqual(r.scenes.map(s => s.preset), ["prison_exterior", "prison_yard", "prison_yard"]);
+ assert.ok(r.newCharacters.some(c => c.name === "Guard"));
+ assert.deepEqual(r.scenes[0].characters, []);
+ assert.ok(!r.scenes[1].characters.includes("Inmate"));
+ const shoots = r.steps.filter(s => s.action === "scene.render").map(s => s.params as { crowd?: { name: string }[]; angles: number[];
+  shots: { frame?: string; crowd?: { source: number; count?: number; pose?: string }[]; pov?: number; poses?: { target: number; pose: string }[]; target: number | null }[] });
+ assert.deepEqual(shoots[0].crowd?.map(c => c.name), ["Guard"]);
+ assert.deepEqual(shoots[0].angles, []);
+ assert.equal(shoots[0].shots[0].frame, "location");
+ assert.deepEqual(shoots[0].shots[0].crowd, [{ source: 0, count: 10 }]);
+ assert.deepEqual(shoots[1].shots[0].crowd, [{ source: 0, pose: "cheer" }]);
+ const fight = shoots[2].shots;
+ const cast = (r.steps.filter(s => s.action === "scene.render")[2].params as { characters: { name: string }[] }).characters.map(c => c.name);
+ assert.equal(fight[0].pov, cast.indexOf("Jake"));
+ assert.equal(fight[0].target, cast.indexOf("The Giant"));
+ assert.deepEqual(fight[1].poses, [{ target: cast.indexOf("The Giant"), pose: "clap" }]);
+});

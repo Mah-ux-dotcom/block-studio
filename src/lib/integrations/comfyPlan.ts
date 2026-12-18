@@ -104,11 +104,11 @@ export interface RedrawPanel {
  masks?: { name: string; file: string; skin?: string; coverage?: number }[];
 }
 
-/** Lit skin colour (sRGB 0..1) per skin tone; the same values as blender/build_logic.py. "medium", the
- * default, is the warm tan of the manhwa references (lit #D9A58C; the finishing pass derives the
- * reddish-brown cel shadow #9A5E52 from it). */
+/** Base skin colour (sRGB 0..1) per skin tone; the same values as blender/build_logic.py. "medium", the
+ * default, is the creator's own base #CBA693 (the finishing pass derives the light #EBCBB2-at-78% and
+ * the shadow #AA6C5D-at-70% tiers from it). */
 export const SKIN_SRGB: Record<string, [number, number, number]> = {
- fair: [0.93, 0.80, 0.72], light: [0.88, 0.72, 0.62], medium: [0.85, 0.65, 0.55], tan: [0.85, 0.65, 0.55],
+ fair: [0.93, 0.80, 0.72], light: [0.88, 0.72, 0.62], medium: [0.796, 0.651, 0.576], tan: [0.85, 0.65, 0.55],
  olive: [0.69, 0.53, 0.38], dark: [0.45, 0.30, 0.21], deep: [0.28, 0.18, 0.13],
 };
 export function skinColour(tone?: string): [number, number, number] { return SKIN_SRGB[tone || "medium"] || SKIN_SRGB.medium; }

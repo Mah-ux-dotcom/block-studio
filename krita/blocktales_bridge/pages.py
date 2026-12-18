@@ -47,9 +47,33 @@ def _svg(page, dpi, body):
             % (w * pt, h * pt, w, h, body))
 
 
+def _burst(b):
+    import math
+    import random
+    rng = random.Random(b.get("seed", 0))
+    n = 16
+    pts = []
+    for k in range(n * 2):
+        a = 2 * math.pi * k / (n * 2)
+        f = (1 + 0.22 * rng.uniform(0.7, 1.3)) if k % 2 == 0 else (1 - 0.22 * 0.35)
+        pts.append("%.1f %.1f" % (b["cx"] + b["rx"] * f * math.cos(a), b["cy"] + b["ry"] * f * math.sin(a)))
+    return "M " + " L ".join(pts) + " Z"
+
+
 def balloons_svg(page, dpi):
     parts = []
     for b in page.get("balloons", []):
+        kind = b.get("kind")
+        if kind == "sfx":
+            continue  # drawn as lettering
+        if kind in ("caption", "thought"):
+            r = b.get("radius", 0) if kind == "thought" else 0
+            parts.append('<rect x="%.1f" y="%.1f" width="%.1f" height="%.1f" rx="%.1f" fill="#ffffff" stroke="#000000" stroke-width="%d"/>'
+                         % (b["x"], b["y"], b["w"], b["h"], r, 3 if kind == "thought" else 4))
+            continue
+        if kind == "chant":
+            parts.append('<path d="%s" fill="#ffffff" stroke="#000000" stroke-width="4" stroke-linejoin="miter"/>' % _burst(b))
+            continue
         if b.get("tail"):
             (x1, y1), (x2, y2), (tx, ty) = b["tail"]
             # tail first, then the ellipse over its base: one clean outline
@@ -63,6 +87,12 @@ def balloons_svg(page, dpi):
 def text_svg(page, dpi, font_family):
     parts = []
     for b in page.get("balloons", []):
+        if b.get("kind") == "sfx":
+            parts.append('<text text-anchor="middle" transform="rotate(%.1f %.1f %.1f)" font-family="%s" font-size="%.1f" font-weight="900" '
+                         'fill="#000000" stroke="#ffffff" stroke-width="%.1f" paint-order="stroke"><tspan x="%.1f" y="%.1f">%s</tspan></text>'
+                         % (b["angle"], b["cx"], b["cy"], escape(font_family), b["size"], b["size"] * 0.12, b["cx"], b["cy"] + b["size"] * 0.35,
+                            escape(b["text"])))
+            continue
         size = b.get("fontPx", 32)
         lines = b.get("lines") or []
         top = b["cy"] - (len(lines) - 1) * size * 1.15 / 2 + size * 0.35

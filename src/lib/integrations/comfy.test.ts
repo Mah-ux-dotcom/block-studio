@@ -109,7 +109,7 @@ test("hair swap fix: each character's tags only inside their own mask",()=>{
  assert.deepEqual((wf["6"].inputs.pixels as string[])[0],"18");assert.equal(wf["18"].inputs.blend_mode,"multiply");
  // the ControlNet takes the combined (base + regions) conditioning
  const cn=wf["12"].inputs.positive as string[];assert.equal(wf[cn[0]].class_type,"ConditioningCombine");
- assert.deepEqual(skinColour(),[0.85,0.65,0.55]);assert.deepEqual(skinColour("tan"),skinColour("medium"));
+ assert.deepEqual(skinColour(),[0.796,0.651,0.576]);assert.deepEqual(skinColour("medium"),skinColour());
  assert.match(characterTags({gender:"male",age:30,hair:{length:"short",style:"straight",color:"black"},clothing:[],skinTone:"medium"} as never),/tan skin/);
 });
 

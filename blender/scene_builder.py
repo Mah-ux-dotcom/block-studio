@@ -8,7 +8,10 @@ scene.json:
    "seed": 7, "lineArt": false, "style": "manga|manhwa|null",
    "angles": [0, 45],                       # establishing shots around the location
    "characters": [{"blend": "<built character .blend>", "name": "Mara", "spot": 0, "facing": null}],
-   "shots": [{"shot": "wide|medium|close", "target": 0, "yaw": 20, "angle": "eye|low|high"}]}
+   "crowd": [{"blend": "<built extra .blend>", "name": "Inmate"}],   # extras: guards, inmates, onlookers
+   "shots": [{"shot": "wide|medium|close", "target": 0, "yaw": 20, "angle": "eye|low|high",
+              "poses": [{"target": 0, "pose": "clap"}],                 # poses.SHOT_POSES, this shot only
+              "crowd": [{"source": 0, "count": 10, "pose": "cheer"}]}]}  # extras in this shot
 
 Locations are generated from a set-dressing kit (procedural materials, furniture, buildings,
 street props) with no downloaded assets. Characters are appended from their MPFB build
@@ -38,6 +41,7 @@ import npr_logic as N  # noqa: E402
 import set_library as S  # noqa: E402
 import set_locations as L  # noqa: E402
 import set_import as SI  # noqa: E402
+import poses as PZ  # noqa: E402
 
 SUN = {"day": (55, 3.5, (1.0, 0.97, 0.92)), "dusk": (6, 2.0, (1.0, 0.55, 0.3)), "night": (-10, 0.0, (0.4, 0.5, 1.0))}
 SHOT_DISTANCE = {"wide": 4.2, "medium": 2.0, "close": 0.95}
@@ -620,6 +624,147 @@ def head_positions(scene, cam, placed):
     return out
 
 
+
+# ---------------------------------------------------------------- crowds (extras)
+CROWD_POSES = {"cheer": ("arms_raised", "fist_raised", "arms_raised", "standing")}
+
+
+def crowd_spots(loc, placed, need, seed=7):
+    """Where extras stand: the location's crowd spots, else a loose ring round the focus facing it.
+    Spots within 1.3 m of a principal character are left free."""
+    taken = [(p["rig"].location.x, p["rig"].location.y) for p in placed]
+    spots = [tuple(c) for c in (getattr(loc, "crowd", None) or [])]
+    if len(spots) < need:
+        rng = random.Random(seed)
+        fx, fy = loc.focus.x, loc.focus.y
+        tries = 0
+        while len(spots) < need and tries < need * 40:
+            tries += 1
+            a, r = rng.uniform(0, 2 * math.pi), rng.uniform(2.5, 7.5)
+            x, y = fx + r * math.cos(a), fy + r * math.sin(a)
+            if spot_is_clear(x, y) and all((x - u) ** 2 + (y - v) ** 2 > 0.7 for u, v, _ in spots):
+                spots.append((x, y, facing_towards((x, y), (fx, fy))))
+    return [s for s in spots if all((s[0] - u) ** 2 + (s[1] - v) ** 2 > 1.69 for u, v in taken)]
+
+
+def _variant(mat, k):
+    """A copy of a clothing material, a little lighter or darker, so extras are not clones."""
+    if mat is None or not mat.use_nodes:
+        return mat
+    v = mat.copy()
+    f = (0.72, 1.0, 1.25, 0.85)[k % 4]
+    for n in v.node_tree.nodes:
+        if n.type == "BSDF_PRINCIPLED" and not n.inputs["Base Color"].is_linked:
+            c = n.inputs["Base Color"].default_value
+            n.inputs["Base Color"].default_value = (min(1, c[0] * f), min(1, c[1] * f), min(1, c[2] * f), c[3])
+    return v
+
+
+def make_extras(src, count, coll_name, seed):
+    """`count` light copies of an appended build (shared meshes, no subdivision): their own rig so each
+    can be posed, scaled a little, clothes shaded a little differently, some without hair."""
+    rig, objs = append_character(src["blend"], coll_name)
+    coll = rig.users_collection[0]
+    rng = random.Random(seed)
+    rig.location = (0, 0, 0)
+    low, _ = character_feet_and_head(rig, objs)
+    for o in objs:
+        for m in [m for m in o.modifiers if m.type == "SUBSURF"]:
+            o.modifiers.remove(m)
+    variants = {}
+    copies = []
+    for k in range(count):
+        if k == 0:
+            r2, o2 = rig, [o for o in objs]
+        else:
+            r2 = rig.copy()
+            coll.objects.link(r2)
+            o2 = [r2]
+            remap = {rig: r2}
+            for o in objs:
+                if o is rig:
+                    continue
+                c = o.copy()
+                coll.objects.link(c)
+                remap[o] = c
+                o2.append(c)
+            for o, c in remap.items():
+                if o is rig:
+                    continue
+                c.parent = remap.get(o.parent, r2)
+                for m in c.modifiers:
+                    if m.type == "ARMATURE":
+                        m.object = r2
+        for o in o2:
+            if o.name.startswith(("BT_Outfit", "BT_Skirt")):
+                for sl in o.material_slots:
+                    if sl.material:
+                        key = (sl.material.name, k % 4)
+                        if key not in variants:
+                            variants[key] = _variant(sl.material, k)
+                        sl.link = "OBJECT"
+                        sl.material = variants[key]
+            if o.name.startswith("BT_Hair") and rng.random() < 0.25:
+                o.hide_render = o.hide_viewport = True
+                o["bt_bald"] = True
+        copies.append({"rig": r2, "objs": o2, "scale": rng.uniform(0.94, 1.06), "turn": rng.uniform(-12, 12),
+                       "low": low, "pose": None, "rest": PZ.save_pose(r2)})
+    return copies
+
+
+def show_extra(c, on):
+    for o in c["objs"]:
+        if o.get("bt_bald"):
+            continue
+        o.hide_render = not on
+        o.hide_viewport = not on
+
+
+def pose_extra(c, name, cache):
+    """Pose an extra by copying bone transforms worked out once per pose on another copy of the same build."""
+    if c["pose"] == name:
+        return
+    key = (id(c["src"]), name)
+    if key not in cache:
+        rig = c["rig"]
+        PZ.restore_pose(rig, c["rest"])
+        if name != "standing":
+            PZ.apply_pose(rig, name)
+        cache[key] = PZ.save_pose(rig)
+    PZ.restore_pose(c["rig"], cache[key])
+    c["pose"] = name
+
+
+def stage_crowd(shot, pools, spots, cache, report, i):
+    """Show and place this shot's extras at the crowd spots; hide the rest."""
+    used = 0
+    shown = set()
+    for want in shot.get("crowd") or []:
+        pool = pools.get(int(want.get("source", 0) or 0)) or []
+        n = min(int(want.get("count") or len(pool)), len(pool), max(0, len(spots) - used))
+        pose = str(want.get("pose") or "standing")
+        for k in range(n):
+            c = pool[k]
+            x, y, face = spots[used]
+            used += 1
+            s = c["scale"]
+            c["rig"].scale = (s, s, s)
+            c["rig"].location = (x, y, floor_height(x, y) - c["low"] * s)
+            c["rig"].rotation_euler = (0, 0, math.radians(face + c["turn"]))
+            mix = CROWD_POSES.get(pose)
+            name = mix[k % len(mix)] if mix else pose
+            if name not in PZ.SHOT_POSES:
+                name = "standing"
+            pose_extra(c, name, cache)
+            shown.add(id(c))
+        if n < int(want.get("count") or 0):
+            report["warnings"].append(f"shot {i}: {n} of {want.get('count')} extras fit the location's crowd spots")
+    for pool in pools.values():
+        for c in pool:
+            show_extra(c, id(c) in shown)
+    return used
+
+
 def aim(cam, target):
     cam.rotation_euler = (target - Vector(cam.location)).to_track_quat("-Z", "Y").to_euler()
 
@@ -685,6 +830,33 @@ def main():
                            "objs": objs})
             report["characters"].append({"name": ch.get("name"), "at": [round(x, 2), round(y, 2)], "facing": facing})
 
+        # extras: as many copies of each crowd build as the busiest shot asks for, hidden until a shot shows them
+        pools, crowd_cache = {}, {}
+        sources = cfg.get("crowd", []) or []
+        if sources:
+            need = {}
+            for shot in cfg.get("shots", []) or []:
+                for want in shot.get("crowd") or []:
+                    k = int(want.get("source", 0) or 0)
+                    need[k] = max(need.get(k, 0), int(want.get("count") or 0) or 40)
+            spots = crowd_spots(loc, placed, sum(need.values()), int(cfg.get("seed", 7)))
+            for k, n in need.items():
+                if k >= len(sources):
+                    continue
+                try:
+                    pool = make_extras(sources[k], min(n, len(spots)), "Crowd_" + str(sources[k].get("name") or k),
+                                       int(cfg.get("seed", 7)) + k)
+                except Exception as exc:
+                    report["warnings"].append(f"Crowd {sources[k].get('name') or k}: {exc}")
+                    continue
+                for c in pool:
+                    c["src"] = sources[k]
+                    show_extra(c, False)
+                pools[k] = pool
+            report["crowd"] = {str(sources[k].get("name") or k): len(v) for k, v in pools.items()}
+        else:
+            spots = []
+
         scene = bpy.context.scene
         scene.render.engine = "CYCLES"
         scene.cycles.device = "CPU"
@@ -733,8 +905,21 @@ def main():
             report["renders"].append(str(path))
 
         # character shots
+        extra_names = {o.name for pool in pools.values() for c in pool for o in c["objs"]}
         for i, shot in enumerate(cfg.get("shots", []) or [], start=1):
             kind = shot.get("shot", "medium") if shot.get("shot") in SHOT_DISTANCE else "medium"
+            if pools:
+                stage_crowd(shot, pools, spots, crowd_cache, report, i)
+            posed = []
+            for want in shot.get("poses") or []:
+                name = str(want.get("pose") or "")
+                if name not in PZ.SHOT_POSES or not placed:
+                    continue
+                who = range(len(placed)) if want.get("target") in (None, "all") else [int(want["target"]) % len(placed)]
+                for t in who:
+                    rig = placed[t]["rig"]
+                    posed.append((rig, PZ.save_pose(rig)))
+                    PZ.apply_pose(rig, name)
             if placed:
                 tgt = placed[int(shot.get("target", 0) or 0) % len(placed)]
                 if kind == "close":
@@ -759,17 +944,36 @@ def main():
             dist = SHOT_DISTANCE[kind]
             front = Vector((math.sin(yaw), -math.cos(yaw), 0))
             cam.location = clamp(target + front * dist + Vector((0, 0, ANGLE_HEIGHT.get(shot.get("angle", "eye"), 0.0))))
-            if placed:
+            angle = shot.get("angle", "eye")
+            if placed and angle == "overhead":  # straight down on the target, a little in front so faces read
+                cam.location = clamp(target + front * (dist * 0.18) + Vector((0, 0, dist * 1.1 + 0.6)))
+            elif placed and angle == "worm":  # from the floor, looking up
+                low = target + front * (dist * 0.85)
+                cam.location = clamp(Vector((low.x, low.y, floor_height(low.x, low.y) + 0.22)))
+            pov = shot.get("pov")
+            if placed and pov is not None and 0 <= int(pov) < len(placed) and int(pov) != int(shot.get("target", 0) or 0):
+                # through a character's eyes: from just in front of their face, toward the target
+                eyes = placed[int(pov)]["head"] + Vector((0, 0, -0.06))
+                look = (target - eyes).normalized()
+                cam.location = eyes + look * 0.18
+                if angle in ("low", "worm"):
+                    target = target + Vector((0, 0, -0.35))  # the hands and chest closing in
+            # a panel on the place itself (an empty corridor, a crowd, the building): the location's own camera
+            on_place = shot.get("frame") == "location" or not placed
+            if on_place:
+                target = loc.focus
+                cam.location = base.copy()
+            if placed and not on_place and pov is None and angle not in ("overhead", "worm"):
                 # poles, trees and walls must not hide the faces: swing the camera until they are clear
-                cast_names = {o.name for p in placed for o in p["objs"]} | {p["rig"].name for p in placed}
+                cast_names = {o.name for p in placed for o in p["objs"]} | {p["rig"].name for p in placed} | extra_names
                 heads = [p["head"] for p in placed] if kind == "wide" else []
                 moved = unblock_camera(scene, target, cam.location.copy(), lambda o: o.name in cast_names, heads)
                 if (moved - cam.location).length > 1e-4:
                     cam.location = clamp(moved)
                     report.setdefault("warnings", []).append(f"shot {i}: camera moved for a clear view")
-            cam.data.lens = SHOT_LENS[kind]
+            cam.data.lens = loc.camera.get("lens", 24) if on_place else (20 if pov is not None or angle == "worm" else SHOT_LENS[kind])
             aim(cam, target)
-            if style and placed:
+            if style and placed and not on_place:
                 comic_key_light(scene, target, cam.location, 1.0 if i % 2 else -1.0)
             path = out / f"shot-{i:02d}.png"
             entry = {"file": str(path), "shot": kind, "target": shot.get("target", 0),
@@ -778,6 +982,9 @@ def main():
                 entry["line"] = shot["line"]
             if shot.get("mood"):
                 entry["mood"] = shot["mood"]
+            for key in ("caption", "sfx", "motion", "pov"):
+                if shot.get(key) is not None:
+                    entry[key] = shot[key]
             if line_art:  # separate layers for pages, Krita and Clip Studio: tone, lines, and lines-over-tone
                 if style:
                     layers = comic_layers(scene, cam, out / f"shot-{i:02d}", placed, report, i)
@@ -798,6 +1005,8 @@ def main():
                 bpy.ops.render.render(write_still=True)
                 entry.update({"tone": str(path), "flat": str(path), "lines": None})
             report["shots"].append(entry)
+            for rig, saved_pose in reversed(posed):
+                PZ.restore_pose(rig, saved_pose)
 
         bpy.ops.wm.save_as_mainfile(filepath=str(out / "scene.blend"), copy=True)
         report["blend"] = str(out / "scene.blend")

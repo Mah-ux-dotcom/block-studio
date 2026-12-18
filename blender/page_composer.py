@@ -26,6 +26,7 @@ then all together:
 from __future__ import annotations
 
 import json
+import math
 import sys
 import traceback
 from pathlib import Path
@@ -221,8 +222,9 @@ def lines_material(name, lines_path):
     return mat
 
 
-def text_object(name, lines, cx, cy, font_px, font, z, mat, col):
+def text_object(name, lines, cx, cy, font_px, font, z, mat, col, bold=0.0, angle=0.0):
     curve = bpy.data.curves.new(name, "FONT")
+    curve.offset = bold * font_px * PX * 0.05  # thicker strokes (shouts, sound effects)
     curve.body = "\n".join(lines)
     curve.align_x = "CENTER"
     curve.align_y = "CENTER"
@@ -233,8 +235,17 @@ def text_object(name, lines, cx, cy, font_px, font, z, mat, col):
     curve.materials.append(mat)
     obj = bpy.data.objects.new(name, curve)
     obj.location = to3(cx, cy, z)
+    obj.rotation_euler = (0, 0, math.radians(angle))
     col.objects.link(obj)
     return obj
+
+
+def sfx_text(name, fx, font, ink, paper, col):
+    """Sound-effect lettering: heavy letters with a thick white outline round black ink."""
+    size = fx["size"]
+    # fx["angle"] is clockwise on the page (as in SVG); Blender turns counter-clockwise seen from the camera
+    text_object(name + "Outline", [fx["text"]], fx["cx"], fx["cy"], size, font, 0.085, paper, col, bold=2.6, angle=-fx["angle"])
+    text_object(name, [fx["text"]], fx["cx"], fx["cy"], size, font, 0.09, ink, col, bold=0.9, angle=-fx["angle"])
 
 
 def render(scene, path, show, transparent):
@@ -312,13 +323,37 @@ def compose_page(cfg, page, n, out, font_path=None):
                                                          drawn=redrawn), art, crop)
         if panel.get("lines") and (not redrawn or panel.get("redrawKeepLines")):
             quad(f"Lines{k}", x, y, w, h, 0.02, lines_material(f"LinesMat{k}", panel["lines"]), lines_col, crop)
+        if panel.get("motion"):  # a fast-motion panel: focus lines rushing in from the frame edges
+            for j, tri in enumerate(P.speed_lines((x, y, w, h), seed=k)):
+                polygon(f"Speed{k}_{j}", tri, 0.025, black, lines_col)
         if border:
             for bx, by, bw, bh in ((x - border, y - border, w + 2 * border, border), (x - border, y + h, w + 2 * border, border),
                                    (x - border, y, border, h), (x + w, y, border, h)):
                 quad(f"Frame{k}", bx, by, bw, bh, 0.03, black, frames)
         layout["panels"].append({"index": slot["index"], "rect": [x, y, w, h], "crop": crop, "source": src, "drawn": redrawn, "lines": panel.get("lines") if (not redrawn or panel.get("redrawKeepLines")) else None,
                                  "style": panel.get("style")})
+        boxes = []
+        if panel.get("caption"):  # narration: a box in the top-left corner
+            c = P.caption_box((x, y, w, h), panel["caption"], font_px=int(font_px * 0.85), max_chars=26)
+            boxes.append((c["x"], c["y"], c["w"], c["h"]))
+            quad(f"CaptionLine{k}", c["x"] - 3, c["y"] - 3, c["w"] + 6, c["h"] + 6, 0.04, black, balloons)
+            quad(f"Caption{k}", c["x"], c["y"], c["w"], c["h"], 0.06, white, balloons)
+            text_object(f"CaptionText{k}", c["lines"], c["cx"], c["cy"], c["fontPx"], font, 0.08, black, text)
+            layout["balloons"].append({**c, "kind": "caption", "panel": slot["index"]})
+        heads_px = [P.image_to_panel(hd["x"], hd["y"], crop, (x, y, w, h)) for hd in panel.get("heads") or [] if hd.get("visible")]
         line = panel.get("line")
+        if line and line.get("text") and line.get("kind") == "chant":  # a crowd shouting: burst balloons
+            for j, b in enumerate(P.chant_balloons((x, y, w, h), line["text"], font_px=font_px, count=3, seed=k * 7, avoid=boxes)):
+                pts = P.burst_points(b["cx"], b["cy"], b["rx"], b["ry"], seed=b["seed"])
+                polygon(f"ChantLine{k}_{j}", grow(pts, b["cx"], b["cy"], 4), 0.04, black, balloons)
+                polygon(f"Chant{k}_{j}", pts, 0.06, white, balloons)
+                text_object(f"ChantText{k}_{j}", b["lines"], b["cx"], b["cy"], font_px, font, 0.08, black, text, bold=0.6)
+                layout["balloons"].append({**b, "kind": "chant", "panel": slot["index"]})
+            line = None
+        if panel.get("sfx"):  # sound effects: big tilted letters, white with a black outline, off the faces
+            fx = P.sfx_layout((x, y, w, h), panel["sfx"], avoid=boxes, focus=heads_px)
+            sfx_text(f"Sfx{k}", fx, font, black, white, text)
+            layout["balloons"].append({**fx, "kind": "sfx", "panel": slot["index"]})
         if not line or not line.get("text"):
             continue
         head = mouth = None
@@ -328,6 +363,15 @@ def compose_page(cfg, page, n, out, font_path=None):
                 mouth = P.image_to_panel(hd.get("mouthX", hd["x"]), hd.get("mouthY", hd["y"]), crop, (x, y, w, h))
         if head and not (x <= head[0] <= x + w and y <= head[1] <= y + h):
             head = mouth = None  # cropped out of the panel
+        if line.get("kind") == "thought":  # a thought: a soft box, no tail
+            b = P.thought_box((x, y, w, h), line["text"], font_px=font_px, max_chars=20, head=head, avoid=boxes)
+            b.update({"speaker": line.get("speaker"), "panel": slot["index"], "kind": "thought"})
+            layout["balloons"].append(b)
+            pts = P.rounded_rect_points(b["x"], b["y"], b["w"], b["h"], b["radius"])
+            polygon(f"ThoughtLine{k}", grow(pts, b["cx"], b["cy"], 3), 0.04, black, balloons)
+            polygon(f"Thought{k}", pts, 0.06, white, balloons)
+            text_object(f"Text{k}", b["lines"], b["cx"], b["cy"], font_px, font, 0.08, black, text)
+            continue
         b = P.balloon((x, y, w, h), line["text"], mouth, head, font_px=font_px,
                       max_chars=14 if mode == "manga" else 20, upper=(mode == "manga"))
         b["speaker"] = line.get("speaker")

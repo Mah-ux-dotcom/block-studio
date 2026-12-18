@@ -295,10 +295,13 @@ def fill(rgb, hole, sigma=10.0):
     return np.clip(rgb * (1 - a) + filled * a, 0, 1).astype(np.float32)
 
 
-# the reference manhwa skin: hard cel shadow = lit colour x this (lit #D9A58C -> shadow #9A5E52),
-# deep shadow (under the jaw, inside the hair) = lit x SKIN_DEEP (#6E3E3A)
-SKIN_SHADOW = (0.71, 0.57, 0.59)
-SKIN_DEEP = (0.51, 0.38, 0.42)
+# the creator's own skin mix ("FINAL RENDERING"): base #CBA693; light #EBCBB2 at 78% over it; shadow
+# #AA6C5D at 70% over it. Kept as multipliers on the base so the same mix fits every skin tone:
+# light = base x SKIN_LIGHT, cel shadow = base x SKIN_SHADOW, deep shadow (under the jaw, inside the
+# hair) = base x SKIN_DEEP.
+SKIN_LIGHT = (1.123, 1.174, 1.164)
+SKIN_SHADOW = (0.886, 0.755, 0.743)
+SKIN_DEEP = (0.64, 0.50, 0.53)
 
 
 def skin_like(rgb, lenient=False):
@@ -319,7 +322,7 @@ def skin_like(rgb, lenient=False):
             * N.smoothstep(0.14, 0.24, mx)).astype(np.float32)
 
 
-def skin_cel(rgb, skin, lit, cut=0.8, deep=0.52, detail=0.08, body=None):
+def skin_cel(rgb, skin, lit, cut=0.8, deep=0.52, detail=0.08, body=None, high=1.06):
     """Recolour a character's skin in the reference manhwa style: the lit colour, a hard reddish-brown
     cel shadow where the drawing is darker than the lit level (x cut), a deeper shadow below `deep`.
     `skin` (0..1) is where the character's skin is (Blender's skin mask); only skin-coloured pixels in
@@ -360,6 +363,10 @@ def skin_cel(rgb, skin, lit, cut=0.8, deep=0.52, detail=0.08, body=None):
     # shadow shapes as a colourist paints them: a few large, rounded shapes, no specks or slivers
     shade = N.smoothstep(0.4, 0.6, gauss(shade, 1.2 + r * 0.5))
     darker = N.smoothstep(0.45, 0.6, gauss(darker * shade, 1.2 + r * 0.6))
+    # the light tier: the brightest planes (forehead, nose bridge, cheekbones) as one soft-edged shape
+    light = N.smoothstep(high - 0.02, high + 0.03, ratio) * (1 - shade)
+    light = N.smoothstep(0.4, 0.65, gauss(light, 1.5 + r * 0.6))
+    base = base[None, None, :] * (1 + light[..., None] * (np.array(SKIN_LIGHT, np.float32) - 1))
     col = base * (1 - shade[..., None] * (1 - np.array(SKIN_SHADOW, np.float32)))
     col = col * (1 - darker[..., None] * (1 - np.array(SKIN_DEEP, np.float32) / np.array(SKIN_SHADOW, np.float32)))
     # a touch of the drawing's own small shading (nose, lips), clipped so it can't bring the noise back

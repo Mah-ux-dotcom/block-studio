@@ -174,6 +174,13 @@ def balloon(rect, text, mouth=None, head=None, font_px=34, max_chars=16, upper=F
         side = 1 if head[0] < x + w / 2 else -1
         cx = min(max(head[0] + side * (rx + font_px * 3.2), x + rx + pad), x + w - rx - pad)
         cy = min(max(head[1] - ry * 0.4, y + ry + pad), y + h - ry - pad)
+    if mouth and head:
+        # the tail stops at the edge of the face (a circle round the head), never across it
+        hr = max(math.hypot(mouth[0] - head[0], mouth[1] - head[1]) * 1.9, font_px * 1.2)
+        vx, vy = cx - head[0], cy - head[1]
+        vl = math.hypot(vx, vy) or 1.0
+        # a balloon over the face itself (a tight close-up) gets no tail rather than one across the face
+        mouth = (head[0] + vx / vl * hr, head[1] + vy / vl * hr) if vl > hr + min(rx, ry) * 0.5 else None
     if mouth:
         dx, dy = mouth[0] - cx, mouth[1] - cy
         dist = math.hypot(dx, dy)
@@ -184,7 +191,7 @@ def balloon(rect, text, mouth=None, head=None, font_px=34, max_chars=16, upper=F
             ex, ey = cx + ux * t, cy + uy * t
             room = dist - t
             if room > font_px * 0.6:
-                reach = min(room * 0.55, font_px * 4.5)
+                reach = min(room * (0.9 if head else 0.55), font_px * 4.5)
                 tip = (ex + ux * reach, ey + uy * reach)
                 base_half = min(rx, ry) * 0.22
                 px, py = -uy, ux
@@ -192,3 +199,140 @@ def balloon(rect, text, mouth=None, head=None, font_px=34, max_chars=16, upper=F
                 bx, by = cx + ux * inner, cy + uy * inner
                 tail = [[bx + px * base_half, by + py * base_half], [bx - px * base_half, by - py * base_half], list(tip)]
     return {"cx": cx, "cy": cy, "rx": rx, "ry": ry, "lines": lines, "fontPx": font_px, "tail": tail}
+
+
+def text_size(lines, font_px):
+    """Width and height a block of lettering takes."""
+    return max(len(t) for t in lines) * font_px * 0.58, len(lines) * font_px * 1.22
+
+
+def caption_box(rect, text, font_px=28, max_chars=24, corner="top-left"):
+    """A narration box: a rectangle tucked into a panel corner (manhwa captions sit top-left).
+    Returns {x, y, w, h, cx, cy, lines, fontPx}."""
+    x, y, w, h = rect
+    lines = wrap(text, max_chars)
+    tw, th = text_size(lines, font_px)
+    pad = font_px * 0.55
+    bw, bh = min(w * 0.9, tw + 2 * pad), th + 2 * pad
+    m = max(14, font_px * 0.5)
+    bx = x + m if "left" in corner else x + w - m - bw
+    by = y + m if "top" in corner else y + h - m - bh
+    return {"x": bx, "y": by, "w": bw, "h": bh, "cx": bx + bw / 2, "cy": by + bh / 2, "lines": lines, "fontPx": font_px}
+
+
+def thought_box(rect, text, font_px=28, max_chars=20, head=None, avoid=()):
+    """A thought: a soft-cornered box with no tail, beside the thinker's head (or the top of the panel),
+    clear of the face and of boxes already placed (avoid: [(x, y, w, h)])."""
+    x, y, w, h = rect
+    lines = wrap(text, max_chars)
+    tw, th = text_size(lines, font_px)
+    pad = font_px * 0.7
+    bw, bh = min(w * 0.8, tw + 2 * pad), th + 2 * pad
+    m = max(16, font_px * 0.6)
+    cands = []
+    if head:
+        for side in (1, -1):
+            cands.append((head[0] + side * (font_px * 4 + bw / 2) - bw / 2, head[1] - bh - font_px * 2))
+            cands.append((head[0] + side * (font_px * 4 + bw / 2) - bw / 2, head[1] - bh / 2))
+    cands += [(x + (w - bw) / 2, y + m), (x + w - m - bw, y + m), (x + m, y + m), (x + (w - bw) / 2, y + h - m - bh)]
+
+    def ok(c):
+        bx, by = c
+        if bx < x + m * 0.5 or by < y + m * 0.5 or bx + bw > x + w - m * 0.5 or by + bh > y + h - m * 0.5:
+            return False
+        if head and abs(bx + bw / 2 - head[0]) < bw / 2 + font_px * 2 and abs(by + bh / 2 - head[1]) < bh / 2 + font_px * 2.5:
+            return False
+        return all(bx + bw < ax or ax + aw < bx or by + bh < ay or ay + ah < by for ax, ay, aw, ah in avoid)
+
+    bx, by = next((c for c in cands if ok(c)), cands[-4 if head else 0])
+    bx = min(max(bx, x + m * 0.5), x + w - m * 0.5 - bw)
+    by = min(max(by, y + m * 0.5), y + h - m * 0.5 - bh)
+    return {"x": bx, "y": by, "w": bw, "h": bh, "cx": bx + bw / 2, "cy": by + bh / 2, "lines": lines, "fontPx": font_px,
+            "radius": min(bw, bh) * 0.28}
+
+
+def rounded_rect_points(x, y, w, h, r, n=6):
+    pts = []
+    for cx, cy, a0 in ((x + w - r, y + r, -90), (x + w - r, y + h - r, 0), (x + r, y + h - r, 90), (x + r, y + r, 180)):
+        for k in range(n + 1):
+            a = math.radians(a0 + 90 * k / n)
+            pts.append((cx + r * math.cos(a), cy + r * math.sin(a)))
+    return pts
+
+
+def burst_points(cx, cy, rx, ry, spikes=16, depth=0.22, seed=0):
+    """A shout balloon: a jagged burst round an ellipse (points alternate out and in)."""
+    import random
+    rng = random.Random(seed)
+    pts = []
+    for k in range(spikes * 2):
+        a = 2 * math.pi * k / (spikes * 2)
+        f = (1 + depth * rng.uniform(0.7, 1.3)) if k % 2 == 0 else (1 - depth * 0.35)
+        pts.append((cx + rx * f * math.cos(a), cy + ry * f * math.sin(a)))
+    return pts
+
+
+def chant_balloons(rect, text, font_px=30, count=3, seed=0, avoid=()):
+    """A crowd shouting: the same short line in several burst balloons spread along the top of the panel."""
+    import random
+    rng = random.Random(seed)
+    x, y, w, h = rect
+    lines = wrap(text.upper(), 12)
+    tw, th = text_size(lines, font_px)
+    rx, ry = tw / 2 * 1.35 + font_px * 0.5, th / 2 * 1.4 + font_px * 0.5
+    out = []
+    n = max(1, min(count, int(w // (2.4 * rx)) or 1))
+    for k in range(n):
+        cx = x + w * (k + 0.5) / n + rng.uniform(-0.08, 0.08) * w / n
+        cy = y + ry * 1.35 + (h * 0.07 if k % 2 else 0) + rng.uniform(0, h * 0.04)
+        cx = min(max(cx, x + rx * 1.25), x + w - rx * 1.25)
+        cy = min(cy, y + h - ry * 1.3)
+        out.append({"cx": cx, "cy": cy, "rx": rx, "ry": ry, "lines": lines, "fontPx": font_px, "seed": seed + k})
+    return out
+
+
+def sfx_layout(rect, text, avoid=(), focus=None):
+    """Sound-effect lettering: big, bold, tilted, across the open part of the panel (not on the faces).
+    Returns {cx, cy, size, angle (degrees), text}."""
+    x, y, w, h = rect
+    word = text.strip().strip("*").upper()
+    size = min(w * 1.3 / max(3, len(word)), h * 0.22)
+    cands = [(x + w * 0.5, y + h * 0.72), (x + w * 0.3, y + h * 0.55), (x + w * 0.7, y + h * 0.55), (x + w * 0.5, y + h * 0.3)]
+    faces = [f for f in (focus or [])]
+
+    def clear(c):
+        return all(math.hypot(c[0] - fx, c[1] - fy) > size * 1.4 for fx, fy in faces) and \
+            all(not (ax - size < c[0] < ax + aw + size and ay - size * 0.6 < c[1] < ay + ah + size * 0.6) for ax, ay, aw, ah in avoid)
+
+    def room(c):  # distance to the nearest face; boxes count as faces here
+        d = [math.hypot(c[0] - fx, c[1] - fy) for fx, fy in faces] or [1e9]
+        return min(d) - (1e6 if any(ax - size < c[0] < ax + aw + size and ay - size * 0.6 < c[1] < ay + ah + size * 0.6
+                                    for ax, ay, aw, ah in avoid) else 0)
+
+    cands += [(x + w * 0.5, y + h * 0.88), (x + w * 0.25, y + h * 0.85), (x + w * 0.75, y + h * 0.85)]
+    cx, cy = next((c for c in cands if clear(c)), None) or max(cands, key=room)
+    return {"cx": cx, "cy": cy, "size": size, "angle": -8.0 if len(word) % 2 else 7.0, "text": word}
+
+
+def speed_lines(rect, focus=None, count=90, clear=0.42, seed=0):
+    """Manga focus lines for a fast-motion panel: thin black wedges from the frame edge toward a focus
+    point, stopping short of it so the middle stays readable. Returns triangles [[x, y] x3]."""
+    import random
+    rng = random.Random(seed)
+    x, y, w, h = rect
+    fx, fy = focus or (x + w / 2, y + h / 2)
+    reach = math.hypot(w, h) * 0.75
+    tris = []
+    for k in range(count):
+        a = 2 * math.pi * (k + rng.uniform(-0.4, 0.4)) / count
+        ux, uy = math.cos(a), math.sin(a)
+        # where the ray leaves the panel
+        ts = [t for t in ((x - fx) / ux if ux < 0 else (x + w - fx) / ux if ux > 0 else None,
+                          (y - fy) / uy if uy < 0 else (y + h - fy) / uy if uy > 0 else None) if t is not None and t > 0]
+        edge = min(ts) if ts else reach
+        inner = edge * rng.uniform(clear, clear + 0.3)
+        half = rng.uniform(1.5, 5.0) * (w / 800)
+        px, py = -uy, ux
+        ex, ey = fx + ux * edge, fy + uy * edge
+        tris.append([[ex + px * half, ey + py * half], [ex - px * half, ey - py * half], [fx + ux * inner, fy + uy * inner]])
+    return tris

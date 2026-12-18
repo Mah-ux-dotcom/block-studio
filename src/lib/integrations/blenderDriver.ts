@@ -90,6 +90,13 @@ async function renderPanels(context:DriverContext){
  const blend=p.blendFile?String(p.blendFile):await latestCharacterBlend(String(p.characterId||""));
  if(!blend||!await exists(blend))throw new Error("panels.render needs a built character: run character.build for params.characterId first.");
  const panels=Array.isArray(p.panels)&&p.panels.length?p.panels:[{shot:"wide",yaw:0},{shot:"medium",yaw:-25},{shot:"close",yaw:15}];
+ // extras: [{characterId, name}] -> builds copied into crowds where a shot asks for them
+ const crowd:{blend:string;name?:string}[]=[];
+ for(const c of (Array.isArray(p.crowd)?p.crowd:[]) as Record<string,unknown>[]){
+  const blend=c.blendFile?String(c.blendFile):await latestCharacterBlend(String(c.characterId||""));
+  if(!blend||!await exists(blend)){await context.log("scene.render: extra "+String(c.name||c.characterId)+" has no build; the crowd is left out.","warn");continue;}
+  crowd.push({blend,name:c.name?String(c.name):undefined});
+ }
  const vertical=context.job.plan.mode==="manhwa";
  const config={quality:context.job.plan.quality,width:Number(p.width)||(vertical?1080:1200),height:Number(p.height)||(vertical?1350:900),panels};
  const out=await ensureDir(path.join(context.workspace,"panels","step-"+String(context.stepIndex+1).padStart(2,"0")));
@@ -103,11 +110,13 @@ async function renderPanels(context:DriverContext){
  await context.log("Rendered "+report.panels.length+" panel(s) as line, tone and preview layers.");
 }
 
-export const LOCATIONS=["street","park","bedroom","living_room","kitchen","classroom","office","cafe","shop","hallway"] as const;
+export const LOCATIONS=["street","park","bedroom","living_room","kitchen","classroom","office","cafe","shop","hallway","prison_exterior","prison_block","prison_yard","prison_cell"] as const;
 
 /** Scene shots join the job's panel list, so pages.assemble, krita.compose and handoff.prepare use them. */
 export interface PanelHead{name:string;x:number;y:number;mouthX:number;mouthY:number;visible:boolean}
-export interface PanelEntry{index:number;lines:string|null;tone:string;flat:string;shot?:string;scene?:number;heads?:PanelHead[];line?:{speaker:string;text:string};style?:string;render?:string;mood?:string;
+export interface PanelEntry{index:number;lines:string|null;tone:string;flat:string;shot?:string;scene?:number;heads?:PanelHead[];line?:{speaker:string;text:string;kind?:string};style?:string;render?:string;mood?:string;
+ /** lettering beyond speech: a caption box, sound effects; a fast-motion panel (speed lines) */
+ caption?:string;sfx?:string;motion?:boolean;
  /** Blender's character mask and one mask per character (manga/manhwa shots) */
  mask?:string;masks?:{name:string;file:string;skin?:string;hair?:string;coverage?:number}[];
  /** the flat-colour (albedo) render and the full line art, set included (manhwa) */
@@ -115,7 +124,7 @@ export interface PanelEntry{index:number;lines:string|null;tone:string;flat:stri
  location?:string;timeOfDay?:string;interior?:boolean;
  /** krita.redraw: the redrawn art (used by pages.compose instead of tone) and the Blender originals. */
  redraw?:string;redrawKeepLines?:boolean;blender?:{tone:string;lines:string|null}}
-type ShotOut={file:string;tone?:string;lines?:string|null;flat?:string;shot?:string;heads?:PanelHead[];line?:{speaker:string;text:string};style?:string;render?:string;mood?:string;mask?:string;masks?:{name:string;file:string;skin?:string;hair?:string;coverage?:number}[];albedo?:string;linesFull?:string;hairLines?:string};
+type ShotOut={file:string;tone?:string;lines?:string|null;flat?:string;shot?:string;heads?:PanelHead[];line?:{speaker:string;text:string;kind?:string};caption?:string;sfx?:string;motion?:boolean;style?:string;render?:string;mood?:string;mask?:string;masks?:{name:string;file:string;skin?:string;hair?:string;coverage?:number}[];albedo?:string;linesFull?:string;hairLines?:string};
 async function appendPanels(context:DriverContext,shots:ShotOut[],where:{location?:string;timeOfDay?:string;interior?:boolean}={}){
  const dir=await ensureDir(path.join(context.workspace,"panels"));
  const manifest=path.join(dir,"panels.json");
@@ -127,7 +136,8 @@ async function appendPanels(context:DriverContext,shots:ShotOut[],where:{locatio
  const fresh:PanelEntry[]=[];
  for(const s of shots)fresh.push({index:0,lines:s.lines??null,tone:s.tone||s.file,flat:s.flat||s.file,scene,
   ...(s.shot?{shot:s.shot}:{}),...(s.heads?{heads:s.heads}:{}),...(s.line?{line:s.line}:{}),
-  ...(s.style?{style:s.style}:{}),...(s.render?{render:s.render}:{}),...(s.mood?{mood:s.mood}:{}),...(s.mask?{mask:s.mask}:{}),...(s.masks?{masks:s.masks}:{}),...(s.albedo?{albedo:s.albedo}:{}),...(s.linesFull?{linesFull:s.linesFull}:{}),...(s.hairLines?{hairLines:s.hairLines}:{}),...where});
+  ...(s.style?{style:s.style}:{}),...(s.render?{render:s.render}:{}),...(s.mood?{mood:s.mood}:{}),...(s.mask?{mask:s.mask}:{}),...(s.masks?{masks:s.masks}:{}),...(s.albedo?{albedo:s.albedo}:{}),...(s.linesFull?{linesFull:s.linesFull}:{}),...(s.hairLines?{hairLines:s.hairLines}:{}),
+  ...(s.caption?{caption:s.caption}:{}),...(s.sfx?{sfx:s.sfx}:{}),...(s.motion?{motion:true}:{}),...where});
  const insertAt=at<0?kept.length:at; // every panel before the first old one belongs to another step
  cur.panels=[...kept.slice(0,insertAt),...fresh,...kept.slice(insertAt)];
  cur.panels.forEach((p,i)=>{p.index=i+1;});
@@ -150,9 +160,16 @@ async function renderScene(context:DriverContext){
   if(!blend||!await exists(blend))throw new Error("scene.render: character "+String(c.name||c.characterId)+" has no build yet; run character.build first.");
   characters.push({blend,name:c.name?String(c.name):undefined,...(c.spot!==undefined?{spot:Number(c.spot)}:{}),...(c.facing!==undefined?{facing:Number(c.facing)}:{})});
  }
+ // extras: [{characterId, name}] -> builds copied into crowds where a shot asks for them
+ const crowd:{blend:string;name?:string}[]=[];
+ for(const c of (Array.isArray(p.crowd)?p.crowd:[]) as Record<string,unknown>[]){
+  const blend=c.blendFile?String(c.blendFile):await latestCharacterBlend(String(c.characterId||""));
+  if(!blend||!await exists(blend)){await context.log("scene.render: extra "+String(c.name||c.characterId)+" has no build; the crowd is left out.","warn");continue;}
+  crowd.push({blend,name:c.name?String(c.name):undefined});
+ }
  const vertical=context.job.plan.mode==="manhwa";
  const config={preset:imported?imported.id:preset,...(imported?{set:imported.setJson}:{}),timeOfDay:p.timeOfDay||"day",angles:Array.isArray(p.angles)?p.angles:(characters.length?[0]:[0,45,90]),
-  characters,shots:Array.isArray(p.shots)?p.shots:[],staging:p.staging||"conversation",
+  characters,crowd,shots:Array.isArray(p.shots)?p.shots:[],staging:p.staging||"conversation",
   quality:context.job.plan.quality,width:Number(p.width)||(vertical?1080:1280),height:Number(p.height)||(vertical?1350:720),seed:Number(p.seed)||7,
   lineArt:context.job.plan.mode==="manga"||context.job.plan.mode==="manhwa",
   // comic look for the shots: webtoon cel shading (manhwa) or an ink plan for B/W pages (manga); "none" keeps the 3D render

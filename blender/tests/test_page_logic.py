@@ -69,6 +69,42 @@ class PageLogicTest(unittest.TestCase):
         self.assertEqual(P.balloon(rect, "hi there", None, None, upper=True)["lines"], ["HI THERE"])
 
 
+class Lettering(unittest.TestCase):
+    rect = (0, 0, 800, 1000)
+
+    def test_tail_stops_at_the_face(self):
+        import math
+        head, mouth = (400, 500), (405, 540)
+        b = P.balloon(self.rect, "Hello there", mouth, head, font_px=30)
+        tip = b["tail"][2]
+        self.assertGreater(math.hypot(tip[0] - head[0], tip[1] - head[1]), 40 * 1.8)
+
+    def test_balloon_over_a_close_up_face_has_no_tail(self):
+        b = P.balloon(self.rect, "Hi", (400, 300), (400, 120), font_px=30)
+        self.assertIsNone(b["tail"])
+
+    def test_caption_in_the_corner(self):
+        c = P.caption_box(self.rect, "Korea -- Maximum Security Division")
+        self.assertLess(c["x"], 40)
+        self.assertLess(c["y"], 40)
+
+    def test_thought_box_clear_of_face_and_caption(self):
+        cap = P.caption_box(self.rect, "Later.")
+        t = P.thought_box(self.rect, "...Nothing.", head=(400, 500), avoid=[(cap["x"], cap["y"], cap["w"], cap["h"])])
+        self.assertFalse(t["y"] < 500 < t["y"] + t["h"] and t["x"] < 400 < t["x"] + t["w"])
+        self.assertTrue(t["x"] > cap["x"] + cap["w"] or t["y"] > cap["y"] + cap["h"])
+
+    def test_chant_and_sfx_and_speed_lines(self):
+        ch = P.chant_balloons(self.rect, "Jake!", count=3)
+        self.assertEqual(len(ch), 3)
+        self.assertEqual(ch[0]["lines"], ["JAKE!"])
+        fx = P.sfx_layout(self.rect, "*CLAP*", focus=[(400, 300)])
+        self.assertEqual(fx["text"], "CLAP")
+        self.assertGreater(abs(fx["cy"] - 300), fx["size"])
+        tris = P.speed_lines(self.rect)
+        self.assertTrue(all(-6 <= p[0] <= 806 and -6 <= p[1] <= 1006 for t in tris for p in t))
+
+
 if __name__ == "__main__":
     unittest.main()
 

@@ -290,3 +290,21 @@ class SelectiveInkAndHair(unittest.TestCase):
         hair = np.zeros((20, 20), np.float32); hair[:10] = 1
         self.assertAlmostEqual(F.hair_tone(alb, hair)[0], 0.6, places=3)
         self.assertIsNone(F.hair_tone(alb, np.zeros((20, 20), np.float32)))
+
+
+class CreatorSkinMix(unittest.TestCase):
+    def test_light_tier_on_the_brightest_planes(self):
+        # brightest fifth of the face gets the creator's light (#EBCBB2 at 78% over the base)
+        h, w = 60, 100
+        grad = np.concatenate([np.full(15, 1.25), np.linspace(1.0, 0.55, w - 15)]).astype(np.float32)[None, :, None]
+        rgb = np.broadcast_to(np.array([0.8, 0.6, 0.48], np.float32) * grad, (h, w, 3)).copy()
+        rgb = np.clip(rgb, 0, 1)
+        out, _ = F.skin_cel(rgb, np.ones((h, w), np.float32), (0.796, 0.651, 0.576))
+        lit = out[30, 4] / np.array((0.796, 0.651, 0.576))
+        self.assertTrue(np.allclose(lit, F.SKIN_LIGHT, atol=0.08), lit)
+        mid = out[30, 40] / np.array((0.796, 0.651, 0.576))
+        self.assertTrue(np.allclose(mid, 1.0, atol=0.08), mid)
+
+
+if __name__ == "__main__":
+    unittest.main()

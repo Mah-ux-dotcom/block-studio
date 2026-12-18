@@ -97,8 +97,17 @@ SFX: CLANG
 - **SCENE** starts a new place. Use a place word (office, street, cafe...) or an imported background's name. Time words (night, dusk, dawn) set the light.
 - **PANEL** (also `P3:` or `3.`) describes one panel. Its shot, angle, mood and who it's on come from the same words as in prose ("close-up of Jake", "from below", "smirking"). A wide shot that names several people frames them all.
 - **NAME: line**. Write the name in capitals, or use a saved character's name. A mood goes in brackets: `JAY (coldly):`. A line belongs to the panel above it. A line with no panel, or a second line in the same panel, gets its own panel framed on the speaker (one balloon per panel for now).
-- **CAPTION** and **SFX** are kept with their panel; drawing them on the page is roadmap M6.
+- **CAPTION** is lettered in a box in the panel's top-left corner; **SFX** in big bold tilted letters, kept off the faces.
+- **NAME (thinking): line** is a thought: a soft box with no tail. Balloon tails stop at the edge of the face.
+- **CROWD** lines describe extras (`CROWD: Inmate - a man in an orange jumpsuit`). They are built once and copied into a crowd wherever a panel mentions them ("10 guards", "packed inmates"), with a little variety (height, clothes shade, some bald). `INMATES (chanting): JAKE!` letters burst balloons across the panel. Extras are treated as part of the set: no masks, no faces prompted.
+- **Poses** for one panel come from its words: "hands raised", "claps" / "hands clapped together", "hands closing in" / "reaches for", "arms crossed", "fists up". Crowds chanting or cheering mix raised arms and raised fists.
+- **Camera words:** "overhead" / "top-down" (straight down), "worm's-eye" / "extremely low" (from the floor), "Jake's POV" (through Jake's eyes, onto whoever else the panel names), "speed lines" / "blur" (focus lines on the panel). "Where Jake should be" / "Jake absent" leaves Jake out of that panel only.
+- A wide panel that names nobody (a building, an empty corridor, a crowd) uses the location's own establishing camera.
 - Every panel is taken as written: no establishing shot is added, and there is no panel limit.
+- Built-in prison locations: `prison exterior` (walls, towers, fence), `cell block` (tiers, catwalks), `prison yard`, `cell`.
+- Heights can be written in feet and inches (`6 ft 7 in`, `6'2"`). Very tall builds (over MPFB's height slider) are scaled up to the height asked for.
+
+A worked example, The Crew chapter 1 panels 1-10, is in `examples/the-crew-ch1-panels-01-10.txt`.
 
 Then, in the Job queue, **Approve all and run**: the job runs to the end without stopping (destructive steps still ask), which suits an overnight episode. The log ends with the working time per step.
 

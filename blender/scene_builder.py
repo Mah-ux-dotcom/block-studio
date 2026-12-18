@@ -164,6 +164,13 @@ def stage_characters(loc, chars, cam_pos, staging, gap=1.0):
     view = Vector((sx - cam_pos.x, sy - cam_pos.y, 0)).normalized()
     across = Vector((-view.y, view.x, 0))  # left-right as the camera sees it
     centre = Vector((sx, sy, 0))
+    if n == 2 and len(loc.spots) >= 2:
+        # a location's first two spots are its talking pair (a cell, a booth): use their spacing and line
+        a, b = Vector(loc.spots[0][:2] + (0,)), Vector(loc.spots[1][:2] + (0,))
+        if 0.8 <= (b - a).length <= 3.0:
+            centre, gap = (a + b) / 2, min(max((b - a).length, 0.9), 1.4)
+            line = (b - a).normalized()
+            across = line if line.dot(across) >= 0 else -line
     out = []
     for i in range(n):
         offset = (i - (n - 1) / 2) * gap
@@ -668,6 +675,7 @@ def make_extras(src, count, coll_name, seed):
     rng = random.Random(seed)
     rig.location = (0, 0, 0)
     low, _ = character_feet_and_head(rig, objs)
+    rig.location = (0, 0, -500)  # parked below the set until a shot places it (never under a floor ray)
     for o in objs:
         for m in [m for m in o.modifiers if m.type == "SUBSURF"]:
             o.modifiers.remove(m)
@@ -749,6 +757,8 @@ def stage_crowd(shot, pools, spots, cache, report, i):
             used += 1
             s = c["scale"]
             c["rig"].scale = (s, s, s)
+            c["rig"].location = (0, 0, -500)
+            bpy.context.view_layer.update()
             c["rig"].location = (x, y, floor_height(x, y) - c["low"] * s)
             c["rig"].rotation_euler = (0, 0, math.radians(face + c["turn"]))
             mix = CROWD_POSES.get(pose)
@@ -823,6 +833,10 @@ def main():
                 facing = float(ch["facing"])
             rig.location = (0, 0, 0)
             low, _ = character_feet_and_head(rig, objs)
+            # out of the way while the floor is measured: a character just loaded stands at the origin, and
+            # the ray would land on its own head when its spot is near the middle of the set
+            rig.location = (0, 0, -500)
+            bpy.context.view_layer.update()
             rig.location = (x, y, floor_height(x, y) - low)
             rig.rotation_euler = (0, 0, math.radians(facing))
             _, head = character_feet_and_head(rig, objs)
@@ -838,7 +852,8 @@ def main():
             for shot in cfg.get("shots", []) or []:
                 for want in shot.get("crowd") or []:
                     k = int(want.get("source", 0) or 0)
-                    need[k] = max(need.get(k, 0), int(want.get("count") or 0) or 40)
+                    # no number written ("packed inmates"): as many as the location has room for
+                    need[k] = max(need.get(k, 0), int(want.get("count") or 0) or max(40, len(getattr(loc, "crowd", None) or [])))
             spots = crowd_spots(loc, placed, sum(need.values()), int(cfg.get("seed", 7)))
             for k, n in need.items():
                 if k >= len(sources):
@@ -908,8 +923,23 @@ def main():
         extra_names = {o.name for pool in pools.values() for c in pool for o in c["objs"]}
         for i, shot in enumerate(cfg.get("shots", []) or [], start=1):
             kind = shot.get("shot", "medium") if shot.get("shot") in SHOT_DISTANCE else "medium"
-            if pools:
-                stage_crowd(shot, pools, spots, crowd_cache, report, i)
+            # characters the panel leaves out ("where Jake should be"): hidden for this shot only
+            hidden = {int(t) % len(placed) for t in (shot.get("hide") or []) if placed}
+            if placed and shot.get("pov") is not None:
+                hidden.add(int(shot["pov"]) % len(placed))  # through someone's eyes: their own head is not in view
+            present = [p for t, p in enumerate(placed) if t not in hidden]
+            for t in hidden:
+                for o in placed[t]["objs"]:
+                    o.hide_render = True
+            turned = []
+            if placed and shot.get("pov") is not None:
+                # through someone's eyes: the one they look at faces them squarely, for this shot only
+                viewer = placed[int(shot["pov"]) % len(placed)]["rig"]
+                subj = placed[int(shot.get("target", 0) or 0) % len(placed)]["rig"]
+                if subj is not viewer:
+                    turned.append((subj, subj.rotation_euler.copy()))
+                    subj.rotation_euler = (0, 0, math.radians(facing_towards((subj.location.x, subj.location.y),
+                                                                             (viewer.location.x, viewer.location.y))))
             posed = []
             for want in shot.get("poses") or []:
                 name = str(want.get("pose") or "")
@@ -963,6 +993,13 @@ def main():
             if on_place:
                 target = loc.focus
                 cam.location = base.copy()
+                reach = (target - cam.location).length
+                if angle in ("low", "worm"):  # looking up at the place, from nearer: the buildings tower over the frame
+                    near = cam.location + (target - cam.location) * 0.3
+                    cam.location = Vector((near.x, near.y, floor_height(near.x, near.y) + (0.35 if angle == "worm" else 0.8)))
+                    target = target + Vector((0, 0, reach * 0.08))
+                elif angle in ("high", "overhead") and cam.location.z < target.z + reach * 0.3:
+                    cam.location = cam.location + Vector((0, 0, reach * 0.5))
             if placed and not on_place and pov is None and angle not in ("overhead", "worm"):
                 # poles, trees and walls must not hide the faces: swing the camera until they are clear
                 cast_names = {o.name for p in placed for o in p["objs"]} | {p["rig"].name for p in placed} | extra_names
@@ -973,11 +1010,21 @@ def main():
                     report.setdefault("warnings", []).append(f"shot {i}: camera moved for a clear view")
             cam.data.lens = loc.camera.get("lens", 24) if on_place else (20 if pov is not None or angle == "worm" else SHOT_LENS[kind])
             aim(cam, target)
+            if pools:  # extras fill the spots the camera sees best first
+                bpy.context.view_layer.update()
+                fwd = (target - cam.location)
+                fwd.z = 0
+                fwd = fwd.normalized() if fwd.length > 1e-6 else Vector((0, 1, 0))
+
+                def seen(sp):
+                    d = Vector((sp[0] - cam.location.x, sp[1] - cam.location.y, 0))
+                    return (1 - fwd.dot(d.normalized())) if d.length > 0.5 else 9.0
+                stage_crowd(shot, pools, sorted(spots, key=seen), crowd_cache, report, i)
             if style and placed and not on_place:
                 comic_key_light(scene, target, cam.location, 1.0 if i % 2 else -1.0)
             path = out / f"shot-{i:02d}.png"
             entry = {"file": str(path), "shot": kind, "target": shot.get("target", 0),
-                     "heads": head_positions(scene, cam, placed)}
+                     "heads": head_positions(scene, cam, present)}
             if shot.get("line"):
                 entry["line"] = shot["line"]
             if shot.get("mood"):
@@ -987,7 +1034,7 @@ def main():
                     entry[key] = shot[key]
             if line_art:  # separate layers for pages, Krita and Clip Studio: tone, lines, and lines-over-tone
                 if style:
-                    layers = comic_layers(scene, cam, out / f"shot-{i:02d}", placed, report, i)
+                    layers = comic_layers(scene, cam, out / f"shot-{i:02d}", present, report, i)
                 else:
                     layers = render_layers(scene, out / f"shot-{i:02d}", hold)
                 if style:
@@ -1007,6 +1054,11 @@ def main():
             report["shots"].append(entry)
             for rig, saved_pose in reversed(posed):
                 PZ.restore_pose(rig, saved_pose)
+            for t in hidden:
+                for o in placed[t]["objs"]:
+                    o.hide_render = bool(o.get("bt_hidden", False))
+            for rig, rot in turned:
+                rig.rotation_euler = rot
 
         bpy.ops.wm.save_as_mainfile(filepath=str(out / "scene.blend"), copy=True)
         report["blend"] = str(out / "scene.blend")

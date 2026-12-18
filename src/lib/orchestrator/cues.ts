@@ -53,6 +53,12 @@ export function povCue(text: string, names: string[]): string | null {
  for (const n of names) if (new RegExp("\\b" + esc(n) + "'s\\s+(?:pov|point\\s+of\\s+view|eyes|view)\\b|\\b(?:pov|point\\s+of\\s+view)\\s+(?:of|from)\\s+" + esc(n) + "\\b", "i").test(text)) return n;
  return null;
 }
+/** Characters a panel says are not there: "Jake absent", "no sign of Jake", "where Jake should be". */
+export function absentCue(text: string, names: string[]): string[] {
+ const esc = (n: string) => n.replace(/[^A-Za-z0-9 ]/g, "");
+ return names.filter(n => new RegExp("\\b" + esc(n) + "\\s+(?:is\\s+)?(?:absent|gone|nowhere|missing|vanished|not\\s+(?:there|in\\s+(?:the\\s+)?(?:frame|shot|panel)))\\b|"
+  + "\\b(?:no\\s+sign\\s+of|without|no)\\s+" + esc(n) + "\\b|\\bwhere\\s+" + esc(n) + "\\s+(?:should\\s+be|was|stood)\\b", "i").test(text));
+}
 /** Speed lines and blur: a fast-motion panel. */
 export function motionCue(text: string): boolean { return /\bspeed[\s-]lines\b|\bmotion\s+blur\b|\bblur(?:s|red|ry)?\b|\bwhoosh\b|\bin\s+a\s+flash\b/i.test(text); }
 export function moodCue(text: string): Mood | null { for (const [k, re] of MOOD) if (re.test(text)) return k; return null; }
@@ -74,5 +80,5 @@ export function readCues(sentence: string, names: string[]) {
  const plain = sentence.replace(/["“][^"”]*["”]/g, " ");
  return { shot: shotCue(plain), angle: angleCue(plain), mood: moodCue(plain), target: targetCue(plain, names),
   together: /\b(both|together|the two|two[\s-]shot|everyone)\b/i.test(plain) && !/\bhands?\s+(?:clapped|pressed|slammed|smashed)\s+together\b|\bpalms?\s+together\b/i.test(plain),
-  pose: poseCue(plain), pov: povCue(plain, names), motion: motionCue(plain) };
+  pose: poseCue(plain), pov: povCue(plain, names), motion: motionCue(plain), absent: absentCue(plain, names) };
 }

@@ -334,11 +334,11 @@ def strand_params(hair: dict, quality: str = "standard") -> dict:
 
 # Natural hair colours use the hair shader's melanin model (looks right under any light); dyed colours
 # (blue, pink...) and the comic reds use a direct colour: melanin "red" is a realistic auburn that the
-# redraw reads as brown, while manhwa red hair is a clear crimson and ginger a bright orange.
+# redraw reads as brown, while manhwa red hair is a clear crimson and ginger a bright orange. Grey, silver
+# and white also use a direct colour: the melanin model has no grey, and low melanin comes out blond.
 HAIR_MELANIN = {
     "black": (1.0, 0.0), "brown": (0.75, 0.1), "blonde": (0.2, 0.15), "blond": (0.2, 0.15),
-    "white": (0.0, 0.0), "silver": (0.05, 0.0),
-    "grey": (0.15, 0.0), "gray": (0.15, 0.0),
+    # grey, silver and white are not low melanin (that renders as blond): they use a direct neutral colour
 }
 
 

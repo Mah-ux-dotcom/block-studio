@@ -95,14 +95,18 @@ def prison_exterior(k, night):
     _fence(k, (W / 2 + m, fy - m), (W / 2 + m, cy + D / 2 + m))
     for x, y in ((-W / 2, fy), (W / 2, fy), (-W / 2, cy + D / 2), (W / 2, cy + D / 2), (-20, fy), (20, fy)):
         _tower(k, x, y, 12.0, night)
-    _block(k, -18, cy + 6, 30, 14, 16, night)
-    _block(k, 18, cy + 6, 26, 14, 19, night)
-    _block(k, 0, cy + 22, 50, 10, 13, night)
+    # tall concrete blocks that rise well over the wall: the complex towers over anyone at the gate
+    _block(k, -17, cy + 4, 28, 14, 27, night)
+    _block(k, 17, cy + 4, 26, 14, 31, night)
+    _block(k, 0, cy + 22, 50, 10, 22, night)
     for x in (-30, -10, 10, 30):
         k.cyl("FloodPole", (x, fy - 3.5, 6), 0.12, 12, STEEL)
         k.box("Floodlight", (x, fy - 3.8, 12.2), (1.4, 0.3, 0.6), "glow:#fff4d6" if night else "metal:#cfd3d6")
     # guards: along the front, between fence and wall, and on the wall top near the towers
-    crowd = [(x, fy - 3.2, 0) for x in (-34, -26, -14, -9, 9, 14, 26, 34)] + [(-20, fy - 0.2, 0), (20, fy - 0.2, 0)]
+    # (the ones by the gate first: they are in most shots of the front)
+    crowd = [(-7.5, fy - 1.6, 0), (7.5, fy - 1.6, 0), (-3.8, fy - 4.5, 0), (3.8, fy - 4.5, 0), (-11.5, fy - 5.0, 0),
+             (11.5, fy - 5.0, 0), (-1.5, fy - 9.0, 0), (5.5, fy - 9.5, 0)]
+    crowd += [(x, fy - 3.2, 0) for x in (-34, -26, -14, 14, 26, 34)] + [(-20, fy - 0.2, 0), (20, fy - 0.2, 0)]
     return S.Location("prison_exterior", Vector((0, fy, 7.0)), [(-3.0, fy - 12, 0), (3.0, fy - 12, 0)],
                       {"pos": (3.0, fy - 26, 1.0), "lens": 18}, False, crowd=crowd)
 
@@ -203,7 +207,7 @@ def prison_cell(k, night):
         k.box("BunkPost", (-w / 2 + 0.95, y, 0.9), (0.06, 0.06, 1.8), STEEL)
     k.box("Toilet", (1.2, d / 2 - 0.45, 0.22), (0.45, 0.55, 0.44), "metal:#b9bec4", round_edges=True)
     k.box("Sink", (0.4, d / 2 - 0.25, 0.85), (0.5, 0.35, 0.2), "metal:#b9bec4")
-    return S.Location("prison_cell", Vector((0, 0.3, 1.5)), [(-0.75, 0.2, 90), (0.75, 0.2, -90)],
+    return S.Location("prison_cell", Vector((0, 0.3, 1.5)), [(-0.3, -0.3, 90), (0.8, -0.3, -90)],
                       {"pos": (0.2, -3.4, 1.6), "lens": 20}, True)
 
 

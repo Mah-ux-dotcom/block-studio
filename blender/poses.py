@@ -19,7 +19,7 @@ SHOT_POSES = {
     # palms brought together in front of the chest
     "clap": [("upperarm01.L", (0.2, -0.85, -0.45)), ("lowerarm01.L", (-0.8, -0.6, 0.1))],
     # both hands thrust forward, apart (grabbing, closing in on someone)
-    "reach": [("upperarm01.L", (0.18, -1.0, 0.08)), ("lowerarm01.L", (0.06, -1.0, 0.12))],
+    "reach": [("upperarm01.L", (0.22, -1.0, 0.1)), ("lowerarm01.L", (-0.3, -1.0, 0.12))],
     # arms folded across the chest
     "arms_crossed": [("upperarm01.L", (0.25, -0.35, -1.0)), ("lowerarm01.L", (-0.9, -0.35, 0.12)),
                      ("upperarm01.R", (-0.25, -0.35, -1.0)), ("lowerarm01.R", (0.9, -0.4, 0.05))],
@@ -68,7 +68,9 @@ def restore_pose(rig, saved):
 def apply_pose(rig, name):
     """Put a shot pose on a rig standing anywhere, turned any way. Returns bones moved."""
     import mpfb_build as MB  # bpy-only helpers (aim_bone works in world directions)
+    import bpy  # type: ignore
     from mathutils import Vector  # type: ignore
+    bpy.context.view_layer.update()  # a rig just moved or turned has a stale matrix_world until the update
     turn = rig.matrix_world.to_3x3().normalized()
     done = 0
     for bone, d in moves(name):

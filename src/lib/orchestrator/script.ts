@@ -28,6 +28,8 @@ export interface ScriptPanel {
  caption?: string; sfx?: string;
  /** what the panel's subject is doing; whose eyes the panel is seen through; a fast-motion panel */
  pose?: Pose; pov?: string; motion?: boolean;
+ /** characters of the scene left out of this panel ("Jake absent", "where Jake should be") */
+ absent?: string[];
  /** extras in the panel: a CROWD name, how many (when written), and their pose ("cheer" for a chanting crowd) */
  crowd?: { name: string; count?: number; pose?: string }[];
  /** source line number (1-based), for notes */
@@ -103,6 +105,7 @@ export function parseEpisodeScript(text: string, known: string[] = []): EpisodeS
   if (p.shot === "wide" && named.length >= 2) p.together = true;
   if (c.pose) p.pose = c.pose; else delete p.pose;
   if (c.pov) p.pov = c.pov; if (c.motion) p.motion = true;
+  if (c.absent.length) { p.absent = c.absent; if (p.target && c.absent.includes(p.target)) { const other = named.find(n => !c.absent.includes(n)); if (other) p.target = other; else delete p.target; } }
   // seen through someone's eyes: the panel is on whoever else it names
   if (p.pov && p.target === p.pov) { const other = named.find(n => n !== p.pov); if (other) p.target = other; else delete p.target; }
   // extras: "inmates", "10 small guards", "ten guards", "a crowd of inmates with hands raised"

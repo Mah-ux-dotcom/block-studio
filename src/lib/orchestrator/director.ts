@@ -42,7 +42,7 @@ const NOT_NAMES=new Set(["The","A","An","In","At","On","Then","Later","She","He"
  "Nobody","Someone","One","Two","Three","Hello","Hi","Hey","Yes","No","Okay","Ok","Please","Thanks","Thank","Oh","Wow","Good","Sorry","What","Why","How","Where","Who"]);
 
 export interface Beat{at:number;line?:{speaker:string;text:string;kind?:"thought"|"chant"};shot?:ShotKind;angle?:Angle;mood?:Mood;target?:string;together?:boolean;
- caption?:string;sfx?:string;pose?:string;pov?:string;motion?:boolean;crowd?:{name:string;count?:number;pose?:string}[]}
+ caption?:string;sfx?:string;pose?:string;pov?:string;motion?:boolean;absent?:string[];crowd?:{name:string;count?:number;pose?:string}[]}
 export interface DirectedScene{preset:string;timeOfDay:"day"|"dusk"|"night";characters:string[];lines:{speaker:string;text:string}[];text:string;
  /** an imported background (set id) rather than a generated location */
  imported?:boolean;interior?:boolean;
@@ -293,10 +293,13 @@ function readScript(input:{prompt:string;saved:CharacterSpec[];sets?:SetRef[]},n
   }
   // "both of them", "they", "together": the people already on screen come along into the new scene
   const prevCast=scenes[scenes.length-1]?.characters||[];
-  if(sc.panels.some(p=>p.together||/\b(they|both|together|the two|everyone)\b/i.test(p.text)))for(const n of prevCast)if(!cast.includes(n))cast.push(n);
+  // (only when the panel names nobody: "a two-shot of Jake and the Giant" is about those two)
+  const names=characters.map(c=>c.name).filter(n=>!crowdNames.has(n));
+  const namesNobody=(t:string)=>!names.some(n=>new RegExp("\\b"+n.replace(/[^A-Za-z0-9 ]/g,"")+"\\b","i").test(t));
+  if(sc.panels.some(p=>(p.together||/\b(they|both|together|the two|everyone)\b/i.test(p.text))&&namesNobody(p.text)))for(const n of prevCast)if(!cast.includes(n))cast.push(n);
   const beats:Beat[]=sc.panels.map((p,k)=>({at:k,...(p.line?{line:p.line}:{}),...(p.shot?{shot:p.shot}:{}),...(p.angle?{angle:p.angle}:{}),
    ...(p.mood?{mood:p.mood}:{}),...(p.target?{target:p.target}:{}),...(p.together?{together:true}:{}),...(p.caption?{caption:p.caption}:{}),...(p.sfx?{sfx:p.sfx}:{}),
-   ...(p.pose?{pose:p.pose}:{}),...(p.pov?{pov:p.pov}:{}),...(p.motion?{motion:true}:{}),...(p.crowd?{crowd:p.crowd}:{})}));
+   ...(p.pose?{pose:p.pose}:{}),...(p.pov?{pov:p.pov}:{}),...(p.motion?{motion:true}:{}),...(p.crowd?{crowd:p.crowd}:{}),...(p.absent?{absent:p.absent}:{})}));
   const crowd=[...new Set(sc.panels.flatMap(p=>(p.crowd||[]).map(g=>g.name)))];
   scenes.push({preset,...(crowd.length?{crowd}:{}),timeOfDay:timeOf(all.replace(QUOTE," ").toLowerCase(),"day"),characters:cast,lines:sc.panels.filter(p=>p.line).map(p=>p.line!),text:all,beats,script:true,
    ...(set?{imported:true,interior:!!set.interior}:{})});
@@ -305,7 +308,7 @@ function readScript(input:{prompt:string;saved:CharacterSpec[];sets?:SetRef[]},n
  const panels=scenes.reduce((a,s)=>a+(s.beats?.length||0),0);
  notes.push("Read as an episode script: "+scenes.length+" scene(s), "+panels+" panel(s).");
  const capt=script.scenes.flatMap(s=>s.panels).filter(p=>p.caption||p.sfx).length;
- if(capt)notes.push(capt+" caption/SFX note(s) kept with their panels; drawn lettering for them is not built yet (roadmap M6).");
+ if(capt)notes.push(capt+" caption/SFX note(s) lettered on their panels (caption boxes top-left, sound effects in bold).");
  if(crowdNames.size)notes.push("Extras: "+[...crowdNames].join(", ")+" (built once, copied into crowds where panels mention them).");
  return {crowd:crowdNames,characters,newCharacters,lines:scenes.flatMap(s=>s.lines).filter(l=>!crowdNames.has(l.speaker)),scenes};
 }
@@ -336,7 +339,7 @@ function planSteps(input:{prompt:string;mode:WorkspaceMode;allowed:IntegrationId
   scenes.forEach((sc,i)=>{
    const cast=castOf(sc);
    type Shot={shot:string;target:number|null;yaw:number;angle?:string;line?:{speaker:string;text:string;kind?:string};mood?:string;caption?:string;sfx?:string;
-    poses?:{target:number|null;pose:string}[];pov?:number;motion?:boolean;frame?:string;crowd?:{source:number;count?:number;pose?:string}[]};
+    poses?:{target:number|null;pose:string}[];pov?:number;motion?:boolean;frame?:string;hide?:number[];crowd?:{source:number;count?:number;pose?:string}[]};
    const crowdList=(sc.crowd||[]).map(n=>byName(n)).filter((c):c is {name:string;id:string;isNew:boolean}=>!!c);
    const shots:Shot[]=[];
    // a prose prompt gets at most 16 shots and an establishing shot; a script's panels are taken as written
@@ -346,7 +349,7 @@ function planSteps(input:{prompt:string;mode:WorkspaceMode;allowed:IntegrationId
     let k=0;
     for(const b of beats){
      const who=b.target||b.line?.speaker;const idx=who?cast.findIndex(c=>c.name===who):-1;
-     const kind=b.shot||(sc.script&&!b.line&&!b.target?"wide":k%3===2?"medium":"close");
+     const kind=b.shot||(sc.script&&!b.line&&!b.target?"wide":b.angle==="overhead"?"medium":k%3===2?"medium":"close");
      const shot:Shot={shot:kind,target:kind==="wide"&&(b.together||idx<0)?null:Math.max(0,idx),yaw:k%2?-15:15};
      if(b.angle)shot.angle=b.angle;if(b.mood)shot.mood=b.mood;if(b.line)shot.line=b.line;
      if(b.caption)shot.caption=b.caption;if(b.sfx)shot.sfx=b.sfx;
@@ -355,6 +358,7 @@ function planSteps(input:{prompt:string;mode:WorkspaceMode;allowed:IntegrationId
      if(b.pose&&idx>=0)shot.poses=[{target:idx,pose:b.pose}];
      if(b.pov){const pv=cast.findIndex(c=>c.name===b.pov);if(pv>=0&&pv!==shot.target)shot.pov=pv;}
      if(b.motion)shot.motion=true;
+     if(b.absent?.length){const h=b.absent.map(n=>cast.findIndex(c=>c.name===n)).filter(i=>i>=0);if(h.length)shot.hide=h;}
      if(b.crowd?.length)shot.crowd=b.crowd.map(g=>({source:crowdList.findIndex(c=>c.name===g.name),...(g.count?{count:g.count}:{}),...(g.pose?{pose:g.pose}:{})})).filter(g=>g.source>=0);
      shots.push(shot);k++;
     }

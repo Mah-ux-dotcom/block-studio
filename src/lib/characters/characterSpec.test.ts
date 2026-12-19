@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { baseModelIn, parseCharacterSpec, reviseCharacterSpec } from "./characterSpec";
+import { baseModelIn, faceDesignIn, parseCharacterSpec, reviseCharacterSpec } from "./characterSpec";
 
 test("recognises long red hair (reported regression)",()=>{
  const spec=parseCharacterSpec("A tall athletic male character with long red hair and a black jacket");
@@ -89,4 +89,16 @@ test("hair look picks the cut: falling fringe, slicked, messy, or none", () => {
  assert.equal(parseCharacterSpec("messy short brown hair").hair.look,"messy");
  assert.equal(parseCharacterSpec("short black hair swept up, a few loose strands falling on his forehead").hair.look,"strands");
  assert.equal(parseCharacterSpec("short black hair").hair.look,undefined);
+});
+
+test("face words become face design traits, and a revision keeps the others", () => {
+ assert.deepEqual(faceDesignIn("a man with a square jaw, narrow eyes, thick straight brows and a hooked nose"),
+  {jaw:"square",eyes:"narrow",browWeight:"thick",brows:"straight",nose:"hooked"});
+ assert.deepEqual(faceDesignIn("sharp jawline, heavy-lidded eyes, high cheekbones, long neck"),
+  {jaw:"sharp",eyes:"hooded",cheekbones:"high",neck:"long"});
+ assert.deepEqual(faceDesignIn("a tall man in a suit"),{});
+ const a=parseCharacterSpec("tall man, square jaw, narrow eyes");
+ const b=reviseCharacterSpec(a,"droopy eyes");
+ assert.equal(b.face?.jaw,"square");
+ assert.equal(b.face?.eyes,"droopy");
 });

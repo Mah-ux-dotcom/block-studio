@@ -741,14 +741,16 @@ def build(spec: dict, output_dir: str, options: dict | None = None) -> dict:
         root = mp.LocationService.get_mpfb_data("targets")
         applied = []
         sculpt = BL.sculpt_targets(spec)
-        for rel, weight in BL.proportion_target_files(spec.get("proportions", {})) + sculpt:
+        face = BL.face_targets(spec)
+        for rel, weight in BL.merge_targets(BL.proportion_target_files(spec.get("proportions", {})) + sculpt + face):
             path = os.path.join(root, *rel.split("/"))
             if not os.path.exists(path):
                 st["missing"].append("target " + rel)
                 continue
             mp.TargetService.load_target(basemesh, path, weight=weight)
             applied.append({"target": rel, "weight": weight})
-        st["details"] = {"applied": applied, "sculpt": spec.get("sculpt") or "none"}
+        st["details"] = {"applied": applied, "sculpt": spec.get("sculpt") or "none", "face": spec.get("face") or {},
+                         "face_targets": len(face)}
 
     with Stage(report, "rig") as st:
         rig = mp.HumanService.add_builtin_rig(basemesh, rig_name)
@@ -873,9 +875,11 @@ def build(spec: dict, output_dir: str, options: dict | None = None) -> dict:
             brow_srgb = BL.HAIR_COLORS_SRGB.get(hair.get("color"), BL.HAIR_COLORS_SRGB["brown"])
             if hair.get("length") == "bald":
                 brow_srgb = (0.12, 0.08, 0.05)
+            face = spec.get("face") or {}
             made, info = hair_strands.grow_brows_and_lashes(
                 basemesh, rig, brow_srgb, hair.get("color"), quality,
-                stern=spec.get("gender") != "female" and spec.get("sculpt") in ("manhwa", "manga", "comic"))
+                stern=spec.get("gender") != "female" and spec.get("sculpt") in ("manhwa", "manga", "comic"),
+                brows=face.get("brows"), brow_weight=face.get("browWeight"))
             st["details"] = info
             if made:
                 added_assets.append({"type": "BrowsLashes", "asset": "procedural strands", "objects": [o.name for o in made]})

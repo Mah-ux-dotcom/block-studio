@@ -298,9 +298,11 @@ def grow(cap, basemesh, rig, hair: dict, srgb, quality="standard", seed=11):
                  "parented_to": "head bone" if parented else "none"}
 
 
-def grow_brows_and_lashes(basemesh, rig, srgb, hair_color=None, quality="standard", stern=False, seed=5):
+def grow_brows_and_lashes(basemesh, rig, srgb, hair_color=None, quality="standard", stern=False, seed=5, brows=None, brow_weight=None):
     """Eyebrows (short strands lying on the brow ridge, thick at the inner end) and upper
     eyelashes (from MPFB's eyelash helper line), as hair curves on the head bone.
+    `brows` is the face design's brow shape: straight / arched / angled (angled is the stern look);
+    `brow_weight` thick / thin sets the band's width and strand count.
     Returns ([objects], details)."""
     rng = random.Random(seed)
     eyes = eye_centres(basemesh)
@@ -318,15 +320,21 @@ def grow_brows_and_lashes(basemesh, rig, srgb, hair_color=None, quality="standar
 
     mid_x = sum(c.x for c, _ in eyes.values()) / len(eyes)
     per_brow = int({"draft": 260, "standard": 420, "high": 600, "maximum": 800}.get(quality, 420))
+    band = {"thick": 1.6, "thin": 0.55}.get(brow_weight, 1.0)
+    per_brow = int(per_brow * {"thick": 1.5, "thin": 0.6}.get(brow_weight, 1.0))
+    if brows == "angled":
+        stern = True
+    arch_k = {"straight": 0.04, "arched": 0.5}.get(brows, 0.12 if stern else 0.35)
+    tilt_k = 0.0 if brows in ("straight", "arched") else (0.25 if stern else 0.0)
     brow_paths, brow_radii = [], []
     for side, (c, r) in eyes.items():
         outward = 1.0 if c.x > mid_x else -1.0
         for _ in range(per_brow):
             u = rng.random()                          # 0 inner end .. 1 outer tail
             x = c.x + outward * (-0.75 + 2.1 * u) * r
-            arch = math.sin(min(u, 0.85) / 0.85 * math.pi * 0.75) * r * (0.12 if stern else 0.35)
-            tilt = (0.25 - u * 0.25) * r if stern else 0.0  # stern: inner end low, angled down
-            z = c.z + r * 1.45 + arch - tilt + rng.uniform(-0.18, 0.18) * r * (1.0 - 0.6 * u)
+            arch = math.sin(min(u, 0.85) / 0.85 * math.pi * 0.75) * r * arch_k
+            tilt = (tilt_k - u * tilt_k) * r  # stern: inner end low, angled down
+            z = c.z + r * 1.45 + arch - tilt + rng.uniform(-0.18, 0.18) * band * r * (1.0 - 0.6 * u)
             root, nrm = surface(Vector((x, c.y - r * 2.0, z)))
             if root is None:
                 continue
@@ -365,4 +373,5 @@ def grow_brows_and_lashes(basemesh, rig, srgb, hair_color=None, quality="standar
                                 hair_material("BT_Lashes", (0.03, 0.025, 0.02), (1.0, 0.0)), basemesh)
         _parent_to_head(lashes, rig)
         made.append(lashes)
-    return made, {"brow_strands": len(brow_paths), "lashes": len(lash_paths), "stern": stern}
+    return made, {"brow_strands": len(brow_paths), "lashes": len(lash_paths), "stern": stern, "brows": brows or "default",
+                  "brow_weight": brow_weight or "default"}

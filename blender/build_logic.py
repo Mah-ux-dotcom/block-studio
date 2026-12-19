@@ -153,7 +153,122 @@ def sculpt_targets(spec: dict):
     gender = "female" if (spec or {}).get("gender") == "female" else "male"
     raw = (spec or {}).get("sculptStrength")
     k = max(0.0, min(1.5, float(1.0 if raw is None else raw)))
-    return [(rel + ".target.gz", round(min(1.0, w * k), 3)) for rel, w in COMIC_SCULPT[gender] if w * k > 0.01]
+    face = (spec or {}).get("face") or {}
+    replaced = [p for f, ps in TRAIT_REPLACES.items() if face.get(f) in FACE_TRAITS.get(f, {}) for p in ps]
+    return [(rel + ".target.gz", round(min(1.0, w * k), 3)) for rel, w in COMIC_SCULPT[gender]
+            if w * k > 0.01 and not any(rel.startswith(p) for p in replaced)]
+
+
+# Face design: named traits (from the description) -> MPFB targets. Both sides of paired targets.
+def _both(name, w):
+    """A left/right pair of targets from one name with "X-" for the side."""
+    return [(name.replace("/X-", "/l-"), w), (name.replace("/X-", "/r-"), w)]
+
+
+FACE_TRAITS = {
+    "jaw": {
+        "sharp": [("chin/chin-width-decr", 0.6), ("chin/chin-triangle", 0.55), ("head/head-invertedtriangular", 0.6),
+                  ("chin/chin-prominent-incr", 0.45)],
+        "square": [("head/head-square", 0.65), ("chin/chin-width-incr", 0.55), ("chin/chin-bones-incr", 0.6),
+                   ("chin/chin-prominent-incr", 0.4)],
+        "long": [("head/head-oval", 0.55), ("chin/chin-height-incr", 0.55), ("head/head-scale-vert-incr", 0.35),
+                 ("chin/chin-width-decr", 0.3)],
+        "round": [("head/head-round", 0.6), ("chin/chin-width-incr", 0.25)] + _both("cheek/X-cheek-volume-incr", 0.4),
+    },
+    "eyes": {
+        "narrow": _both("eyes/X-eye-height2-decr", 0.6) + _both("eyes/X-eye-height1-decr", 0.35),
+        "sharp": _both("eyes/X-eye-corner2-up", 0.6) + _both("eyes/X-eye-eyefold-angle-up", 0.4)
+        + _both("eyes/X-eye-height2-decr", 0.35),
+        "droopy": _both("eyes/X-eye-corner2-down", 0.6) + _both("eyes/X-eye-eyefold-down", 0.45),
+        "hooded": _both("eyes/X-eye-eyefold-down", 0.6) + _both("eyes/X-eye-eyefold-convex", 0.4)
+        + _both("eyes/X-eye-height2-decr", 0.3),
+        "round": _both("eyes/X-eye-scale-incr", 0.4) + _both("eyes/X-eye-height2-incr", 0.45),
+        "deep": _both("eyes/X-eye-push1-in", 0.5) + [("eyebrows/eyebrows-trans-forward", 0.3)],
+    },
+    "brows": {  # the line's place on the face; its look (shape, thickness) is drawn as strands
+        "angled": [("eyebrows/eyebrows-angle-down", 0.55)],
+        "arched": [("eyebrows/eyebrows-angle-up", 0.4), ("eyebrows/eyebrows-trans-up", 0.25)],
+        "straight": [("eyebrows/eyebrows-trans-down", 0.3)],
+        "low": [("eyebrows/eyebrows-trans-down", 0.55)],
+    },
+    "nose": {
+        "sharp": [("nose/nose-point-width-decr", 0.6), ("nose/nose-greek-incr", 0.35), ("nose/nose-scale-horiz-decr", 0.4)],
+        "straight": [("nose/nose-hump-decr", 0.5), ("nose/nose-greek-incr", 0.3)],
+        "wide": [("nose/nose-nostrils-width-incr", 0.6), ("nose/nose-scale-horiz-incr", 0.45), ("nose/nose-flaring-incr", 0.4)],
+        "hooked": [("nose/nose-hump-incr", 0.6), ("nose/nose-curve-convex", 0.45), ("nose/nose-point-down", 0.3)],
+        "small": [("nose/nose-scale-vert-decr", 0.45), ("nose/nose-scale-horiz-decr", 0.4)],
+    },
+    "lips": {
+        "thin": [("mouth/mouth-upperlip-volume-decr", 0.6), ("mouth/mouth-lowerlip-volume-decr", 0.5)],
+        "full": [("mouth/mouth-upperlip-volume-incr", 0.55), ("mouth/mouth-lowerlip-volume-incr", 0.6)],
+    },
+    "cheekbones": {
+        "high": _both("cheek/X-cheek-bones-incr", 0.65) + _both("cheek/X-cheek-trans-up", 0.35)
+        + _both("cheek/X-cheek-volume-decr", 0.4),
+    },
+    "neck": {
+        "long": [("neck/neck-scale-vert-incr", 0.6), ("neck/measure-neck-height-incr", 0.5)],
+        "thick": [("neck/measure-neck-circ-incr", 0.7), ("neck/neck-scale-horiz-incr", 0.55)],
+    },
+}
+
+# Small differences every face gets from the character's own id, so characters without face words
+# still each have a face of their own (all inside the drawn style's range).
+FACE_VARIETY = [("chin/chin-width-{d}", 0.35), ("chin/chin-height-{d}", 0.3), ("chin/chin-prominent-{d}", 0.3),
+                ("nose/nose-scale-vert-{d}", 0.3), ("nose/nose-point-width-{d}", 0.3), ("nose/nose-hump-{d}", 0.3),
+                ("mouth/mouth-scale-horiz-{d}", 0.25), ("mouth/mouth-upperlip-volume-{d}", 0.3),
+                ("eyes/X-eye-height2-{d}", 0.3), ("eyes/X-eye-scale-{d}", 0.2), ("cheek/X-cheek-bones-{d}", 0.3),
+                ("forehead/forehead-scale-vert-{d}", 0.3), ("head/head-scale-horiz-{d}", 0.2)]
+
+
+def face_variety(key: str, amount: float = 1.0):
+    """[(target, weight)]: a stable, different small offset per character (key: its id or name)."""
+    import hashlib
+    out = []
+    for i, (pattern, w) in enumerate(FACE_VARIETY):
+        h = int(hashlib.sha256(f"{key}:{i}".encode()).hexdigest()[:8], 16) / 0xFFFFFFFF  # 0..1
+        signed = (h - 0.5) * 2
+        weight = round(abs(signed) * w * amount, 3)
+        if weight < 0.03:
+            continue
+        name = pattern.format(d="incr" if signed > 0 else "decr")
+        if "/X-" in name:
+            out += _both(name, weight)
+        else:
+            out.append((name, weight))
+    return out
+
+
+def face_targets(spec: dict):
+    """[(relative target path, weight)] for the face design: spec["face"] traits ({"jaw": "square",
+    "eyes": "narrow", ...}) and the per-character variety (spec["faceVariety"], 0..1.5, default 1).
+    A named trait replaces the sculpt's default for that feature (see sculpt_targets)."""
+    face = (spec or {}).get("face") or {}
+    out = []
+    for feature, table in FACE_TRAITS.items():
+        trait = face.get(feature)
+        if trait in table:
+            out += table[trait]
+    raw = (spec or {}).get("faceVariety")
+    amount = max(0.0, min(1.5, float(1.0 if raw is None else raw)))
+    key = str((spec or {}).get("id") or (spec or {}).get("name") or "")
+    if key and amount > 0:
+        out += face_variety(key, amount)
+    return [(rel + ".target.gz", w) for rel, w in out]
+
+
+def merge_targets(pairs):
+    """One weight per target (summed, capped at 1), in first-seen order: a target named twice (the
+    sculpt and a face trait) is loaded once."""
+    total = {}
+    for rel, w in pairs:
+        total[rel] = min(1.0, total.get(rel, 0.0) + float(w))
+    return [(rel, round(w, 3)) for rel, w in total.items()]
+
+
+# which default sculpt targets a named trait replaces (by target folder and name part)
+TRAIT_REPLACES = {"jaw": ("chin/", "head/head-invertedtriangular"), "eyes": ("eyes/",), "brows": ("eyebrows/",),
+                  "nose": ("nose/",), "lips": ("mouth/",), "cheekbones": ("cheek/",), "neck": ("neck/",)}
 
 
 def _gender_score(name: str, gender: str) -> int:

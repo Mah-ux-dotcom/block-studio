@@ -24,7 +24,18 @@ export function bodyTags(spec: { gender?: string; muscle?: number; height?: numb
  return t.join(", ");
 }
 
-export function characterTags(spec: Pick<CharacterSpec, "gender" | "age" | "hair" | "clothing" | "skinTone" | "facialHair"> & { muscle?: number; height?: number }): string {
+const FACE_TAGS: Record<string, Record<string, string>> = {
+ jaw: { square: "square jaw", sharp: "sharp jawline, narrow chin", long: "long face", round: "round face" },
+ eyes: { hooded: "half-closed eyes, heavy eyelids", droopy: "tareme, droopy eyes", sharp: "tsurime, sharp eyes", narrow: "narrow eyes", round: "large eyes", deep: "deep-set eyes" },
+ browWeight: { thick: "thick eyebrows", thin: "thin eyebrows" },
+ brows: { angled: "v-shaped eyebrows", arched: "arched eyebrows", straight: "straight eyebrows" },
+ nose: { hooked: "aquiline nose", wide: "wide nose", sharp: "sharp nose" },
+ lips: { full: "full lips", thin: "thin lips" },
+ cheekbones: { high: "high cheekbones" },
+ neck: { long: "long neck", thick: "thick neck" },
+};
+
+export function characterTags(spec: Pick<CharacterSpec, "gender" | "age" | "hair" | "clothing" | "skinTone" | "facialHair"> & { muscle?: number; height?: number; face?: CharacterSpec["face"] }): string {
  const tags: string[] = [];
  const adult = spec.age >= 20;
  if (spec.gender === "female") tags.push(adult ? "1woman" : "1girl");
@@ -38,6 +49,7 @@ export function characterTags(spec: Pick<CharacterSpec, "gender" | "age" | "hair
  if (spec.skinTone && skinTag[spec.skinTone]) tags.push(skinTag[spec.skinTone]);
  const body = bodyTags(spec);
  if (body) tags.push(body);
+ for (const [feature, trait] of Object.entries(spec.face || {})) { const t = FACE_TAGS[feature]?.[String(trait)]; if (t) tags.push(t); }
  for (const c of (spec.clothing || []).slice(0, 4)) tags.push(c.toLowerCase());
  return tags.join(", ");
 }

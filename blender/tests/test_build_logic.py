@@ -106,6 +106,35 @@ class BuildLogicTest(unittest.TestCase):
         self.assertEqual(BL.eye_color({}), BL.EYE_COLORS_SRGB["brown"])
 
 
+
+class FaceDesign(unittest.TestCase):
+    def test_traits_pick_face_targets(self):
+        t = dict(BL.face_targets({"face": {"jaw": "square", "eyes": "narrow", "nose": "hooked"}}))
+        self.assertIn("head/head-square.target.gz", t)
+        self.assertIn("eyes/l-eye-height2-decr.target.gz", t)
+        self.assertIn("eyes/r-eye-height2-decr.target.gz", t)
+        self.assertIn("nose/nose-hump-incr.target.gz", t)
+
+    def test_a_named_jaw_replaces_the_default_v_jaw(self):
+        plain = [r for r, _ in BL.sculpt_targets({"sculpt": "manhwa"})]
+        square = [r for r, _ in BL.sculpt_targets({"sculpt": "manhwa", "face": {"jaw": "square"}})]
+        self.assertIn("chin/chin-triangle.target.gz", plain)
+        self.assertNotIn("chin/chin-triangle.target.gz", square)
+        self.assertIn("legs/l-upperleg-scale-vert-incr.target.gz", square)  # the figure stays
+
+    def test_every_character_gets_its_own_small_variety(self):
+        a, b = BL.face_targets({"id": "jake"}), BL.face_targets({"id": "giant"})
+        self.assertTrue(a and b)
+        self.assertNotEqual(a, b)
+        self.assertEqual(a, BL.face_targets({"id": "jake"}))  # stable for the same character
+        self.assertEqual(BL.face_targets({"id": "jake", "faceVariety": 0}), [])
+        self.assertTrue(all(w <= 0.35 for _, w in a))
+
+    def test_merge_loads_a_target_once(self):
+        m = BL.merge_targets([("a", 0.6), ("b", 0.2), ("a", 0.7)])
+        self.assertEqual(m, [("a", 1.0), ("b", 0.2)])
+
+
 if __name__ == "__main__":
     unittest.main()
 

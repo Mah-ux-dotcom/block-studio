@@ -7,6 +7,42 @@ export interface CharacterSpec {
  clothing:string[]; details:string[]; revision:number; updatedAt:string;
  /** an imported body the character is shaped onto: a name in the bases library, a file or folder, or a link */
  base?:string|null;
+ /** face design traits (manhwa face shapes): each picks a face shape in Blender and the drawn look */
+ face?:FaceDesign;
+}
+export interface FaceDesign { jaw?:string; eyes?:string; brows?:string; browWeight?:string; nose?:string; lips?:string; cheekbones?:string; neck?:string }
+/** Face words in a description -> traits. First match per feature wins; unknown features stay unset. */
+const FACE_WORDS:[keyof FaceDesign,string,RegExp][]=[
+ ["jaw","square",/\b(square|strong|wide|broad|chiseled|chiselled) (?:jaw|jawline|chin)\b/],
+ ["jaw","sharp",/\b(sharp|v[- ]?line|v[- ]shaped|pointed|narrow|slim) (?:jaw|jawline|chin|face)\b/],
+ ["jaw","long",/\b(long|oval) (?:face|jaw|jawline)\b/],
+ ["jaw","round",/\b(round|soft|baby|chubby) face\b/],
+ ["eyes","hooded",/\b(hooded|heavy[- ]lidded|half[- ]lidded|lazy) eyes\b/],
+ ["eyes","droopy",/\b(droopy|tired|sleepy|downturned|puppy) eyes\b/],
+ ["eyes","sharp",/\b(sharp|fox|cat|upturned|piercing|fierce) eyes\b/],
+ ["eyes","narrow",/\b(narrow|slit|thin|small) eyes\b/],
+ ["eyes","round",/\b(big|round|wide|large) eyes\b/],
+ ["eyes","deep",/\bdeep[- ]set eyes\b/],
+ ["browWeight","thick",/\b(thick|bushy|heavy|dark)(?: [a-z]+)? (?:eye)?brows\b/],
+ ["browWeight","thin",/\b(thin|light|faint)(?: [a-z]+)? (?:eye)?brows\b/],
+ ["brows","angled",/\b(angled|sharp|angry|stern|furrowed)(?: [a-z]+)? (?:eye)?brows\b/],
+ ["brows","arched",/\b(arched|curved|raised)(?: [a-z]+)? (?:eye)?brows\b/],
+ ["brows","straight",/\b(straight|flat|level)(?: [a-z]+)? (?:eye)?brows\b/],
+ ["nose","hooked",/\b(hooked|crooked|broken|roman) nose\b/],
+ ["nose","wide",/\b(wide|broad|flat) nose\b/],
+ ["nose","small",/\b(small|button|tiny) nose\b/],
+ ["nose","sharp",/\b(sharp|pointed|thin|narrow) nose\b|\bhigh (?:nose )?bridge\b/],
+ ["nose","straight",/\bstraight nose\b/],
+ ["lips","thin",/\bthin lips\b/],
+ ["lips","full",/\b(full|thick|plump) lips\b/],
+ ["cheekbones","high",/\b(high|sharp|prominent|defined) cheekbones\b/],
+ ["neck","thick",/\b(thick|bull|short|wide) neck\b/],
+ ["neck","long",/\b(long|slender) neck\b/],
+];
+export function faceDesignIn(text:string):FaceDesign{
+ const s=text.toLowerCase();const face:FaceDesign={};
+ for(const [feature,trait,re] of FACE_WORDS)if(!face[feature]&&re.test(s))face[feature]=trait;
+ return face;
 }
 const clamp=(n:number,min:number,max:number)=>Math.max(min,Math.min(max,n));
 const has=(s:string,re:RegExp)=>re.test(s);
@@ -27,6 +63,7 @@ export function parseCharacterSpec(description:string,base?:CharacterSpec):Chara
   facialHair:"none",clothing:[],details:[],revision:0,updatedAt:new Date().toISOString()
  };
  spec.description=text||spec.description;
+ const face=faceDesignIn(text);if(Object.keys(face).length)spec.face={...(spec.face||{}),...face};
  const age=s.match(/\b(\d{1,3})\s*(?:years? old|yo)\b/);if(age)spec.age=clamp(Number(age[1]),1,90);
  if(has(s,/\b(female|woman|girl)\b/))spec.gender="female";
  else if(has(s,/\b(male|man|boy)\b/))spec.gender="male";

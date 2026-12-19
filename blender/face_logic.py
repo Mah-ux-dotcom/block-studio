@@ -1,0 +1,168 @@
+"""Drawn-face sculpt: reshape a realistic head into the manhwa face's planes (pure numpy, bpy-free).
+
+The target faces are drawn with few, clean planes: a smooth face without the folds and bumps of a
+real one, flat cheeks running from the cheekbone straight down to the jaw corner below the ear, and
+a sharp jaw: the underside of the jaw is a near-horizontal ledge from the chin back to the corner,
+so a clean line separates face and neck from most angles (Line Art draws it as a contour).
+
+`comic_face` returns per-vertex offsets for a MakeHuman/MPFB base mesh; it works for any head: every
+measure is a share of the head's own size, found from landmarks (eyes, chin, jaw pivot, neck).
+Frame: z up, the face looks along `forward` (MPFB: -y).
+"""
+from __future__ import annotations
+
+import numpy as np
+
+
+def smoothstep(e0, e1, x):
+    t = np.clip((np.asarray(x, np.float64) - e0) / (e1 - e0), 0.0, 1.0)
+    return t * t * (3 - 2 * t)
+
+
+def neighbours(n, edges):
+    """(src, dst) arrays of directed edges and each vertex's degree, for Laplacian smoothing."""
+    e = np.asarray(edges, np.int64)
+    src = np.concatenate([e[:, 0], e[:, 1]])
+    dst = np.concatenate([e[:, 1], e[:, 0]])
+    deg = np.bincount(src, minlength=n).astype(np.float64)
+    return src, dst, deg
+
+
+def taubin(V, edges, weight, iterations=12, lam=0.5, mu=-0.53):
+    """Smooth the surface where `weight` > 0 without shrinking it (Taubin lambda/mu): folds, bumps
+    and small dents go, the overall form stays. Returns new positions."""
+    V = np.asarray(V, np.float64).copy()
+    src, dst, deg = neighbours(len(V), edges)
+    w = np.clip(np.asarray(weight, np.float64), 0, 1)[:, None]
+    has = deg > 0
+    for _ in range(iterations):
+        for k in (lam, mu):
+            avg = np.zeros_like(V)
+            np.add.at(avg, src, V[dst])
+            avg[has] /= deg[has, None]
+            lap = np.where(has[:, None], avg - V, 0.0)
+            V = V + k * w * lap
+    return V
+
+
+class Frame:
+    """Head landmarks and a local frame: a (to the head's left/right), f (forward), z (up)."""
+
+    def __init__(self, eye_l, eye_r, chin, pivot, neck, forward=(0.0, -1.0, 0.0)):
+        self.eye_l, self.eye_r = np.asarray(eye_l, float), np.asarray(eye_r, float)
+        self.eyes = (self.eye_l + self.eye_r) / 2
+        self.chin, self.pivot, self.neck = np.asarray(chin, float), np.asarray(pivot, float), np.asarray(neck, float)
+        f = np.asarray(forward, float)
+        f[2] = 0
+        self.f = f / np.linalg.norm(f)
+        self.z = np.array([0.0, 0.0, 1.0])
+        self.a = np.cross(self.f, self.z)
+        self.size = float(self.eyes[2] - self.chin[2])  # eye line to chin: the face's measure
+        self.centre = np.array([self.eyes[0], self.eyes[1], 0.0])
+
+    def local(self, V):
+        d = np.asarray(V, float) - self.centre
+        return d @ self.a, d @ self.f, np.asarray(V, float)[:, 2]
+
+    def world(self, da, df, dz):
+        return np.outer(da, self.a) + np.outer(df, self.f) + np.outer(dz, self.z)
+
+
+def jaw_line(fr, a, corner):
+    """The jaw edge for lateral offsets `a`: from the chin (a = 0) to the jaw corner below the ear.
+    corner: (half-width, f, z) of the corner in the head frame. Returns (f, z) along the edge."""
+    _, chin_f, chin_z = fr.local(fr.chin[None])
+    wg, cf, cz = corner
+    t = np.clip(np.abs(a) / max(wg, 1e-6), 0, 1)
+    f = chin_f[0] + (cf - chin_f[0]) * t ** 1.6   # the chin stays in front, the line sweeps back to the ear
+    z = chin_z[0] + (cz - chin_z[0]) * t ** 1.2
+    return f, z
+
+
+def neck_column(V, fr, mask):
+    """The neck as an ellipse (centre f, half-width, half-depth) measured on a slice well below the
+    chin: skin outside it is the jaw's underside, inside it is throat and neck."""
+    a, f, z = fr.local(V)
+    s = fr.size
+    _, _, chin_z = fr.local(fr.chin[None])
+    sl = mask & (np.abs(z - (chin_z[0] - 0.55 * s)) < 0.06 * s) & (np.abs(a) < 0.9 * s)
+    if sl.sum() < 8:
+        return 0.0, 0.45 * s, 0.45 * s
+    fa, ff = a[sl], f[sl]
+    return float((ff.max() + ff.min()) / 2), float(np.abs(fa).max()), float((ff.max() - ff.min()) / 2)
+
+
+# the jaw's shape per face design (shares of the face size): chin half-width, corner height above the
+# chin, how far the cheeks are flattened (round faces keep their fullness)
+JAW_SHAPES = {"sharp": {"chin": 0.14, "corner": 0.38, "cheek": 1.0},
+              "square": {"chin": 0.3, "corner": 0.3, "cheek": 0.8},
+              "long": {"chin": 0.17, "corner": 0.42, "cheek": 1.0},
+              "round": {"chin": 0.26, "corner": 0.34, "cheek": 0.35}}
+DEFAULT_JAW = {"chin": 0.16, "corner": 0.36, "cheek": 0.9}
+
+
+def comic_face(V, edges, face_w, protect, fr, strength=1.0, smooth=16, ledge=1.0, body=None, jaw=None, tuck=1.0):
+    """Offsets (N x 3) that turn the head into the drawn face's planes.
+    face_w: 0..1 per vertex, the face and jaw skin (not ears, scalp, eyes or helper geometry);
+    protect: 0..1, features kept crisp from smoothing (eyelids, lips); body: the skin (for measures);
+    jaw: the face design's jaw ("sharp", "square", "long", "round"; default a sharp manhwa jaw).
+    Steps: smooth the face; narrow the lower face onto straight planes from the cheekbone to the jaw
+    corner (below the ear) and on to the chin; tuck the top of the neck in under the jaw and raise the
+    skin under the jaw onto a ledge, so the jaw's edge is sharp over the neck. `strength` scales it all."""
+    V = np.asarray(V, np.float64)
+    fw = np.clip(np.asarray(face_w, np.float64), 0, 1)
+    body = np.ones(len(V), bool) if body is None else np.asarray(body, bool)
+    if fw.max() <= 0 or fr.size <= 0:
+        return np.zeros_like(V)
+    shape = JAW_SHAPES.get(jaw or "", DEFAULT_JAW)
+    S = taubin(V, edges, np.clip(fw * (1 - np.clip(protect, 0, 1)), 0, 1), iterations=smooth)
+    a, f, z = fr.local(S)
+    s = fr.size
+    _, chin_f, chin_z = fr.local(fr.chin[None])
+    _, piv_f, _ = fr.local(fr.pivot[None])
+    side = np.abs(a)
+    # the jaw corner: under the jaw pivot (by the ear)
+    cz = chin_z[0] + shape["corner"] * s
+    cf = piv_f[0] - 0.05 * s
+    cheek_z = fr.eyes[2] - 0.3 * s
+    ring = body & (fw > 0.5) & (np.abs(z - cheek_z) < 0.05 * s) & (f > cf)
+    wc = float(np.percentile(side[ring], 98)) if ring.sum() > 4 else 0.6 * s
+    wg = 0.93 * wc  # the corner sits a little inside the cheekbone: the plane slopes in
+    wchin = shape["chin"] * s
+    # the outline's half-width by height: cheekbone -> corner -> chin, straight lines
+    t = np.clip((cheek_z - z) / max(cheek_z - cz, 1e-6), 0, 1)
+    upper = wc + (wg - wc) * t
+    t2 = np.clip((cz - z) / max(cz - chin_z[0], 1e-6), 0, 1)
+    limit = np.where(z < cz, wg + (wchin - wg) * t2, upper)
+    over = np.maximum(0.0, side - limit)
+    fade_up = smoothstep(cheek_z + 0.15 * s, cheek_z, z)               # nothing above the cheekbone
+    front = smoothstep(cf - 0.3 * s, cf + 0.05 * s, f)                  # the face, not the back of the head
+    low = smoothstep(chin_z[0] - 0.12 * s, chin_z[0] - 0.02 * s, z)     # down to the chin's underside
+    da = -np.sign(a) * over * shape["cheek"] * fade_up * front * low * fw
+    # the neck: its top is tucked in under the jaw (narrower than the jaw corner), fading down
+    ncf, nra, nrf = neck_column(S, fr, body)
+    jf, jz = jaw_line(fr, a, (wg, cf, cz))
+    top = chin_z[0] - 0.05 * s
+    band = smoothstep(top - 0.55 * s, top - 0.1 * s, z) * (z < top + 0.25 * s) * body * (f > ncf - nrf)
+    ta = min(1.0, 0.8 * wg / max(nra, 1e-6))
+    pull_a = np.where(side > ta * nra, (ta * nra - side) * np.sign(a) * (side > 0), 0.0)
+    over_neck = (z < jz - 0.03 * s) & (fw < 0.5)                         # neck skin, not the face
+    da = da + pull_a * band * over_neck * tuck
+    # the ledge: skin just under the jaw edge rises to the edge's height, so the underside is a shelf
+    shelf = jz - 0.08 * s * np.clip((jf - f) / (0.6 * s), 0, 1)
+    under = (z < shelf) & (z > shelf - 0.35 * s) & (f < jf + 0.03 * s) & (side < wg * 1.05) & (fw > 0.2)
+    dz = np.where(under, (shelf - z) * smoothstep(shelf - 0.35 * s, shelf - 0.15 * s, z), 0.0) * ledge
+    D = (S - V) + fr.world(da, np.zeros_like(da), dz)
+    return D * strength
+
+
+def find_chin(V, face_w, fr):
+    """The chin: the lowest face-skin point near the middle, in front (the jaw joint only roughly
+    marks it); the face size is re-measured from it."""
+    a, f, z = fr.local(V)
+    chin_f = fr.local(fr.chin[None])[1][0]
+    cand = (np.asarray(face_w) > 0.5) & (np.abs(a) < 0.08 * fr.size) & (f > chin_f - 0.15 * fr.size)
+    if cand.any():
+        fr.chin = np.asarray(V)[cand][np.argmin(np.asarray(V)[cand][:, 2])]
+        fr.size = float(fr.eyes[2] - fr.chin[2])
+    return fr

@@ -1,7 +1,7 @@
 """BlockTales MPFB2 character build (runs inside Blender).
 
 Stages, in order (rig is applied BEFORE mesh assets so assets get rigged):
-  load_mpfb -> create_human -> macros -> height_fit -> detail_targets -> rig ->
+  load_mpfb -> create_human -> macros -> height_fit -> detail_targets -> rig -> comic_face ->
   body_assets (eyes/brows/lashes/teeth/tongue) -> hair -> facial_hair -> clothing ->
   skin -> pose -> subdivision -> lighting -> renders -> exports
 
@@ -757,6 +757,16 @@ def build(spec: dict, output_dir: str, options: dict | None = None) -> dict:
         if rig is None:
             raise RuntimeError(f"Built-in rig '{rig_name}' was not found.")
         st["details"] = {"rig": rig.name, "bones": len(rig.data.bones), "note": "Rig added before mesh assets."}
+
+    with Stage(report, "comic_face") as st:
+        # the drawn face's planes: smooth face, flat cheeks, a sharp jaw edge over a tucked neck
+        # (after the rig: its skin weights mark the head and jaw; the assets are fitted after this)
+        if spec.get("sculpt") in ("manhwa", "manga", "comic") and options.get("comicFace", True) is not False:
+            import face_sculpt
+            st["details"] = face_sculpt.apply(basemesh, jaw=(spec.get("face") or {}).get("jaw"),
+                                              strength=float(spec.get("faceSculpt", 1.0)))
+        else:
+            st["status"] = "skipped"
 
     if imported is not None:
         with Stage(report, "base_fit") as st:

@@ -995,7 +995,9 @@ def main():
             angle = shot.get("angle", "eye")
             if placed and angle == "overhead":  # steeply down on the target (about 55 degrees), from in front so
                 # the face, arms and pose still read; straight down a figure is only a head and shoulders
-                cam.location = clamp(target + front * (dist * 0.6) + Vector((0, 0, dist * 0.85 + 0.3)))
+                fy = math.radians(facing + float(shot.get("yaw", 15)))   # in front of their face, not behind
+                face_front = Vector((math.sin(fy), -math.cos(fy), 0))
+                cam.location = clamp(target + face_front * (dist * 0.6) + Vector((0, 0, dist * 0.85 + 0.3)))
             elif placed and angle == "worm":  # from the floor, looking up
                 low = target + front * (dist * 0.85)
                 cam.location = clamp(Vector((low.x, low.y, floor_height(low.x, low.y) + 0.22)))

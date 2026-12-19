@@ -6,6 +6,22 @@
 
 The creator stays the director and the finishing artist. Blockstudio drafts; the creator approves, fixes and polishes. See PROJECT_BRIEF.md, "Studio context".
 
+## The production flow (set by the owner; applies from now on)
+
+1. **Blender builds and shoots the scene:** backgrounds of every kind (buildings, towns, cities, schools, interiors,
+   imported or built), the camera, the light, and the characters posed in place as the guide for the drawing.
+2. **Blender renders and draws the line art:** tone, light and masks, and Line Art for the set and the figures, with
+   correct perspective and occlusion. The lines also leave Blender as **editable vectors**.
+3. **Characters are drawn in Krita and Clip Studio, not rendered:** the 3D figure only gives pose, proportions and
+   placement. Krita draws the character over it (lines, face, hair, colour, shading, solid blacks), and Clip Studio is
+   where the artist finishes. The pages come with layers the artist works on with the apps' own tools: vector lines
+   (`Line art (vector)` in the Krita page, `page-NN-lines.svg` beside the Clip Studio PSD), balloons, lettering.
+4. **The goal for faces and bodies is the manhwa look**, not the 3D look: long faces, sharp jaws, narrow
+   heavy-lidded eyes, strong brows, a nose drawn as a line and a shadow, long necks; every character different.
+   Reference faces are visual targets only: nothing is trained on other artists' work without permission.
+5. **Little AI:** AI is one tool inside Krita for the drawing pass; geometry, lines, light, colour rules and layout
+   come from Blender and from code the artist can read and change.
+
 ## What "70–90% of the work" means, in numbers
 
 | | Manhwa episode | Roblox short |

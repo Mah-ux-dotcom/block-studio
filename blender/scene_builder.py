@@ -993,8 +993,9 @@ def main():
             front = Vector((math.sin(yaw), -math.cos(yaw), 0))
             cam.location = clamp(target + front * dist + Vector((0, 0, ANGLE_HEIGHT.get(shot.get("angle", "eye"), 0.0))))
             angle = shot.get("angle", "eye")
-            if placed and angle == "overhead":  # straight down on the target, a little in front so faces read
-                cam.location = clamp(target + front * (dist * 0.15) + Vector((0, 0, dist * 0.8 + 0.5)))
+            if placed and angle == "overhead":  # steeply down on the target (about 55 degrees), from in front so
+                # the face, arms and pose still read; straight down a figure is only a head and shoulders
+                cam.location = clamp(target + front * (dist * 0.6) + Vector((0, 0, dist * 0.85 + 0.3)))
             elif placed and angle == "worm":  # from the floor, looking up
                 low = target + front * (dist * 0.85)
                 cam.location = clamp(Vector((low.x, low.y, floor_height(low.x, low.y) + 0.22)))
@@ -1004,6 +1005,11 @@ def main():
                 eyes = placed[int(pov)]["head"] + Vector((0, 0, -0.06))
                 look = (target - eyes).normalized()
                 cam.location = eyes + look * 0.18
+                # not too near: hands reaching at the viewer are drawn big, not grotesque (the viewer is hidden,
+                # so the camera may sit back in their head)
+                near = 1.5 - (target - cam.location).length
+                if near > 0:
+                    cam.location = cam.location - look * min(near, 0.6)
                 if angle in ("low", "worm"):
                     target = target + Vector((0, 0, -0.35))  # the hands and chest closing in
             # a panel on the place itself (an empty corridor, a crowd, the building): the location's own camera
@@ -1026,7 +1032,7 @@ def main():
                 if (moved - cam.location).length > 1e-4:
                     cam.location = clamp(moved)
                     report.setdefault("warnings", []).append(f"shot {i}: camera moved for a clear view")
-            cam.data.lens = loc.camera.get("lens", 24) if on_place else (20 if pov is not None or angle == "worm" else SHOT_LENS[kind])
+            cam.data.lens = loc.camera.get("lens", 24) if on_place else (24 if pov is not None else 20 if angle == "worm" else SHOT_LENS[kind])
             aim(cam, target)
             if pools:  # extras fill the spots the camera sees best first
                 bpy.context.view_layer.update()

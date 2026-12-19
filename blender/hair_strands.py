@@ -320,12 +320,13 @@ def grow_brows_and_lashes(basemesh, rig, srgb, hair_color=None, quality="standar
 
     mid_x = sum(c.x for c, _ in eyes.values()) / len(eyes)
     per_brow = int({"draft": 260, "standard": 420, "high": 600, "maximum": 800}.get(quality, 420))
+    shape = brows  # `brows` names the brow object further down
     band = {"thick": 1.6, "thin": 0.55}.get(brow_weight, 1.0)
     per_brow = int(per_brow * {"thick": 1.5, "thin": 0.6}.get(brow_weight, 1.0))
-    if brows == "angled":
+    if shape == "angled":
         stern = True
-    arch_k = {"straight": 0.04, "arched": 0.5}.get(brows, 0.12 if stern else 0.35)
-    tilt_k = 0.0 if brows in ("straight", "arched") else (0.25 if stern else 0.0)
+    arch_k = {"straight": 0.04, "arched": 0.5}.get(shape, 0.12 if stern else 0.35)
+    tilt_k = 0.0 if shape in ("straight", "arched") else (0.25 if stern else 0.0)
     brow_paths, brow_radii = [], []
     for side, (c, r) in eyes.items():
         outward = 1.0 if c.x > mid_x else -1.0
@@ -373,5 +374,5 @@ def grow_brows_and_lashes(basemesh, rig, srgb, hair_color=None, quality="standar
                                 hair_material("BT_Lashes", (0.03, 0.025, 0.02), (1.0, 0.0)), basemesh)
         _parent_to_head(lashes, rig)
         made.append(lashes)
-    return made, {"brow_strands": len(brow_paths), "lashes": len(lash_paths), "stern": stern, "brows": brows or "default",
+    return made, {"brow_strands": len(brow_paths), "lashes": len(lash_paths), "stern": stern, "brows": shape or "default",
                   "brow_weight": brow_weight or "default"}

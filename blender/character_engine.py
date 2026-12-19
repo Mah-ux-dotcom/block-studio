@@ -220,7 +220,24 @@ def main():
         result = {"status": "failed", "error": _safe(exc), "traceback": traceback.format_exc()}
     Path(output_dir).mkdir(parents=True, exist_ok=True)
     report_path = Path(output_dir) / "character-stage-report.json"
-    report_path.write_text(json.dumps(result, indent=2), encoding="utf8")
+    try:
+        text = json.dumps(result, indent=2)
+    except TypeError:  # a Blender object slipped into the report: name where, keep the rest readable
+        bad = []
+
+        def plain(o, where="report"):
+            if isinstance(o, dict):
+                return {k: plain(v, f"{where}.{k}") for k, v in o.items()}
+            if isinstance(o, (list, tuple)):
+                return [plain(v, f"{where}[{i}]") for i, v in enumerate(o)]
+            if o is None or isinstance(o, (str, int, float, bool)):
+                return o
+            bad.append(where)
+            return getattr(o, "name", None) or repr(o)
+        result = plain(result)
+        result.setdefault("warnings", []).append("report held Blender objects at: " + ", ".join(bad[:10]))
+        text = json.dumps(result, indent=2)
+    report_path.write_text(text, encoding="utf8")
     print(json.dumps({"status": result.get("status"), "stages": [(s.get("name"), s.get("status")) for s in result.get("stages", [])]}))
     print(f"REPORT_PATH={report_path}")
 

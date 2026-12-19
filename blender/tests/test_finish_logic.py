@@ -368,8 +368,8 @@ class DrawnHair(unittest.TestCase):
         up = np.array([-1.0, 0.0], np.float32)
         rng = np.random.default_rng(3)
         locks = F.forelocks(hair, (80.0, 80.0), up, 30.0, 43.5, rng, 3, skin=skin)
-        self.assertGreater(float((locks[56:75] > 0.5).sum()), 25)     # down over the forehead
-        self.assertEqual(float((locks[80:] > 0.1).sum()), 0.0)        # never down to the eyes
+        self.assertGreater(float((locks[54:76] > 0.5).sum()), 15)     # down over the forehead
+        self.assertEqual(float((locks[76:] > 0.1).sum()), 0.0)        # a third of the face: above the brows
         self.assertEqual(float(F.forelocks(hair, (80.0, 80.0), up, 30.0, 43.5, rng, 0, skin=skin).sum()), 0.0)
 
     def test_hair_looks_change_the_drawing(self):

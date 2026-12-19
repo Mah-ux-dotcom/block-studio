@@ -879,16 +879,25 @@ def build(spec: dict, output_dir: str, options: dict | None = None) -> dict:
             st["details"] = info
             if made:
                 added_assets.append({"type": "BrowsLashes", "asset": "procedural strands", "objects": [o.name for o in made]})
-                # strand brows and lashes replace the installed card meshes, or the face shows two sets of brows
+                # strand brows replace the installed brow cards, or the face shows two sets of brows; the
+                # installed lash cards stay (thin strand lashes catch the light and read pale), so the
+                # strand lashes go when lash cards are there
                 dropped = []
+                has_lash_cards = any(a.get("type") == "Eyelashes" and a.get("object") in bpy.data.objects for a in added_assets)
                 for a in added_assets:
-                    grown = {"Eyebrows": (info or {}).get("brow_strands"), "Eyelashes": (info or {}).get("lashes")}
-                    if grown.get(a.get("type")) and a.get("object") in bpy.data.objects:
+                    if a.get("type") == "Eyebrows" and (info or {}).get("brow_strands") and a.get("object") in bpy.data.objects:
                         bpy.data.objects.remove(bpy.data.objects[a["object"]], do_unlink=True)
                         dropped.append(a["object"])
                         a["replaced_by"] = "procedural strands"
+                for o in list(made):
+                    if has_lash_cards and o.name.startswith("BT_Lashes") and o.name in bpy.data.objects:
+                        dropped.append(o.name)
+                        bpy.data.objects.remove(o, do_unlink=True)
+                for a in added_assets:
+                    if a.get("type") == "BrowsLashes":
+                        a["objects"] = [n for n in a["objects"] if n not in dropped]
                 if dropped:
-                    info = dict(info or {}, replaced_assets=dropped)
+                    info = dict(info or {}, dropped=dropped)
                     st["details"] = info
 
     with Stage(report, "facial_hair") as st:

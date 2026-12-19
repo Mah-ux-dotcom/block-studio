@@ -119,3 +119,36 @@ class HeadRoom(unittest.TestCase):
         top = 1.0 - v1  # from the image top
         self.assertLess(top, 0.354 - 1.5 * (0.485 - 0.354))
         self.assertGreater(1.0 - v0, 0.485)  # the mouth (and chin) still in
+
+
+class VectorLines(unittest.TestCase):
+    def test_simplify_keeps_the_shape_with_fewer_points(self):
+        line = [(x, 0.0) for x in range(50)] + [(49.0, y) for y in range(1, 30)]
+        s = P.simplify(line, 0.5)
+        self.assertEqual(s, [(0, 0.0), (49, 0.0), (49.0, 29)])
+
+    def test_clip_cuts_at_the_box_and_drops_far_points(self):
+        runs = P.clip_polyline([(-1e5, 5.0), (5.0, 5.0), (5.0, 1e6)], (0, 0, 10, 10))
+        self.assertEqual(runs, [[(0.0, 5.0), (5.0, 5.0), (5.0, 10.0)]])
+        self.assertEqual(P.clip_polyline([(20, 20), (30, 30)], (0, 0, 10, 10)), [])
+        # leaving and coming back makes two runs
+        self.assertEqual(len(P.clip_polyline([(1, 1), (20, 1), (20, 5), (1, 5)], (0, 0, 10, 10))), 2)
+
+    def test_strokes_follow_the_panel_crop_and_scale(self):
+        strokes = [{"pts": [[0, 0], [100, 100]], "w": 2.0, "group": "set"},
+                   {"pts": [[0, 0], [10, 0]], "w": 2.0, "group": "set"}]
+        # the crop keeps the right half of a 200 x 100 image; the panel is 300 x 300 at (50, 60)
+        out = P.strokes_to_page([{"pts": [[100, 0], [200, 100]], "w": 2.0, "group": "set"}], 200, 100,
+                                (0.5, 0.0, 1.0, 1.0), (50, 60, 300, 300))
+        self.assertEqual(out[0]["pts"], [(50.0, 60.0), (350.0, 360.0)])
+        self.assertAlmostEqual(out[0]["w"], 6.0)   # 100 image px -> 300 page px
+        # a stroke in the cropped-away half is gone
+        self.assertEqual(P.strokes_to_page(strokes[1:], 200, 100, (0.5, 0.0, 1.0, 1.0), (50, 60, 300, 300)), [])
+
+    def test_svg_merges_strokes_by_kind_and_width_and_clips_each_panel(self):
+        st = [{"pts": [(0, 0), (5, 5)], "w": 2.1, "group": "set"}, {"pts": [(1, 1), (6, 6)], "w": 1.9, "group": "set"},
+              {"pts": [(2, 2), (7, 7)], "w": 4.0, "group": "characters-outline"}]
+        body = P.lines_svg_body([{"index": 3, "rect": [0, 0, 10, 10], "strokes": st}])
+        self.assertEqual(body.count("<path"), 2)
+        self.assertIn('clip-path="url(#panel3)"', body)
+        self.assertIn('id="panel3-characters-outline"', body)

@@ -266,6 +266,22 @@ def compose_page(page, out_dir, font_family="Comic Neue, Comic Sans MS, sans-ser
         # finishing layers sit between the colour and the line art
         top, finished = finish_page(doc, root, nodes, page, dpi)
         _log("finished: %d steps" % len(finished))
+    if files.get("linesSvg") and os.path.exists(files["linesSvg"]):
+        # Blender's line art as editable vector strokes (move points, change widths, delete a stray
+        # line); hidden at first, as the Lines layer already shows the same lines: show it and hide
+        # Lines to work on the vectors
+        try:
+            with open(files["linesSvg"]) as fh:
+                raw = fh.read()
+            body = raw[raw.index(">", raw.index("<svg")) + 1:raw.rindex("</svg>")]
+            vec = doc.createVectorLayer("Line art (vector)")
+            root.addChildNode(vec, below)
+            vec.addShapesFromSvg(_svg(page, dpi, body))
+            vec.setVisible(False)
+            below = vec
+            _log("vector lines")
+        except Exception as exc:  # the raster lines still hold
+            _log("vector lines skipped: %s" % exc)
     balloons = doc.createVectorLayer("Balloons")
     root.addChildNode(balloons, below)
     balloons.addShapesFromSvg(balloons_svg(page, dpi))
@@ -274,7 +290,8 @@ def compose_page(page, out_dir, font_family="Comic Neue, Comic Sans MS, sans-ser
     root.addChildNode(text, balloons)
     text.addShapesFromSvg(text_svg(page, dpi, font_family))
     _log("text")
-    _settle(doc)
+    # vector shapes render through the event loop: allow time for the line-art strokes
+    _settle(doc, 3.0 + min(30.0, float(page.get("vectorStrokes") or 0) / 200.0))
     _log("projection")
     os.makedirs(out_dir, exist_ok=True)
     kra = os.path.join(out_dir, name + ".kra")

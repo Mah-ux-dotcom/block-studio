@@ -501,7 +501,12 @@ def comic_layers(scene, cam, base, placed, report, i, cast_all=None):
     mask = N.luminance(read_png(files["mask"])[..., :3])
     try:
         objs = LA.setup(scene, [p["rig"].users_collection[0] for p in (cast_all or placed)])
-        cov, n, hair_cov = LA.draw(scene, cam, objs, mask, seed=i)
+        vec = []
+        cov, n, hair_cov = LA.draw(scene, cam, objs, mask, seed=i, keep=vec)
+        if vec:  # the same strokes as editable vectors (placed on the page later, like the panel art)
+            files["strokes"] = str(base) + "-strokes.json"
+            with open(files["strokes"], "w") as fh:
+                json.dump({"width": scene.render.resolution_x, "height": scene.render.resolution_y, "strokes": vec}, fh)
         report.setdefault("lineArt", []).append({"shot": i, "strokes": n})
         if hair_cov.max() > 0:
             hl = N.np.zeros(hair_cov.shape + (4,), dtype=N.np.float32)

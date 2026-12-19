@@ -69,6 +69,9 @@ async function clipHandoff(context:DriverContext){
  const comic=path.join(context.workspace,"comic");const psds:string[]=[];
  if(await exists(comic))for(const f of (await fs.readdir(comic)).sort())if(f.endsWith(".psd")){
   const dst=path.join(await ensureDir(path.join(target,"pages-psd")),f);await fs.copyFile(path.join(comic,f),dst);files.push(dst);psds.push(dst);}
+ // each page's line art as vectors (SVG): the same strokes as the Lines layer, editable as paths
+ if(await exists(comic))for(const d of (await fs.readdir(comic)).sort()){const svg=path.join(comic,d,"lines.svg");
+  if(/^page-\d+$/.test(d)&&await exists(svg)){const dst=path.join(await ensureDir(path.join(target,"pages-psd")),d+"-lines.svg");await fs.copyFile(svg,dst);files.push(dst);}}
  if(psds.length){const fin=await ensureDir(path.join(context.workspace,"final","clip-studio"));for(const f of psds)await fs.copyFile(f,path.join(fin,path.basename(f)));}
  const pagesDir=path.join(context.workspace,"pages");
  if(await exists(pagesDir)){const pd=await ensureDir(path.join(target,"pages"));for(const f of await fs.readdir(pagesDir)){if(f.endsWith(".png")){await fs.copyFile(path.join(pagesDir,f),path.join(pd,f));files.push(path.join(pd,f));}}}

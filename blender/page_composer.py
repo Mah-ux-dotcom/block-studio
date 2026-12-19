@@ -308,6 +308,7 @@ def compose_page(cfg, page, n, out, font_path=None):
     border = 6 if mode == "manga" else 0
     layout = {"index": n, "width": W, "height": H, "mode": mode, "readingOrder": page.get("readingOrder"), "panels": [], "balloons": []}
     font_px = 34 if mode == "manga" else 30
+    vector_panels = []
     for k, slot in enumerate(page["panels"]):
         panel = cfg["panels"][slot["index"]]
         x, y, w, h = slot["rect"]
@@ -323,6 +324,14 @@ def compose_page(cfg, page, n, out, font_path=None):
                                                          drawn=redrawn), art, crop)
         if panel.get("lines") and (not redrawn or panel.get("redrawKeepLines")):
             quad(f"Lines{k}", x, y, w, h, 0.02, lines_material(f"LinesMat{k}", panel["lines"]), lines_col, crop)
+        if panel.get("strokes") and Path(panel["strokes"]).exists():
+            # Blender's line art as editable vectors, placed exactly like the panel art
+            try:
+                data = json.loads(Path(panel["strokes"]).read_text())
+                vector_panels.append({"index": slot["index"], "rect": [x, y, w, h], "strokes": P.strokes_to_page(
+                    data["strokes"], data["width"], data["height"], crop, (x, y, w, h))})
+            except Exception as exc:  # the raster lines still hold
+                layout.setdefault("warnings", []).append(f"panel {slot['index']}: vector lines skipped ({exc})")
         if panel.get("motion"):  # a fast-motion panel: focus lines rushing in from the frame edges
             for j, tri in enumerate(P.speed_lines((x, y, w, h), seed=k)):
                 polygon(f"Speed{k}_{j}", tri, 0.025, black, lines_col)
@@ -398,6 +407,12 @@ def compose_page(cfg, page, n, out, font_path=None):
         "text": render(scene, d / "text.png", {"Text"}, True),
         "page": render(scene, out / f"page-{n:02d}.png", {"Art", "Lines", "Frames", "Balloons", "Text"}, False),
     }
+    if vector_panels:
+        svg = d / "lines.svg"
+        svg.write_text('<svg xmlns="http://www.w3.org/2000/svg" width="%d" height="%d" viewBox="0 0 %d %d">%s</svg>'
+                       % (W, H, W, H, P.lines_svg_body(vector_panels)))
+        files["linesSvg"] = str(svg)
+        layout["vectorStrokes"] = sum(len(p["strokes"]) for p in vector_panels)
     layout["files"] = files
     # the same layers as one layered PSD (opens in Clip Studio Paint with names and blend modes)
     try:

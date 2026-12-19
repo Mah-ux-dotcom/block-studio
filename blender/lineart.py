@@ -197,10 +197,12 @@ def hair_strokes(scene, cam, depsgraph, project, W, H, k, seed=7):
     return out
 
 
-def draw(scene, cam, objs, mask=None, seed=7):
+def draw(scene, cam, objs, mask=None, seed=7, keep=None):
     """Ink coverage (H x W, 0..1) of the Line Art strokes seen by `cam`, plus the cast silhouette; also
     returns the stroke count and the hair strands' coverage alone (the finishing pass inks those more
-    readily, since a painted strand is a soft colour stroke, not a hard edge)."""
+    readily, since a painted strand is a soft colour stroke, not a hard edge).
+    `keep` (a list) collects every stroke as {"group", "pts" (image px, y down), "w" (px)}: the vector
+    line art an artist edits in Krita."""
     depsgraph = bpy.context.evaluated_depsgraph_get()
     depsgraph.update()
     W, H = scene.render.resolution_x, scene.render.resolution_y
@@ -230,6 +232,10 @@ def draw(scene, cam, objs, mask=None, seed=7):
             rng += 1
             radii = N.stroke_widths(len(x), base * 0.5, seed=seed * 1000 + rng) * near
             strokes.append((np.c_[x, y], radii))
+            if keep is not None:
+                group = {"BT_Ink_CastOuter": "characters-outline", "BT_Ink_CastInner": "characters-inner",
+                         "BT_Ink_Set": "set"}.get(obj.name, "lines")
+                keep.append({"group": group, "pts": np.round(np.c_[x, y], 2).tolist(), "w": round(float(np.mean(radii)) * 2, 2)})
     def project(pts):
         v = np.c_[pts, np.ones(len(pts))] @ view.T
         ok = -v[:, 2] > 0.01
@@ -242,6 +248,10 @@ def draw(scene, cam, objs, mask=None, seed=7):
         print("hair strand ink skipped:", exc)
         hair = []
     strokes += hair
+    if keep is not None:
+        for pts, radii in hair:
+            keep.append({"group": "hair", "pts": np.round(np.asarray(pts), 2).tolist(),
+                         "w": round(float(np.mean(radii)) * 2, 2)})
     cov = N.draw_strokes(H, W, strokes)
     hair_cov = N.draw_strokes(H, W, hair) if hair else np.zeros((H, W), np.float32)
     if mask is not None:

@@ -336,3 +336,117 @@ def speed_lines(rect, focus=None, count=90, clear=0.42, seed=0):
         ex, ey = fx + ux * edge, fy + uy * edge
         tris.append([[ex + px * half, ey + py * half], [ex - px * half, ey - py * half], [fx + ux * inner, fy + uy * inner]])
     return tris
+
+
+def simplify(points, tol=0.75):
+    """Ramer-Douglas-Peucker: the fewest points (x, y) that keep a line within `tol` px of its shape,
+    so a traced stroke becomes a light, editable vector path."""
+    pts = [tuple(p) for p in points]
+    if len(pts) < 3:
+        return pts
+    keep = [False] * len(pts)
+    keep[0] = keep[-1] = True
+    stack = [(0, len(pts) - 1)]
+    while stack:
+        a, b = stack.pop()
+        (ax, ay), (bx, by) = pts[a], pts[b]
+        dx, dy = bx - ax, by - ay
+        n = math.hypot(dx, dy)
+        far, at = -1.0, -1
+        for i in range(a + 1, b):
+            px, py = pts[i]
+            d = abs(dy * (px - ax) - dx * (py - ay)) / n if n > 1e-9 else math.hypot(px - ax, py - ay)
+            if d > far:
+                far, at = d, i
+        if far > tol and at > 0:
+            keep[at] = True
+            stack += [(a, at), (at, b)]
+    return [p for p, k in zip(pts, keep) if k]
+
+
+def clip_polyline(pts, box):
+    """The parts of a polyline inside box (x0, y0, x1, y1), cut exactly at its edges (Liang-Barsky
+    per segment): a list of polylines. Points far off the page (a line passing near the camera
+    projects to huge coordinates) never reach the vector file."""
+    x0, y0, x1, y1 = box
+    runs, cur = [], []
+    for (ax, ay), (bx, by) in zip(pts[:-1], pts[1:]):
+        dx, dy = bx - ax, by - ay
+        t0, t1, ok = 0.0, 1.0, True
+        for p_, q_ in ((-dx, ax - x0), (dx, x1 - ax), (-dy, ay - y0), (dy, y1 - ay)):
+            if abs(p_) < 1e-12:
+                if q_ < 0:
+                    ok = False
+                    break
+                continue
+            r = q_ / p_
+            if p_ < 0:
+                t0 = max(t0, r)
+            else:
+                t1 = min(t1, r)
+            if t0 > t1:
+                ok = False
+                break
+        if not ok:
+            if len(cur) >= 2:
+                runs.append(cur)
+            cur = []
+            continue
+        a = (ax + t0 * dx, ay + t0 * dy)
+        b = (ax + t1 * dx, ay + t1 * dy)
+        if cur and (abs(cur[-1][0] - a[0]) > 1e-6 or abs(cur[-1][1] - a[1]) > 1e-6):
+            if len(cur) >= 2:
+                runs.append(cur)
+            cur = []
+        if not cur:
+            cur = [a]
+        cur.append(b)
+        if t1 < 1.0:  # leaves the box here
+            runs.append(cur)
+            cur = []
+    if len(cur) >= 2:
+        runs.append(cur)
+    return runs
+
+
+def strokes_to_page(strokes, img_w, img_h, crop, rect, tol=0.75):
+    """Blender line-art strokes (image pixels, y down: [{"pts": [[x, y], ...], "w": px, "group": str}])
+    placed like the panel's art: through the same crop into the panel rect (page pixels), widths
+    scaled with it, cut to the panel (plus a hair of margin) and simplified."""
+    u0, v0, u1, v1 = crop
+    scale = rect[2] / max(1e-6, img_w * (u1 - u0))
+    x, y, w, h = rect
+    out = []
+    for s in strokes:
+        pts = [image_to_panel(px / img_w, py / img_h, crop, rect) for px, py in s["pts"]]
+        for run in clip_polyline(pts, (x - 8, y - 8, x + w + 8, y + h + 8)):
+            run = simplify(run, tol)
+            if len(run) >= 2:
+                out.append({"pts": run, "w": round(max(0.4, s.get("w", 1.5) * scale), 2), "group": s.get("group", "lines")})
+    return out
+
+
+def lines_svg_body(panels):
+    """SVG elements for the page's vector line art: per panel a clip to its frame and one group per
+    stroke kind (characters' outline / inner lines / set / hair), strokes of one width sharing a path
+    with a round pen, so an artist can move points and change widths in Krita.
+    panels: [{"index": n, "rect": [x, y, w, h], "strokes": [...from strokes_to_page]}]"""
+    defs, body = [], []
+    for p in panels:
+        x, y, w, h = p["rect"]
+        cid = "panel%s" % p["index"]
+        defs.append('<clipPath id="%s"><rect x="%.1f" y="%.1f" width="%.1f" height="%.1f"/></clipPath>' % (cid, x, y, w, h))
+        # strokes of one kind and width (to 0.5 px) share a path of many sub-paths: every point stays
+        # editable, and Krita stays quick (it slows badly with thousands of separate shapes)
+        buckets = {}
+        for s in p["strokes"]:
+            w_ = max(0.5, round(s["w"] * 2) / 2)
+            buckets.setdefault((s["group"], w_), []).append("M " + " L ".join("%.1f %.1f" % (px, py) for px, py in s["pts"]))
+        groups = {}
+        for (g, w_), ds in sorted(buckets.items()):
+            groups.setdefault(g, []).append(
+                '<path d="%s" fill="none" stroke="#000000" stroke-width="%.1f" stroke-linecap="round" stroke-linejoin="round"/>'
+                % (" ".join(ds), w_))
+        inner = "".join('<g id="panel%s-%s">%s</g>' % (p["index"], g, "".join(v)) for g, v in sorted(groups.items()))
+        body.append('<g id="panel%s-lines" clip-path="url(#%s)">%s</g>' % (p["index"], cid, inner))
+    return "<defs>%s</defs>%s" % ("".join(defs), "".join(body))

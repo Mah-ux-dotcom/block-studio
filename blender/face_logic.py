@@ -165,7 +165,11 @@ def comic_face(V, edges, face_w, protect, fr, strength=1.0, smooth=30, ledge=1.0
     ta = min(1.0, 0.8 * wg / max(nra, 1e-6))
     pull_a = np.where(side > ta * nra, (ta * nra - side) * np.sign(a) * (side > 0), 0.0)
     over_neck = (z < jz - 0.03 * s) & (fw < 0.5)                         # neck skin, not the face
-    da = da + pull_a * band * over_neck * tuck
+    # a thick neck (wider than the jaw: heavy, muscular builds) stays thick; elsewhere the tuck is
+    # capped so it shapes the jaw's corner rather than pinching the neck
+    thick = float(np.clip((1.25 - nra / max(wg, 1e-6)) / 0.45, 0, 1))
+    pull_a = np.clip(pull_a, -0.1 * s, 0.1 * s)
+    da = da + pull_a * band * over_neck * tuck * thick
     # the ledge: the jaw's underside is a level shelf from the chin back to the throat, which is set
     # back to the neck's front, so side and low views show a clean horizontal jawline over the neck
     neck_front = ncf + 0.8 * nrf
@@ -178,7 +182,7 @@ def comic_face(V, edges, face_w, protect, fr, strength=1.0, smooth=30, ledge=1.0
     dz = np.where(under, (shelf - z) * lift, 0.0) * ledge
     # the throat below the shelf steps back to the neck's front
     throat = body & (fw < 0.9) & (z < shelf - 0.05 * s) & (z > shelf - 0.9 * s) & (f > neck_front) & ~under
-    df = np.where(throat, (neck_front - f) * 0.8 * smoothstep(shelf - 0.9 * s, shelf - 0.4 * s, z), 0.0) * ledge
+    df = np.where(throat, np.maximum(neck_front - f, -0.15 * s) * 0.8 * smoothstep(shelf - 0.9 * s, shelf - 0.4 * s, z), 0.0) * ledge
     if info is not None:
         info.update(chin_f=float(chin_f[0]), chin_z=float(chin_z[0]), cf=float(cf), cz=float(cz), wc=wc, wg=wg,
                     neck=(ncf, nra, nrf), neck_front=float(neck_front), under=int(under.sum()),

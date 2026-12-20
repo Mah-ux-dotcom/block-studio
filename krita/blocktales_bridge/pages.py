@@ -308,7 +308,10 @@ def compose_page(page, out_dir, font_family="Comic Neue, Comic Sans MS, sans-ser
     rulers = 0
     try:
         # each panel's perspective rulers (vanishing points from its Blender camera), local to its frame
-        from . import assistants
+        try:
+            from . import assistants
+        except ImportError:  # loaded as a top-level module by kritarunner_pages
+            import assistants
         rulers = assistants.add_to_kra(kra, page.get("panels", []))
         _log("perspective rulers: %d" % rulers)
     except Exception as exc:  # the page stands without them

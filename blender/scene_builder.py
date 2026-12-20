@@ -637,6 +637,28 @@ def head_positions(scene, cam, placed):
 
 
 
+def vanishing_points(scene, cam, limit=12.0):
+    """Where the set's three axes vanish in the frame (x, y from the top-left, 0..1 of the image; may lie
+    far outside it): the perspective rulers for drawing over the panel. An axis nearly parallel to the
+    image plane has no usable point (its lines stay parallel) and is left out."""
+    from bpy_extras.object_utils import world_to_camera_view  # type: ignore
+    scene.view_layers[0].update()
+    rot = cam.matrix_world.to_3x3()
+    inv = rot.inverted()
+    out = []
+    for axis, d in (("x", Vector((1, 0, 0))), ("y", Vector((0, 1, 0))), ("z", Vector((0, 0, 1)))):
+        dc = inv @ d
+        if abs(dc.z) < 0.03:      # parallel to the picture: no vanishing point
+            continue
+        if dc.z > 0:              # the camera looks down its -Z: take the direction in front of it
+            d = -d
+        v = world_to_camera_view(scene, cam, cam.matrix_world.translation + d * 1e4)
+        if abs(v.x - 0.5) > limit or abs(v.y - 0.5) > limit:
+            continue
+        out.append({"axis": axis, "x": round(v.x, 4), "y": round(1 - v.y, 4)})
+    return out
+
+
 # ---------------------------------------------------------------- crowds (extras)
 CROWD_POSES = {"cheer": ("arms_raised", "fist_raised", "arms_raised", "standing")}
 
@@ -1050,7 +1072,7 @@ def main():
                 comic_key_light(scene, target, cam.location, 1.0 if i % 2 else -1.0)
             path = out / f"shot-{i:02d}.png"
             entry = {"file": str(path), "shot": kind, "target": shot.get("target", 0),
-                     "heads": head_positions(scene, cam, present)}
+                     "heads": head_positions(scene, cam, present), "vanishing": vanishing_points(scene, cam)}
             if shot.get("line"):
                 entry["line"] = shot["line"]
             if shot.get("mood"):

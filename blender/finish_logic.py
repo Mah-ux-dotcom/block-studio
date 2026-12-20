@@ -973,3 +973,51 @@ def hair_draw(rgb, region, lit, head, mouth, light_dir=None, seed=0, shadow=0.42
     ink = np.zeros(rgb.shape[:2], np.float32)
     ink[sub] = np.maximum(lines * 0.9, rim)
     return out.astype(np.float32), ink
+
+
+# ---------------------------------------------------------------- flats seeds (for Krita's Colorize Mask)
+SEED_STEP = 16      # seed map values: colour i -> (i + 1) * 16, background -> 255 (robust to 8-bit rounding)
+SEED_BACKGROUND = 255
+
+
+def _erode(m, r):
+    m = m.copy()
+    for _ in range(int(r)):
+        e = m.copy()
+        e[1:, :] &= m[:-1, :]
+        e[:-1, :] &= m[1:, :]
+        e[:, 1:] &= m[:, :-1]
+        e[:, :-1] &= m[:, 1:]
+        e[0, :] = e[-1, :] = False
+        e[:, 0] = e[:, -1] = False
+        m = e
+    return m
+
+
+def flat_seeds(albedo, cast, lines, max_colours=14, inset=5, min_share=0.0006, levels=6):
+    """Seeds for Krita's Colorize Mask, as an artist scribbles them: a stroke of each flat colour well
+    inside its region of the characters (albedo: HxWx3 0..1, one colour per material; cast, lines: HxW
+    0..1). Returns (seed map HxW uint8: colour i at (i + 1) * SEED_STEP, background SEED_BACKGROUND,
+    else 0; [[r, g, b] 0..255 per colour])."""
+    a8 = np.clip(np.asarray(albedo, np.float32)[..., :3] * 255 + 0.5, 0, 255).astype(np.int32)
+    inside = np.asarray(cast) > 0.5
+    free = inside & ~(np.asarray(lines) > 0.35)
+    q = a8 * levels // 256
+    key = q[..., 0] * levels * levels + q[..., 1] * levels + q[..., 2]
+    area = max(1, int(inside.sum()))
+    seed = np.zeros(inside.shape, np.uint8)
+    colours = []
+    if free.any():
+        vals, counts = np.unique(key[free], return_counts=True)
+        for i in np.argsort(-counts):
+            if len(colours) >= max_colours or counts[i] < min_share * area:
+                break
+            region = free & (key == vals[i])
+            # small features (eyes, brows, lips) get a thin inset so their seed survives
+            core = _erode(region, inset if counts[i] > 0.02 * area else 2)
+            if core.sum() < 6:
+                continue
+            colours.append([int(c) for c in np.median(a8[region], axis=0)])
+            seed[core] = len(colours) * SEED_STEP
+    seed[_erode(~inside, 3)] = SEED_BACKGROUND
+    return seed, colours

@@ -64,6 +64,25 @@ def stack(panel):
         root.addChildNode(node, below)
         below = node
         layers.append(name)
+    # the characters' flats filled by Krita's own Colorize Mask from Blender's line art and seed strokes
+    # (hidden: Colour shows the finished panel; show Flats (Krita Colorize) to paint on clean flats)
+    lines_src = panel.get("linesFull") or panel.get("lines")
+    if fin.get("flatSeeds") and fin.get("flatColours") and lines_src and os.path.exists(lines_src) \
+            and os.path.exists(fin["flatSeeds"]):
+        try:
+            import flats as FL
+            res = FL.colorize(lines_src, fin["flatSeeds"], fin["flatColours"], size=(w, h))
+            if res:
+                flat_px, seed_px, _, _ = res
+                for name, data in (("Flat seeds (Colorize keystrokes)", seed_px), ("Flats (Krita Colorize)", flat_px)):
+                    node = doc.createNode(name, "paintlayer")
+                    node.setPixelData(data, 0, 0, w, h)
+                    node.setVisible(False)
+                    root.addChildNode(node, below)
+                    below = node
+                    layers.append(name)
+        except Exception as exc:  # the panel file stands without them
+            print("BT: krita flats skipped: %s" % exc)
     P._settle(doc, 0.5)
     if not doc.saveAs(panel["kra"]):
         raise RuntimeError("Krita could not save " + panel["kra"])

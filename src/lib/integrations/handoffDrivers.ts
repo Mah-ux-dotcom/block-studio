@@ -12,7 +12,7 @@ import { RedrawCache, cacheKey, fileHash } from "./redrawCache";
 import { runBlender, script as blenderScript, type PanelEntry as JobPanel } from "./blenderDriver";
 
 interface PanelEntry{index:number;lines:string|null;tone:string;flat:string;redraw?:string;blender?:{tone:string;lines:string|null};
- finish?:{ink:string;colour:string;flats:string;shadow:string;highlight:string;finished:string;raw:string;score?:number;notes?:string[]}}
+ finish?:{ink:string;colour:string;flats:string;shadow:string;highlight:string;finished:string;raw:string;score?:number;notes?:string[];flatSeeds?:string;flatColours?:number[][]}}
 async function panelLayers(context:DriverContext){
  const manifest=path.join(context.workspace,"panels","panels.json");
  if(!await exists(manifest))throw new Error("This step needs rendered panels: run a Blender panels.render step first.");
@@ -72,6 +72,9 @@ async function clipHandoff(context:DriverContext){
  // each page's line art as vectors (SVG): the same strokes as the Lines layer, editable as paths
  if(await exists(comic))for(const d of (await fs.readdir(comic)).sort()){const svg=path.join(comic,d,"lines.svg");
   if(/^page-\d+$/.test(d)&&await exists(svg)){const dst=path.join(await ensureDir(path.join(target,"pages-psd")),d+"-lines.svg");await fs.copyFile(svg,dst);files.push(dst);}}
+ // each page's perspective guides from the Blender cameras (Clip Studio's perspective ruler is not scriptable)
+ if(await exists(comic))for(const d of (await fs.readdir(comic)).sort()){const svg=path.join(comic,d,"perspective.svg");
+  if(/^page-\d+$/.test(d)&&await exists(svg)){const dst=path.join(await ensureDir(path.join(target,"pages-psd")),d+"-perspective.svg");await fs.copyFile(svg,dst);files.push(dst);}}
  if(psds.length){const fin=await ensureDir(path.join(context.workspace,"final","clip-studio"));for(const f of psds)await fs.copyFile(f,path.join(fin,path.basename(f)));}
  const pagesDir=path.join(context.workspace,"pages");
  if(await exists(pagesDir)){const pd=await ensureDir(path.join(target,"pages"));for(const f of await fs.readdir(pagesDir)){if(f.endsWith(".png")){await fs.copyFile(path.join(pagesDir,f),path.join(pd,f));files.push(path.join(pd,f));}}}
@@ -83,7 +86,8 @@ async function clipHandoff(context:DriverContext){
   "- File → New → choose " + (vertical?"Webtoon":"Comic") + " and enter the size above.","",
   ...(psds.length?["## Finished pages (folder pages-psd) — start here","1. File → Open → `pages-psd/page-NN.psd`. Each page opens with its layers: Screentone/Colour, Lines (Multiply), Frames, Balloons, Lettering.",
    "2. Convert to a Clip Studio file (File → Save As → .clip). Re-letter with the Text tool on a new layer if you want editable text (the Lettering layer is raster; the Krita file has editable text).",
-   "3. Ink and tone on NEW layers above the rendered ones.",""]:[]),
+   "3. Perspective: `pages-psd/page-NN-perspective.svg` has each panel's perspective lines from its Blender camera (x red, y green, verticals blue). Import it as a guide layer, or use its lines to place Clip Studio's Perspective Ruler (Layer → Ruler/Frame → Create Perspective Ruler) on the same vanishing points.",
+   "4. Ink and tone on NEW layers above the rendered ones.",""]:[]),
   "## Automatic finishing with an Auto Action (set up once)",
   "Clip Studio has no scripting API, but it can replay an Auto Action. Record one once and BlockTales will fire it on every page it opens:",
   "1. Open one page PSD. Auto Actions palette → new set `BlockTales`, new action `Finish`, press Record.",
@@ -305,7 +309,7 @@ async function kritaRedraw(context:DriverContext){
  const keepLines=o.redrawKeepLines==="yes";
  await context.log("Redrawing "+doc.panels.length+" panel(s) in Krita's AI engine ("+client.base+"): "+checkpoint+(controlnet?" + "+controlnet:"")+(vae?" + "+vae:"")+", strength "+denoise+" (wide shots "+panelDenoise(denoise,"wide")+"), "+q.steps+" steps at "+q.longSide+" px.");
  const dir=await ensureDir(path.join(context.workspace,"panels","redraw"));
- const stacks:{index:number;render:string;lines:string|null;redraw:string;kra:string;finish?:NonNullable<PanelEntry["finish"]>}[]=[];
+ const stacks:{index:number;render:string;lines:string|null;linesFull?:string|null;redraw:string;kra:string;finish?:NonNullable<PanelEntry["finish"]>}[]=[];
  const kraDir=await ensureDir(path.join(context.workspace,"final","krita","panels"));
  // how closely the redraw follows the 3D line art: high, so walls, arches and furniture stay where the set
  // has them and the finishing pass can ink the set's clean lines on top
@@ -376,7 +380,7 @@ async function kritaRedraw(context:DriverContext){
    await context.log("Panel "+(k+1)+"/"+doc.panels.length+" redrawn in "+Math.round((Date.now()-started)/1000)+" s.");
   }
   doc.panels[k]={...panel,blender:base,redraw:dest,redrawKeepLines:keepLines};
-  stacks.push({index:panel.index,render:base.tone,lines:base.lines,redraw:dest,kra:path.join(kraDir,"panel-"+String(panel.index).padStart(2,"0")+".kra")});
+  stacks.push({index:panel.index,render:base.tone,lines:base.lines,linesFull:panel.linesFull??null,redraw:dest,kra:path.join(kraDir,"panel-"+String(panel.index).padStart(2,"0")+".kra")});
  }
  if(reused)await context.log(reused+" of "+doc.panels.length+" panel(s) were unchanged and reused from earlier redraws.");
  // finishing: split each redraw as an artist colours it (ink, clean colour, flats, shadow, highlight);
@@ -395,12 +399,13 @@ async function kritaRedraw(context:DriverContext){
      ...(hd&&typeof hd.mouthX==="number"&&typeof hd.mouthY==="number"?{head:[hd.x,hd.y],mouth:[hd.mouthX,hd.mouthY]}:{})};})}))});
   try{
    await runBlender(context,["--python",blenderScript("finish_panels.py"),"--",freq],"line and colour finishing",30*60*1000);
-   const fr=await readJson<{ok:boolean;error?:string;panels?:{index:number;ink:string;colour:string;flats:string;shadow:string;highlight:string;finished:string;inkCoverage:number;skinCoverage?:number;score?:number;notes?:string[];tone?:{applied:boolean}}[]}>(path.join(finDir,"finish-result.json"));
+   const fr=await readJson<{ok:boolean;error?:string;panels?:{index:number;ink:string;colour:string;flats:string;shadow:string;highlight:string;finished:string;inkCoverage:number;flatSeeds?:string;flatColours?:number[][];skinCoverage?:number;score?:number;notes?:string[];tone?:{applied:boolean}}[]}>(path.join(finDir,"finish-result.json"));
    if(!fr.ok)throw new Error(fr.error||"no result");
    for(const f of fr.panels||[]){
     const k=doc.panels.findIndex(x=>x.index===f.index);if(k<0)continue;
     const raw=String(doc.panels[k].redraw);
     finished.set(f.index,{ink:f.ink,colour:f.colour,flats:f.flats,shadow:f.shadow,highlight:f.highlight,finished:f.finished,raw,
+     ...(f.flatSeeds&&f.flatColours?.length?{flatSeeds:f.flatSeeds,flatColours:f.flatColours}:{}),
      ...(typeof f.score==="number"?{score:f.score,notes:f.notes||[]}:{})});
     doc.panels[k]={...doc.panels[k],redraw:f.colour,lines:f.ink,redrawKeepLines:true,finish:finished.get(f.index)} as typeof doc.panels[number];
    }

@@ -305,7 +305,15 @@ def compose_page(page, out_dir, font_family="Comic Neue, Comic Sans MS, sans-ser
     if not doc.exportImage(png, info):
         raise RuntimeError("Krita could not export " + png)
     doc.close()
-    return {"kra": kra, "png": png, "balloons": len(page.get("balloons", [])), "finish": finished}
+    rulers = 0
+    try:
+        # each panel's perspective rulers (vanishing points from its Blender camera), local to its frame
+        from . import assistants
+        rulers = assistants.add_to_kra(kra, page.get("panels", []))
+        _log("perspective rulers: %d" % rulers)
+    except Exception as exc:  # the page stands without them
+        _log("perspective rulers skipped: %s" % exc)
+    return {"kra": kra, "png": png, "balloons": len(page.get("balloons", [])), "finish": finished, "rulers": rulers}
 
 
 def compose_pages(layout, out_dir, font_family=None, finish=True):

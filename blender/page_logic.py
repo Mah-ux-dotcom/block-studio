@@ -450,3 +450,49 @@ def lines_svg_body(panels):
         inner = "".join('<g id="panel%s-%s">%s</g>' % (p["index"], g, "".join(v)) for g, v in sorted(groups.items()))
         body.append('<g id="panel%s-lines" clip-path="url(#%s)">%s</g>' % (p["index"], cid, inner))
     return "<defs>%s</defs>%s" % ("".join(defs), "".join(body))
+
+
+def vanishing_to_page(points, crop, rect):
+    """A shot's vanishing points (0..1 of the image, y from the top; may lie far outside it) placed on the
+    page like the panel art: [{"axis", "x", "y"}] in page pixels."""
+    out = []
+    for p in points or []:
+        px, py = image_to_panel(float(p["x"]), float(p["y"]), crop, rect)
+        out.append({"axis": p.get("axis", "?"), "x": round(px, 2), "y": round(py, 2)})
+    return out
+
+
+GUIDE_COLOUR = {"x": "#c83c3c", "y": "#3ca03c", "z": "#3c5ad2"}
+
+
+def perspective_guides_svg_body(panels, rays=14):
+    """Perspective guide lines for drawing by hand (Clip Studio has no scriptable perspective ruler):
+    per panel, lines fanning out from each vanishing point across the panel, clipped to its frame and
+    coloured per axis (x red, y green, verticals blue). panels: [{"index", "rect", "vanishing"}]."""
+    import math
+    defs, body = [], []
+    for p in panels:
+        vps = p.get("vanishing") or []
+        if not vps:
+            continue
+        x, y, w, h = p["rect"]
+        cid = "guides%s" % p["index"]
+        defs.append('<clipPath id="%s"><rect x="%.1f" y="%.1f" width="%.1f" height="%.1f"/></clipPath>' % (cid, x, y, w, h))
+        corners = [(x, y), (x + w, y), (x, y + h), (x + w, y + h)]
+        for v in vps:
+            vx, vy = float(v["x"]), float(v["y"])
+            angs = [math.atan2(cy - vy, cx - vx) for cx, cy in corners]
+            lo, hi = min(angs), max(angs)
+            if hi - lo > math.pi:  # the panel straddles the -pi/pi seam: go the short way round
+                angs = [a + 2 * math.pi if a < 0 else a for a in angs]
+                lo, hi = min(angs), max(angs)
+            far = 4 * (w + h) + math.hypot(vx - x, vy - y)
+            seg = []
+            for k in range(rays + 1):
+                a = lo + (hi - lo) * k / rays
+                seg.append("M%.1f %.1fL%.1f %.1f" % (vx, vy, vx + far * math.cos(a), vy + far * math.sin(a)))
+            body.append('<path clip-path="url(#%s)" d="%s" stroke="%s" stroke-width="1" stroke-opacity="0.6" fill="none"/>'
+                        % (cid, "".join(seg), GUIDE_COLOUR.get(v.get("axis"), "#777777")))
+    if not body:
+        return ""
+    return "<defs>%s</defs>%s" % ("".join(defs), "".join(body))

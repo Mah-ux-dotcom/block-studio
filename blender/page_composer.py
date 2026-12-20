@@ -340,7 +340,9 @@ def compose_page(cfg, page, n, out, font_path=None):
                                    (x - border, y, border, h), (x + w, y, border, h)):
                 quad(f"Frame{k}", bx, by, bw, bh, 0.03, black, frames)
         layout["panels"].append({"index": slot["index"], "rect": [x, y, w, h], "crop": crop, "source": src, "drawn": redrawn, "lines": panel.get("lines") if (not redrawn or panel.get("redrawKeepLines")) else None,
-                                 "style": panel.get("style")})
+                                 "style": panel.get("style"),
+                                 # the panel camera's vanishing points on the page: Krita's perspective rulers
+                                 "vanishing": P.vanishing_to_page(panel.get("vanishing"), crop, (x, y, w, h))})
         boxes = []
         if panel.get("caption"):  # narration: a box in the top-left corner
             c = P.caption_box((x, y, w, h), panel["caption"], font_px=int(font_px * 0.85), max_chars=26)
@@ -413,6 +415,12 @@ def compose_page(cfg, page, n, out, font_path=None):
                        % (W, H, W, H, P.lines_svg_body(vector_panels)))
         files["linesSvg"] = str(svg)
         layout["vectorStrokes"] = sum(len(p["strokes"]) for p in vector_panels)
+    guides = P.perspective_guides_svg_body(layout["panels"])
+    if guides:  # each panel's perspective from its camera, as guide lines (Clip Studio, any app)
+        gpath = d / "perspective.svg"
+        gpath.write_text('<svg xmlns="http://www.w3.org/2000/svg" width="%d" height="%d" viewBox="0 0 %d %d">%s</svg>'
+                         % (W, H, W, H, guides))
+        files["perspectiveSvg"] = str(gpath)
     layout["files"] = files
     # the same layers as one layered PSD (opens in Clip Studio Paint with names and blend modes)
     try:

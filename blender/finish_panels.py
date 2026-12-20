@@ -183,12 +183,20 @@ def finish(panel, opts):
     write_png(files["flats"], cel["flats"])
     write_png(files["shadow"], layer(cel["shadowTint"], cel["shadow"]))
     write_png(files["highlight"], layer((1.0, 1.0, 1.0), cel["highlight"]))
+    # seeds for Krita's Colorize Mask (the flats are filled by Krita's own tool, see krita/flats.py)
+    flat_colours = []
+    if albedo is not None and cast is not None and (scene_lines is not None or contour is not None):
+        seed_map, flat_colours = F.flat_seeds(albedo, cast, scene_lines if scene_lines is not None else contour)
+        if flat_colours:
+            files["flatSeeds"] = out / "flat-seeds.png"
+            g = seed_map.astype(np.float32) / 255.0
+            write_png(files["flatSeeds"], np.dstack([g, g, g, np.ones_like(g)]))
     final = F.composite(colour, ink)
     write_png(files["finished"], final)
     verdict = C.judge(C.stats(final[..., :3]), prof, panel.get("shot")) if prof else None
     return {"index": panel["index"], **{k: str(v) for k, v in files.items()},
             "inkCoverage": round(float((ink > 0.5).mean()), 4), "skinCoverage": round(skin_px, 4),
-            "hairCoverage": round(hair_px, 4),
+            "hairCoverage": round(hair_px, 4), "flatColours": flat_colours,
             "stains": round(stained, 4), "tone": tone, "solidBlacks": round(solid_px, 4), "drawnHair": drawn,
             **({"score": verdict["score"], "notes": verdict["notes"]} if verdict else {})}
 

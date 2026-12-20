@@ -70,6 +70,29 @@ Status: ✅ done · 🟡 partly · ⬜ not started
 | R6 | **Posting kit:** a title, description, hashtags and thumbnail per short. Posting itself stays manual (no paid APIs or account automation). | 🟡 cover exists |
 | R7 | **Better voices:** pick from Piper's local voices per character; check the pacing. | 🟡 |
 
+## Later: Blockstudio as an animation engine
+
+When Blockstudio has grown (more contributors, a stable weekly comic), the same parts become an animation engine.
+Nothing is redone: one character, one set and one line-art style serve the weekly comic, the Roblox shorts and the
+animation.
+
+What already carries over:
+- **Rigged 3D characters** (MPFB): every pose the comic uses is one frame of a motion.
+- **Blender scenes, cameras and light**, and Blender already renders animation (`video.assemble` with FFmpeg).
+- **Line art and flat cel shading from Blender**: a moving manhwa look, frame by frame, the same as the panels.
+- **Voices** (Piper), subtitles and the Roblox cutscene path.
+
+What the engine adds:
+| # | Piece | Notes |
+|---|---|---|
+| A1 | **Motion over time**: walk and run cycles, gestures, fights, timing and easing | built on the pose library; motion clips per action, blended per shot |
+| A2 | **Lip sync** to the voice lines | phonemes from the Piper text, mouth shapes on the face rig |
+| A3 | **Expressions that change within a shot** | the same face controls as the comic (M3) |
+| A4 | **Moving cameras**: pans, push-ins, shake on impacts | the comic's camera words, keyed over time |
+| A5 | **Frame-to-frame consistency** | lines and colour come from Blender and from Krita's own tools; AI is kept out of per-frame drawing (it flickers) |
+| A6 | **A timeline editor** in the app | the director sets timing; Blockstudio drafts, the person decides |
+| A7 | **Open to contributors**: every stage stays a separate, documented module (characters, scenes, line art, drawing, pages, voices, video) with tests | so other programmers can build motion, rigs and tools on top |
+
 ## Order of work
 1. F1 + F2: a whole episode from one script, overnight. Everything else builds on this.
 2. M1 + M3 + M4: The Crew's cast, poses and expressions.

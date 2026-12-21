@@ -49,8 +49,8 @@ every angle.
 | Cheeks | flat planes from cheekbone to jaw corner, no fleshy folds |
 | Eyes | long and narrow, brows low and close to the eyes |
 | Nose and mouth | nose long and narrow, mouth small |
-| Neck, lean or balanced | long, 0.55 to 0.7 of head width |
-| Neck, big | thick, at most the head's width |
+| Neck, lean or balanced | measured just under the jaw: lean 0.5 to 0.62 of head width, balanced 0.55 to 0.68; the traps slope from the neck down to the top of the shoulder |
+| Neck, big | thick, 0.75 to 0.92 of head width, the traps rising higher |
 | Shoulders, balanced | 2.0 to 2.3 head heights wide (lean 1.9 to 2.1; big 2.4 to 2.8). The classic ideal man is about 2, a heroic build 2.3 to 2.5 |
 | Legs | crotch at or below half the height |
 | Women | the same face rules, softer jaw, slimmer neck and shoulders |

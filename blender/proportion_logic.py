@@ -12,11 +12,11 @@ import numpy as np
 # ideal male is about 2, a heroic build about 2.3 to 2.5
 TARGETS = {
     "balanced": {"heads_tall": (8.0, 8.5), "eye_line": (0.48, 0.52), "face_below_eyes": (0.48, 0.52),
-                 "neck_over_head": (0.55, 0.75), "shoulders_heads": (2.0, 2.3), "crotch_share": (0.0, 0.5)},
+                 "neck_over_head": (0.55, 0.68), "shoulders_heads": (2.0, 2.3), "crotch_share": (0.0, 0.5)},
     "lean": {"heads_tall": (8.0, 8.5), "eye_line": (0.48, 0.52), "face_below_eyes": (0.48, 0.52),
-             "neck_over_head": (0.55, 0.7), "shoulders_heads": (1.9, 2.1), "crotch_share": (0.0, 0.5)},
+             "neck_over_head": (0.5, 0.62), "shoulders_heads": (1.9, 2.1), "crotch_share": (0.0, 0.5)},
     "big": {"heads_tall": (7.75, 8.0), "eye_line": (0.48, 0.52), "face_below_eyes": (0.48, 0.52),
-            "neck_over_head": (0.55, 1.0), "shoulders_heads": (2.4, 2.8), "crotch_share": (0.0, 0.5)},
+            "neck_over_head": (0.75, 0.92), "shoulders_heads": (2.4, 2.8), "crotch_share": (0.0, 0.5)},
 }
 # where inside each range the fit aims
 AIM = {"lean": {"heads_tall": 8.35}, "balanced": {"heads_tall": 8.2}, "big": {"heads_tall": 7.9}}
@@ -66,6 +66,11 @@ def shoulder_span(V, body, shoulder_z, H):
     return _span_x(V, band)
 
 
+NECK_PROBE = 0.12  # where the neck is measured: this share of a head below the chin (just under the jaw)
+# the neck column's width per body type (share of the head's width) and how far below the chin the
+# traps start their slope to the shoulders (share of a head): a lean neck is long and slim, a big
+# man's thick with the traps rising higher
+AIM_NECK = {"lean": (0.6, 0.5), "balanced": (0.64, 0.45), "big": (0.84, 0.3)}
 AIM_SHOULDERS = {"lean": 2.0, "balanced": 2.15, "big": 2.6}
 
 
@@ -86,14 +91,12 @@ def measure(V, groups, eye_z, chin_z, shoulder_z=None):
     band = head_sel & (np.abs(V[:, 2] - (eye_z + 0.25 * (crown - eye_z))) < 0.04 * H)
     head_w = _span_x(V, band)
     out["head_width"] = head_w / H
-    # neck: the middle of the column (its base flares into the traps)
-    neck = _w(groups, "neck01", "neck02", "neck03")
-    if neck is not None and head_w > 0:
-        ns = body & (neck > 0.5)
-        if ns.any():
-            z0, z1 = V[ns, 2].min(), V[ns, 2].max()
-            mid = ns & (np.abs(V[:, 2] - (z0 + 0.6 * (z1 - z0))) < 0.05 * H)
-            out["neck_over_head"] = _span_x(V, mid) / head_w
+    # neck: its width just under the jaw (a fifth of a head below the chin), where a drawn neck is read;
+    # traps that climb up to the jaw make it wide here, as they make the drawing read wide
+    if head_w > 0:
+        sl = body & (np.abs(V[:, 2] - (chin_z - NECK_PROBE * H)) < 0.012 * H)
+        if sl.any():
+            out["neck_over_head"] = _span_x(V, sl) / head_w
     # shoulders: across the deltoids, at the shoulder joints' height
     if shoulder_z is not None:
         out["shoulders_heads"] = shoulder_span(V, body, shoulder_z, H) / H
@@ -141,3 +144,57 @@ def head_fit(V, head_w, pivot, eye_z, chin_z, crown_z, height, heads=8.2, eye_li
     k = float(np.clip(k, 1 / most, most))
     P = P + (P - np.asarray(pivot, float)) * (k - 1.0) * w[:, None]
     return P - V, {"head_scale": round(k, 3), "eye_stretch": [round(float(a), 3), round(float(b), 3)]}
+
+
+def neck_shape(V, head_half, chin_z, H, shoulder_z, shoulder_half, neck_ratio=0.6, trap_top=0.45,
+               lower=0.3, centre_x=0.0, centre_y=None):
+    """Offsets (N x 3) that give the neck the body type's proportions (TECH_GOALS.md goal 1):
+      the column from the chin down to the top of the traps is narrowed to `neck_ratio` of the head's
+      width (sideways fully, front to back by 0.6 of that), and the traps above a straight slope from
+      the neck (`trap_top` heads below the chin) out to the shoulder point are lowered onto it (keeping
+      `lower` of their height above it). The face above the chin is not touched.
+    Returns (offsets, info)."""
+    V = np.asarray(V, float)
+    x = V[:, 0] - centre_x
+    z = V[:, 2]
+    ax = np.abs(x)
+    want = neck_ratio * head_half
+    z_t = chin_z - trap_top * H
+    D = np.zeros_like(V)
+    if centre_y is None:
+        sl = (np.abs(z - (chin_z - 0.2 * H)) < 0.02 * H) & (ax < head_half)
+        centre_y = float((V[sl, 1].max() + V[sl, 1].min()) / 2) if sl.any() else 0.0
+    # 1. the column: per slice, its half-width scaled toward `want`
+    fade_top = np.clip((chin_z - z) / (0.08 * H), 0, 1)            # nothing at the chin and above
+    zone = (z < chin_z) & (z > shoulder_z - 0.05 * H)
+    bins = np.linspace(shoulder_z - 0.05 * H, chin_z, 25)
+    scale = np.ones(len(bins) - 1)
+    for i in range(len(bins) - 1):
+        b = zone & (z >= bins[i]) & (z < bins[i + 1]) & (ax < max(want * 3.0, head_half * 1.2))
+        if b.sum() < 4:
+            continue
+        half = float(np.percentile(ax[b], 97))
+        scale[i] = min(1.0, want / max(half, 1e-6))
+    mids = (bins[:-1] + bins[1:]) / 2
+    scale = np.convolve(np.pad(scale, 2, mode="edge"), np.ones(5) / 5, mode="valid")
+    sv = np.interp(z, mids, scale)
+    # the column ends where the traps begin: below z_t only the inner part (the neck) narrows
+    col = zone * fade_top * np.where(z >= z_t, 1.0, np.clip(1 - (z_t - z) / (0.15 * H), 0, 1))
+    k = 1 - (1 - sv) * col
+    D[:, 0] = x * (k - 1)
+    D[:, 1] = (V[:, 1] - centre_y) * ((1 - (1 - sv) * 0.6 * col) - 1)
+    # 2. the traps: the slope from the neck's side at z_t to the top of the shoulder (the body's own
+    # surface over the deltoid, so the shoulders keep their height and don't droop)
+    end_x = 0.8 * shoulder_half
+    top_band = (np.abs(ax - end_x) < 0.04 * H) & (z < chin_z - 0.25 * H) & (z > shoulder_z - 0.3 * H)
+    end_z = float(z[top_band].max()) if top_band.any() else shoulder_z
+    end_z = min(end_z, z_t - 0.05 * H)
+    run = max(end_x - want, 1e-6)
+    t = np.clip((ax - want) / run, 0, 1)
+    slope = z_t - t * (z_t - end_z)
+    above = (z > slope) & (ax > want * 0.9) & (ax < end_x) & (z < chin_z) & (z > shoulder_z - 0.1 * H)
+    side_fade = np.clip((ax - want * 0.9) / (0.15 * H), 0, 1) * np.clip((end_x - ax) / (0.1 * H), 0, 1)
+    dz = np.where(above, (slope - z) * (1 - lower) * side_fade, 0.0)
+    D[:, 2] = dz
+    return D, {"neck_ratio": neck_ratio, "column_min_scale": round(float(scale.min()), 3),
+               "traps_lowered_cm": round(float(-dz.min()) * 100, 1)}

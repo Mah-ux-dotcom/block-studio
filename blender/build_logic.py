@@ -129,7 +129,7 @@ _SHARP_FACE = [("head/head-fat-decr", 1.0), ("neck/neck-double-decr", 1.0), ("he
                ("head/head-invertedtriangular", 0.4),
                ("chin/chin-prominent-incr", 0.5), ("chin/chin-width-decr", 0.45), ("chin/chin-triangle", 0.35),
                ("chin/chin-height-incr", 0.2), ("chin/chin-bones-incr", 0.45),
-               ("neck/neck-scale-vert-incr", 0.55), ("neck/measure-neck-height-incr", 0.45),
+               ("neck/neck-scale-vert-incr", 0.25), ("neck/measure-neck-height-incr", 0.2),
                ("nose/nose-point-width-decr", 0.6), ("nose/nose-scale-horiz-decr", 0.4),
                ("nose/nose-flaring-decr", 0.6), ("nose/nose-nostrils-width-decr", 0.5),
                ("nose/nose-hump-decr", 0.6), ("nose/nose-volume-decr", 0.3), ("nose/nose-scale-vert-incr", 0.2),

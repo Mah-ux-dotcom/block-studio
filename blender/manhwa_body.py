@@ -152,6 +152,34 @@ def apply(basemesh, spec, mp=None):
     H = crown_z - chin_z
     pivot = np.array([fr.eyes[0], float(skull[1]), chin_z - 0.25 * H])
     D, info = PL.head_fit(V, w, pivot, float(fr.eyes[2]), chin_z, crown_z, height, heads=heads)
+    # the neck in proportion to the body: a column of the body type's width, the traps sloping down
+    # from it to the shoulders (on the resized head)
+    P = V + D
+    if "joint-l-shoulder" in c and "joint-r-shoulder" in c:
+        ci = int(np.argmin(np.linalg.norm(V - fr.chin, axis=1)))
+        chin2 = float(P[ci, 2])
+        crown2 = float(P[head_sel, 2].max())
+        H2 = crown2 - chin2
+        temple = head_sel & (np.abs(P[:, 2] - (crown2 - 0.375 * H2)) < 0.04 * H2)
+        head_half = float(np.ptp(P[temple, 0])) / 2 if temple.any() else 0.33 * H2
+        shz = float((c["joint-l-shoulder"][2] + c["joint-r-shoulder"][2]) / 2)
+        sh_half = PL.shoulder_span(P, body, shz, H2) / 2
+        ratio, trap_top = PL.AIM_NECK[kind]
+        if ((spec or {}).get("face") or {}).get("neck") == "thick":
+            ratio += 0.06
+        elif ((spec or {}).get("face") or {}).get("neck") == "long":
+            trap_top += 0.08
+        Dn, ninfo = PL.neck_shape(P, head_half, chin2, H2, shz, sh_half, neck_ratio=ratio, trap_top=trap_top,
+                                  centre_x=float(fr.eyes[0]))
+        E = np.empty(len(basemesh.data.edges) * 2, dtype=np.int64)
+        basemesh.data.edges.foreach_get("vertices", E)
+        E = E.reshape(-1, 2)
+        moved = np.linalg.norm(Dn, axis=1) > 1e-6
+        near = FL.smooth_field(moved.astype(float), E, np.ones(len(V), bool), iterations=6) > 0
+        for ax_ in range(3):   # one smooth surface: no steps between slices or at the trap line
+            Dn[:, ax_] = FL.smooth_field(Dn[:, ax_], E, near, iterations=15)
+        D = D + Dn
+        report["neck"] = ninfo
     # the character's height: the bigger head raised the crown and the long-leg targets added to the
     # height fit, so the whole figure is scaled to its height about the floor (proportions unchanged)
     P = V + D

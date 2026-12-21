@@ -65,7 +65,8 @@ def apply(basemesh, jaw=None, strength=1.0, neck=None, female=False):
     # spread the edge of the neck region over the shoulders, so the narrowing has no ridge at its base
     neck_w = FL.smooth_field(neck_w, E, np.ones(len(V), bool), iterations=25) * body
     hv = V[(ng["head"] > 0.5) & body]
-    if len(hv):
+    shaped = basemesh.data.shape_keys is not None and "BT_ManhwaProportions" in basemesh.data.shape_keys.key_blocks
+    if len(hv) and not shaped:   # (manhwa_body.py shapes the neck before the rig when it ran)
         ha, _hf, hz = fr.local(hv)
         crown = hz.max()
         band = np.abs(hz - (fr.eyes[2] + 0.25 * (crown - fr.eyes[2]))) < 0.01 * max(fr.size, 1e-3) * 4
@@ -77,7 +78,7 @@ def apply(basemesh, jaw=None, strength=1.0, neck=None, female=False):
     else:
         Dn = np.zeros_like(V)
     D = FL.comic_face(V, E, face_w, protect, fr, strength=strength, body=body, jaw=jaw)
-    D = D + (Dn if len(hv) and neck_info.get("scaled") else 0)
+    D = D + (Dn if len(hv) and not shaped and neck_info.get("scaled") else 0)
     keys = basemesh.data.shape_keys
     if keys is None:
         basemesh.shape_key_add(name="Basis", from_mix=False)

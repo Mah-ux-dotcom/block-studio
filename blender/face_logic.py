@@ -129,6 +129,10 @@ def neck_fit(V, neck_w, fr, head_half, cap=0.8, bins=16, floor=0.55):
         widest = max(widest, half)
         centre_a[i], centre_f[i] = ca, (f[b].max() + f[b].min()) / 2
         scale[i] = float(np.clip(want / max(half, 1e-6), floor, 1.0))
+    # the neck's own width: the middle of the column (its base flares into the traps on every body)
+    halves = [(a[sel & (z >= edges[i]) & (z <= edges[i + 1])].max() - a[sel & (z >= edges[i]) & (z <= edges[i + 1])].min()) / 2
+              for i in range(bins // 3, bins) if (sel & (z >= edges[i]) & (z <= edges[i + 1])).sum() >= 4]
+    widest = float(np.median(halves)) if halves else widest
     if scale.min() >= 0.999:
         return D, {"neck_over_head": round(widest / head_half, 3), "scaled": False}
     # smooth along the neck so the bands don't ripple

@@ -70,12 +70,12 @@ def apply(basemesh, jaw=None, strength=1.0, neck=None, female=False):
         if band.sum() > 4:
             cap = FL.NECK_CAP.get(neck or "", FL.NECK_CAP["female"] if female else FL.NECK_CAP["default"])
             Dn, neck_info = FL.neck_fit(V, neck_w, fr, (ha[band].max() - ha[band].min()) / 2, cap=cap)
-            # what the neck can't lose (the traps carry it) the head makes up: a brute's head is not a pinhead
+            # a neck still wider than the head: the head grows (a brute's head is not a pinhead); a slim neck never enlarges it
             if neck_info.get("neck_over_head"):
                 hw = np.clip(ng["head"] + g["jaw"] + 0.5 * ng["neck03"], 0, 1)
                 near = (neck_w > 0.3) & (np.abs(V[:, 2] - fr.chin[2]) < 0.08 * fr.size)
                 pivot = V[near].mean(0) if near.any() else fr.chin
-                Dh, k = FL.head_scale(V + Dn, hw, pivot, neck_info["neck_over_head"], cap=cap)
+                Dh, k = FL.head_scale(V + Dn, hw, pivot, neck_info["neck_over_head"], cap=max(cap, 1.0))
                 Dn = Dn + Dh
                 neck_info["head_scale"] = round(k, 3)
                 neck_info["scaled"] = neck_info.get("scaled") or k > 1.0

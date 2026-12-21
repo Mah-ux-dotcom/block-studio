@@ -106,7 +106,11 @@ export function wideShotTags(tags: string): string {
 
 /** Redraw strength per panel: wide shots are redrawn less, so small figures keep Blender's shapes. */
 export function panelDenoise(base: number, shot?: string): number {
- return shot === "wide" ? Math.max(0.2, Math.round((base - 0.06) * 100) / 100) : base;
+ // wide shots stay close to the set; close-ups stay close to the sculpted face (jaw, cheekbones), so
+ // the drawing keeps the character's face design instead of drifting to a generic one
+ if (shot === "wide") return Math.max(0.2, Math.round((base - 0.06) * 100) / 100);
+ if (shot === "close") return Math.max(0.3, Math.round((base - 0.1) * 100) / 100);
+ return base;
 }
 
 export interface RedrawPanel {

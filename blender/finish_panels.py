@@ -116,10 +116,17 @@ def finish(panel, opts):
             if stained > 0:
                 colour = F.fill(colour, st)
     skin_px = 0.0
+    # Blender's light pass (the tone render): where light and shadow fall on the 3D form
+    light_pass = None
+    if opts.get("lightFromBlender", True) and panel.get("tone") and Path(panel["tone"]).exists():
+        light_pass = read_png(panel["tone"])[..., :3]
+        if light_pass.shape != rgb.shape:
+            light_pass = None
     for sk in panel.get("skins") or []:
         m = gray(sk.get("file"), rgb.shape)
         if m is not None and sk.get("tone"):
-            colour, wgt = F.skin_cel(colour, m, sk["tone"], body=gray(sk.get("mask"), rgb.shape))
+            colour, wgt = F.skin_cel(colour, m, sk["tone"], body=gray(sk.get("mask"), rgb.shape), light=light_pass,
+                                     detail=0.12 if light_pass is not None else 0.08)
             skin_px += float((wgt > 0.5).mean())
     hair_px = 0.0
     for sk in panel.get("skins") or []:

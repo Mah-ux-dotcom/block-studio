@@ -322,7 +322,7 @@ def skin_like(rgb, lenient=False):
             * N.smoothstep(0.14, 0.24, mx)).astype(np.float32)
 
 
-def skin_cel(rgb, skin, lit, cut=0.8, deep=0.52, detail=0.08, body=None, high=1.06):
+def skin_cel(rgb, skin, lit, cut=0.8, deep=0.52, detail=0.08, body=None, high=1.06, light=None):
     """Recolour a character's skin in the reference manhwa style: the lit colour, a hard reddish-brown
     cel shadow where the drawing is darker than the lit level (x cut), a deeper shadow below `deep`.
     `skin` (0..1) is where the character's skin is (Blender's skin mask); only skin-coloured pixels in
@@ -343,10 +343,16 @@ def skin_cel(rgb, skin, lit, cut=0.8, deep=0.52, detail=0.08, body=None, high=1.
     if sel.sum() < 30:
         return rgb, np.zeros(rgb.shape[:2], np.float32)
     L = N.luminance(rgb)
+    # where the light falls: from Blender's light pass of the 3D form when given (`light`, the tone
+    # render: clean, large shadow shapes that follow the sculpted jaw, cheeks and muscles), else from the
+    # drawing itself (whose painterly smudges turn into blotchy shadow patches)
+    src = L
+    if light is not None and np.shape(light)[:2] == rgb.shape[:2]:
+        src = N.luminance(np.asarray(light, np.float32)[..., :3])
     # the light and shade of the face, without its drawn features: lashes, brows and lines would
     # otherwise leave shadow blotches around the eyes
     r = max(2, int(round(math.sqrt(float(sel.sum())) * 0.012)))
-    Ls = gauss(close_dark(L, r), 1.6)
+    Ls = gauss(close_dark(src, r), 1.6)
     top = float(np.percentile(Ls[sel], 80))
     if body is not None:
         near = gauss(core, 14.0) > 0.08

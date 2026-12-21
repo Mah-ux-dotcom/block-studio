@@ -117,28 +117,45 @@ def proportion_target_files(proportions: dict):
 # Comic sculpt: MPFB detail targets that mould the face and body toward manhwa / manga
 # drawing conventions (V-shaped jaw, pointed chin, high cheekbones, long neck, narrow nose,
 # sharper eyes; broad shoulders and a V torso on men). All files ship with MPFB2.
-_SHARP_FACE = [("chin/chin-prominent-incr", 0.5), ("chin/chin-width-decr", 0.45), ("chin/chin-triangle", 0.35),
-               ("chin/chin-height-incr", 0.25), ("head/head-invertedtriangular", 0.45),
-               ("cheek/l-cheek-bones-incr", 0.45), ("cheek/r-cheek-bones-incr", 0.45),
-               ("cheek/l-cheek-volume-decr", 0.5), ("cheek/r-cheek-volume-decr", 0.5),
+def _lr(name, w):
+    """The left and right versions of a paired target ("cheek/X-cheek-volume-decr")."""
+    return [(name.replace("/X-", "/l-"), w), (name.replace("/X-", "/r-"), w)]
+
+
+# The drawn manhwa face (TECH_GOALS.md goal 1), from MPFB's own detail targets: no fat on the face
+# (no jowls, no double chin), flat cheeks under raised cheekbones, an angular jaw and a prominent
+# chin, a brow ridge with low brows over deep, narrow eyes, a straight narrow nose, thin lips.
+_SHARP_FACE = [("head/head-fat-decr", 1.0), ("neck/neck-double-decr", 1.0), ("head/head-age-decr", 0.3),
+               ("head/head-invertedtriangular", 0.4),
+               ("chin/chin-prominent-incr", 0.5), ("chin/chin-width-decr", 0.45), ("chin/chin-triangle", 0.35),
+               ("chin/chin-height-incr", 0.2), ("chin/chin-bones-incr", 0.45),
                ("neck/neck-scale-vert-incr", 0.55), ("neck/measure-neck-height-incr", 0.45),
-               ("nose/nose-point-width-decr", 0.5), ("nose/nose-scale-horiz-decr", 0.35),
-               ("mouth/mouth-scale-horiz-decr", 0.2),
-               ("eyes/l-eye-corner2-up", 0.4), ("eyes/r-eye-corner2-up", 0.4)]
+               ("nose/nose-point-width-decr", 0.6), ("nose/nose-scale-horiz-decr", 0.4),
+               ("nose/nose-flaring-decr", 0.6), ("nose/nose-nostrils-width-decr", 0.5),
+               ("nose/nose-hump-decr", 0.6), ("nose/nose-volume-decr", 0.3), ("nose/nose-scale-vert-incr", 0.2),
+               ("mouth/mouth-scale-horiz-decr", 0.3), ("mouth/mouth-lowerlip-volume-decr", 0.4),
+               ("mouth/mouth-upperlip-volume-decr", 0.4),
+               ("eyebrows/eyebrows-trans-forward", 0.4)] \
+    + _lr("cheek/X-cheek-bones-incr", 0.5) + _lr("cheek/X-cheek-volume-decr", 0.55) \
+    + _lr("cheek/X-cheek-inner-decr", 0.25) + _lr("eyes/X-eye-corner2-up", 0.35) \
+    + _lr("eyes/X-eye-bag-decr", 1.0) + _lr("eyes/X-eye-push1-in", 0.3)
 # Manhwa figures are about 8-8.5 heads tall with long legs (a real adult is ~7.3): a smaller head and
 # longer upper and lower legs. The height fit runs before these, so they also make the figure taller.
 # (the head's size is not set here: manhwa_body.py sizes it exactly to the heads-tall target)
 _TALL_FIGURE = [("legs/l-upperleg-scale-vert-incr", 1.0), ("legs/r-upperleg-scale-vert-incr", 1.0),
                 ("legs/l-lowerleg-scale-vert-incr", 1.0), ("legs/r-lowerleg-scale-vert-incr", 1.0)]
 COMIC_SCULPT = {
-    "male": _SHARP_FACE + _TALL_FIGURE + [("eyes/l-eye-height2-decr", 0.35), ("eyes/r-eye-height2-decr", 0.35),
-                           ("eyebrows/eyebrows-angle-down", 0.4), ("eyebrows/eyebrows-trans-down", 0.3),
+    "male": _SHARP_FACE + _TALL_FIGURE + [("eyes/l-eye-height2-decr", 0.45), ("eyes/r-eye-height2-decr", 0.45),
+                           ("eyes/l-eye-eyefold-down", 0.3), ("eyes/r-eye-eyefold-down", 0.3),
+                           ("eyebrows/eyebrows-angle-down", 0.4), ("eyebrows/eyebrows-trans-down", 0.5),
                            ("torso/torso-vshape-incr", 0.6),
-                           ("torso/measure-napetowaist-dist-incr", 0.25)],
+                           ],
     "female": _SHARP_FACE + _TALL_FIGURE + [("eyes/l-eye-scale-incr", 0.35), ("eyes/r-eye-scale-incr", 0.35),
                              ("torso/measure-napetowaist-dist-incr", 0.2)],
 }
 # macro nudges for the same look: taller, leaner, more muscular men; slimmer women
+# most body fat (MPFB weight macro) per drawn body type: a big man is big with muscle
+BODY_WEIGHT_CAP = {"lean": 0.4, "balanced": 0.45, "big": 0.52}
 COMIC_MACROS = {"male": {"muscle": 0.78, "weight": 0.42, "height_scale": 1.05},
                 "female": {"muscle": 0.55, "weight": 0.38, "height_scale": 1.03}}
 

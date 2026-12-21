@@ -45,6 +45,20 @@ def taubin(V, edges, weight, iterations=12, lam=0.5, mu=-0.53):
     return V
 
 
+def smooth_field(x, edges, where, iterations=10):
+    """A per-vertex value averaged with its mesh neighbours (only where `where`), so a displacement
+    made band by band or region by region has no steps."""
+    x = np.asarray(x, np.float64).copy()
+    src, dst, deg = neighbours(len(x), edges)
+    m = np.asarray(where, bool) & (deg > 0)
+    for _ in range(iterations):
+        acc = np.zeros_like(x)
+        np.add.at(acc, src, x[dst])
+        avg = np.where(deg > 0, acc / np.maximum(deg, 1), x)
+        x = np.where(m, 0.5 * x + 0.5 * avg, x)
+    return x
+
+
 class Frame:
     """Head landmarks and a local frame: a (to the head's left/right), f (forward), z (up)."""
 
@@ -95,10 +109,10 @@ def neck_column(V, fr, mask):
 # neck width cap: the neck's widest half-width at most this share of the head's (the cranium at the
 # temples). Drawn brutes have a thick neck about as wide as the head, sloping into the traps; a neck
 # wider than the head reads as a cone and makes the head look small.
-NECK_CAP = {"thick": 0.98, "long": 0.72, "default": 0.8, "female": 0.7}
+NECK_CAP = {"thick": 0.95, "long": 0.65, "default": 0.7, "female": 0.62}
 
 
-def neck_fit(V, neck_w, fr, head_half, cap=0.8, bins=16, floor=0.55):
+def neck_fit(V, neck_w, fr, head_half, cap=0.8, bins=16, floor=0.5):
     """Offsets (N x 3) that narrow a neck wider than `cap` x the head's half-width `head_half`. `neck_w`
     (0..1 per vertex): how much each vertex is neck (the rig's neck groups; their blend into the
     shoulders keeps the traps' slope). Each height band of the neck is measured and scaled toward its
@@ -216,9 +230,10 @@ def comic_face(V, edges, face_w, protect, fr, strength=1.0, smooth=30, ledge=1.0
         if bandmax[i] <= 0:
             nz = np.nonzero(bandmax)[0]
             bandmax[i] = bandmax[nz[np.argmin(np.abs(nz - i))]] if len(nz) else 1.0
-    bandmax = np.convolve(np.pad(bandmax, 1, mode="edge"), np.ones(3) / 3, mode="valid")
+    bandmax = np.convolve(np.pad(bandmax, 2, mode="edge"), np.ones(5) / 5, mode="valid")
     bm = np.maximum(bandmax[bins], 1e-6)
-    k = np.clip(limit / bm, 0.6, 1.6)
+    # narrowing is free, filling out is capped: pushing a soft jaw out to the drawn corner bulges it
+    k = np.clip(limit / bm, 0.6, 1.12)
     k = 1 + (k - 1) * np.where(k < 1, shape["cheek"], 1.0)      # round faces keep their fullness
     lateral = smoothstep(0.25, 0.85, side / bm)
     fade_up = smoothstep(cheek_z + 0.15 * s, cheek_z, z)               # nothing above the cheekbone
@@ -226,6 +241,7 @@ def comic_face(V, edges, face_w, protect, fr, strength=1.0, smooth=30, ledge=1.0
     low = smoothstep(chin_z[0] - 0.15 * s, chin_z[0] - 0.04 * s, z)     # down to the chin's underside
     scale = 1 + (k - 1) * (0.35 + 0.65 * lateral)
     da = np.sign(a) * side * (scale - 1) * fade_up * front * low * fw
+    da = smooth_field(da, edges, fw > 0.05, iterations=12)   # one smooth plane, no steps between bands
     # the neck: its top is tucked in under the jaw (narrower than the jaw corner), fading down
     ncf, nra, nrf = neck_column(S, fr, body)
     jf, jz = jaw_line(fr, a, (wg, cf, cz))

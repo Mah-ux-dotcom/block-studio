@@ -61,7 +61,9 @@ def apply(basemesh, jaw=None, strength=1.0, neck=None, female=False):
     # the neck first: no wider than the head allows (see face_logic.NECK_CAP)
     neck_info = {}
     ng = _weights(basemesh, ["neck01", "neck02", "neck03", "head", "scalp"])
-    neck_w = np.clip(ng["neck01"] + ng["neck02"] + 0.7 * ng["neck03"], 0, 1) * body
+    neck_w = np.clip(1.6 * (ng["neck01"] + ng["neck02"] + 0.7 * ng["neck03"]), 0, 1) * body
+    # spread the edge of the neck region over the shoulders, so the narrowing has no ridge at its base
+    neck_w = FL.smooth_field(neck_w, E, np.ones(len(V), bool), iterations=25) * body
     hv = V[(ng["head"] > 0.5) & body]
     if len(hv):
         ha, _hf, hz = fr.local(hv)

@@ -681,6 +681,12 @@ def build(spec: dict, output_dir: str, options: dict | None = None) -> dict:
             macros["muscle"] = max(macros["muscle"], comic["muscle"])
             macros["weight"] = min(macros["weight"], comic["weight"])
             macros["proportions"] = 1.0
+            # drawn body types (TECH_GOALS.md goal 1): big is muscle, not fat; lean stays light
+            import proportion_logic as PL
+            kind = PL.body_type(spec)
+            macros["weight"] = min(macros["weight"], BL.BODY_WEIGHT_CAP[kind])
+            if kind == "big":
+                macros["muscle"] = max(macros["muscle"], 0.95)
         for key, value in macros.items():
             mp.HOP.set_value(key, float(value), entity_reference=basemesh)
         mp.TargetService.reapply_macro_details(basemesh)
@@ -723,6 +729,16 @@ def build(spec: dict, output_dir: str, options: dict | None = None) -> dict:
             import base_fit
             imported = base_fit.ImportedBody(base["file"], turn=base.get("turn"))
             m, w, err = base_fit.fit_macros(mp, basemesh, imported, muscle=macros["muscle"])
+            if spec.get("sculpt") in ("manhwa", "manga", "comic"):
+                # the imported base's bulk is kept as muscle: no fat past the body type's cap
+                import proportion_logic as PL
+                cap = BL.BODY_WEIGHT_CAP[PL.body_type(spec)]
+                if w > cap:
+                    m = min(1.0, m + (w - cap) * 0.5)
+                    w = cap
+                    mp.HOP.set_value("muscle", float(m), entity_reference=basemesh)
+                    mp.HOP.set_value("weight", float(w), entity_reference=basemesh)
+                    mp.TargetService.reapply_macro_details(basemesh)
             # the height changes MPFB's proportions: fit at the target height, then put the height back
             lo, hi = 0.0, 1.0
             for _ in range(9):

@@ -130,7 +130,7 @@ it never decides shapes, faces or lines.
 
 | Goal | Status |
 |---|---|
-| 1. Manhwa base model | **In progress**: head size and eye line done and measured (`measure_character.py`); next the face design, neck, lean shoulders, height |
+| 1. Manhwa base model | **In progress**: head size, eye line, height, legs, lean neck and shoulders, big = muscle not fat, face preset (no jowls, flat cheeks, brow ridge, narrow nose, thin lips) done; next: the Giant's neck base, a less realistic face design, jaw and body sliders |
 | 2. Line art from 3D | Started (muscle lines and Blender inking in the code) |
 | 3. Model sheets | Not started |
 | 4. Drawing guide layer | Not started (perspective rulers already done) |

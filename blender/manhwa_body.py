@@ -83,6 +83,18 @@ def shoulder_fit(basemesh, mp, body, shoulder_z, want, steps=9):
     if width(hi) <= want:
         t = hi
     elif width(lo) >= want:
+        # still too broad at the narrowest shoulder setting (a broad imported base): narrow the torso too
+        path = os.path.join(root, "torso", "torso-scale-horiz-decr.target.gz")
+        if os.path.exists(path):
+            narrow = mp.TargetService.load_target(basemesh, path, weight=0.0, name="BT_torso-scale-horiz-decr")
+            a, b = 0.0, 1.0
+            for _ in range(steps):
+                narrow.value = (a + b) / 2
+                if width(lo) > want:
+                    a = narrow.value
+                else:
+                    b = narrow.value
+            narrow.value = (a + b) / 2
         t = lo
     else:
         for _ in range(steps):
@@ -116,12 +128,20 @@ def apply(basemesh, spec, mp=None):
     crown_z = float(V[head_sel, 2].max())
     height = float(V[body, 2].max() - V[body, 2].min())
     kind = PL.body_type(spec)
+    # the finished height: the character's height with the comic stretch (the legs were lengthened
+    # after MPFB's height fit, so the body measured here is taller than asked)
+    try:
+        import build_logic as BL
+        g_ = "female" if (spec or {}).get("gender") == "female" else "male"
+        goal_height = float(spec.get("height")) * BL.COMIC_MACROS[g_]["height_scale"]
+    except (TypeError, ValueError):
+        goal_height = height
     heads = PL.AIM[kind]["heads_tall"]
     report = {}
     # shoulders first, in heads of the finished figure (height / heads)
     if mp is not None and "joint-l-shoulder" in c and "joint-r-shoulder" in c:
         shz = float((c["joint-l-shoulder"][2] + c["joint-r-shoulder"][2]) / 2)
-        H_goal = height / heads
+        H_goal = height / heads   # in this body's units; the final scale keeps the ratio
         t, wd = shoulder_fit(basemesh, mp, body, (shz - 0.1 * H_goal, shz + 0.25 * H_goal),
                              PL.AIM_SHOULDERS[kind] * H_goal)
         if t is not None:
@@ -132,13 +152,13 @@ def apply(basemesh, spec, mp=None):
     H = crown_z - chin_z
     pivot = np.array([fr.eyes[0], float(skull[1]), chin_z - 0.25 * H])
     D, info = PL.head_fit(V, w, pivot, float(fr.eyes[2]), chin_z, crown_z, height, heads=heads)
-    # keep the character's height: the bigger head raised the crown, so the whole figure is scaled back
-    # about the floor (proportions unchanged)
+    # the character's height: the bigger head raised the crown and the long-leg targets added to the
+    # height fit, so the whole figure is scaled to its height about the floor (proportions unchanged)
     P = V + D
     bottom = float(V[body, 2].min())
     new_h = float(P[body, 2].max()) - bottom
     if new_h > 0:
-        cs = height / new_h
+        cs = goal_height / new_h
         origin = np.array([0.0, 0.0, bottom])
         P = origin + (P - origin) * cs
         info["height_kept"] = round(cs, 4)

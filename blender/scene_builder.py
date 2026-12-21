@@ -503,6 +503,20 @@ def comic_layers(scene, cam, base, placed, report, i, cast_all=None):
         objs = LA.setup(scene, [p["rig"].users_collection[0] for p in (cast_all or placed)])
         vec = []
         cov, n, hair_cov = LA.draw(scene, cam, objs, mask, seed=i, keep=vec)
+        # drawn anatomy: muscle separations placed on the 3D body by its bones (the mesh itself is smooth)
+        try:
+            import muscle_lines as MU
+            mus, mus_shadow, mn = MU.draw(scene, cam, keep=vec)
+            if mn:
+                ml = N.np.zeros(mus.shape + (4,), dtype=N.np.float32)
+                ml[..., 0] = mus_shadow   # red: the separations that cast a cel shadow
+                ml[..., 3] = mus
+                files["muscleLines"] = str(base) + "-muscles.png"
+                write_png(files["muscleLines"], ml)
+                cov = N.np.maximum(cov, mus)
+            report.setdefault("muscleLines", []).append({"shot": i, "strokes": mn})
+        except Exception as exc:  # a refinement: the outline and creases still carry the figure
+            report["warnings"].append(f"Shot {i}: muscle lines skipped ({exc}).")
         if vec:  # the same strokes as editable vectors (placed on the page later, like the panel art)
             files["strokes"] = str(base) + "-strokes.json"
             with open(files["strokes"], "w") as fh:

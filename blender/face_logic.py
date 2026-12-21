@@ -92,6 +92,71 @@ def neck_column(V, fr, mask):
     return float((ff.max() + ff.min()) / 2), float(np.abs(fa).max()), float((ff.max() - ff.min()) / 2)
 
 
+# neck width cap: the neck's widest half-width at most this share of the head's (the cranium at the
+# temples). Drawn brutes have a thick neck about as wide as the head, sloping into the traps; a neck
+# wider than the head reads as a cone and makes the head look small.
+NECK_CAP = {"thick": 0.98, "long": 0.72, "default": 0.8, "female": 0.7}
+
+
+def neck_fit(V, neck_w, fr, head_half, cap=0.8, bins=16, floor=0.55):
+    """Offsets (N x 3) that narrow a neck wider than `cap` x the head's half-width `head_half`. `neck_w`
+    (0..1 per vertex): how much each vertex is neck (the rig's neck groups; their blend into the
+    shoulders keeps the traps' slope). Each height band of the neck is measured and scaled toward its
+    centre, sideways fully and front-to-back by half (a thick neck still looks thick from the side).
+    Returns (offsets, info)."""
+    V = np.asarray(V, float)
+    a, f, z = fr.local(V)
+    w = np.clip(np.asarray(neck_w, float), 0, 1)
+    sel = w > 0.5
+    D = np.zeros_like(V)
+    if sel.sum() < 20 or head_half <= 0:
+        return D, {"skipped": "no neck"}
+    zs = z[sel]
+    lo, hi = float(zs.min()), float(zs.max())
+    edges = np.linspace(lo, hi, bins + 1)
+    mids = (edges[:-1] + edges[1:]) / 2
+    scale = np.ones(bins)
+    centre_a = np.zeros(bins)
+    centre_f = np.zeros(bins)
+    want = cap * head_half
+    widest = 0.0
+    for i in range(bins):
+        b = sel & (z >= edges[i]) & (z <= edges[i + 1])
+        if b.sum() < 4:
+            continue
+        ca = (a[b].max() + a[b].min()) / 2
+        half = (a[b].max() - a[b].min()) / 2
+        widest = max(widest, half)
+        centre_a[i], centre_f[i] = ca, (f[b].max() + f[b].min()) / 2
+        scale[i] = float(np.clip(want / max(half, 1e-6), floor, 1.0))
+    if scale.min() >= 0.999:
+        return D, {"neck_over_head": round(widest / head_half, 3), "scaled": False}
+    # smooth along the neck so the bands don't ripple
+    k = np.array([0.25, 0.5, 0.25])
+    scale = np.convolve(np.pad(scale, 1, mode="edge"), k, mode="valid")
+    sv = np.interp(z, mids, scale)
+    cav = np.interp(z, mids, centre_a)
+    cfv = np.interp(z, mids, centre_f)
+    s_a = 1 - w * (1 - sv)
+    s_f = 1 - w * (1 - sv) * 0.5
+    da = (a - cav) * (s_a - 1)
+    df = (f - cfv) * (s_f - 1)
+    D = fr.world(da, df, np.zeros_like(da))
+    return D, {"neck_over_head": round(widest / head_half, 3), "scaled": True, "min_scale": round(float(scale.min()), 3)}
+
+
+def head_scale(V, head_w, pivot, neck_over_head, cap=0.8, most=1.14):
+    """Offsets that enlarge the head (around `pivot`, the top of the neck) when the neck is much wider
+    than the head allows: on a huge body the 3D head reads as a pinhead, while a drawn brute's head is
+    about as wide as his neck. Grows by the square root of the excess, at most `most`. `head_w` (0..1
+    per vertex) is how much each vertex moves with the head. Returns (offsets, factor)."""
+    V = np.asarray(V, float)
+    excess = float(neck_over_head) / max(cap, 1e-6)
+    k = float(np.clip(np.sqrt(max(excess, 1.0)), 1.0, most))
+    w = np.clip(np.asarray(head_w, float), 0, 1)[:, None]
+    return (V - np.asarray(pivot, float)) * (k - 1.0) * w, k
+
+
 # the jaw's shape per face design (shares of the face size): chin half-width, corner height above the
 # chin, how far the cheeks are flattened (round faces keep their fullness)
 JAW_SHAPES = {"sharp": {"chin": 0.16, "corner": 0.16, "cheek": 1.0},

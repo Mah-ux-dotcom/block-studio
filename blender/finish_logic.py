@@ -139,7 +139,7 @@ def drop_small(alpha, min_area, cut=0.35):
 
 def ink(rgb, contour=None, strength=1.0, sigma=0.9, k=1.6, threshold=0.016, min_density=0.18, weight=1.25,
         cast=None, min_area=None, scene_lines=None, cast_detail=0.00001, scene_agree=0.15, hair_lines=None,
-        skin=None, form_only=True):
+        skin=None, form_only=True, trust_lines=False):
     """Line art from a painting: dark edges (difference of Gaussians on the luminance), soft-thresholded
     into ink, isolated specks removed. `contour` (0..1 alpha, e.g. Blender's lines) is merged in.
     `cast` (0..1, the characters' mask): outside it, on the background, only clear edges are inked and
@@ -148,7 +148,9 @@ def ink(rgb, contour=None, strength=1.0, sigma=0.9, k=1.6, threshold=0.016, min_
     `form_only` (with `contour`): on the characters a painted edge is inked only where it draws form, as
     a manhwa inker decides: near one of Blender's lines (silhouette, jaw, chin, eyes, folds, limbs) or
     where the drawing itself has a dark pen stroke (lashes, brows, mouth). The edge of a painted shadow
-    on a cheek or an arm is left to the colour. `skin` (0..1): hair strand lines stop at the face."""
+    on a cheek or an arm is left to the colour. `skin` (0..1): hair strand lines stop at the face.
+    `trust_lines`: Blender's lines are inked whole wherever they are (the 3D line art is the drawing's
+    line art; the painting only adds pen marks), instead of only where the painting has an edge too."""
     lum = N.luminance(rgb)
     h, w = lum.shape
     bg = np.zeros_like(lum) if cast is None else 1.0 - np.clip(gauss(np.clip(cast, 0, 1), 4.0) * 2.0, 0, 1)
@@ -181,6 +183,8 @@ def ink(rgb, contour=None, strength=1.0, sigma=0.9, k=1.6, threshold=0.016, min_
         # a stretch of line, not per pixel, so a kept line is whole instead of a row of dashes
         agree = N.smoothstep(threshold * 0.35, threshold * 0.9, edge)
         agree = N.smoothstep(0.3, 0.55, gauss(agree, 3.0))
+        if trust_lines:
+            agree = 1.0
         alpha = np.maximum(alpha, np.clip(contour, 0, 1) * agree)
     if scene_lines is not None:
         # background ink from the set's 3D line art: clean, continuous, at any distance. Kept per stretch
@@ -190,6 +194,8 @@ def ink(rgb, contour=None, strength=1.0, sigma=0.9, k=1.6, threshold=0.016, min_
         # the painting kept is inked whole, a detail it dropped or moved far is left out.
         near = N.smoothstep(threshold * scene_agree * 0.5, threshold * scene_agree * 1.5, gauss(edge, 3.0) * 1.8)
         agree = N.smoothstep(0.15, 0.35, gauss(near, 6.0))
+        if trust_lines:
+            agree = 1.0
         sl = np.clip(scene_lines, 0, 1) * agree * bg
         alpha = np.maximum(alpha, sl)
     if hair_lines is not None:
@@ -381,6 +387,47 @@ def skin_cel(rgb, skin, lit, cut=0.8, deep=0.52, detail=0.08, body=None, high=1.
     wgt = N.smoothstep(0.25, 0.75, gauss(wgt, 0.8))
     out = rgb * (1 - wgt[..., None]) + col * wgt[..., None]
     return out.astype(np.float32), wgt.astype(np.float32)
+
+
+def shift(a, dy, dx):
+    """`a` moved by whole pixels (dy down, dx right), edges filled with zeros."""
+    h, w = a.shape
+    out = np.zeros_like(a)
+    dy, dx = int(round(dy)), int(round(dx))
+    ys, yd = (slice(0, h - dy), slice(dy, h)) if dy >= 0 else (slice(-dy, h), slice(0, h + dy))
+    xs, xd = (slice(0, w - dx), slice(dx, w)) if dx >= 0 else (slice(-dx, w), slice(0, w + dx))
+    out[yd, xd] = a[ys, xs]
+    return out
+
+
+def muscle_shade(rgb, casters, skin, light_dir, reach=None, strength=1.0):
+    """Hard cel shadow planes along drawn muscle separations, as in the reference manhwa: the muscle
+    mass on the light's side of a separation turns away from the light where it meets the next mass,
+    so a wedge of shadow lies along the line on that side, widest mid-line and tapering at its ends.
+    `casters` (0..1): the separation lines that cast one (muscle_lines.py's red channel); `light_dir`
+    (dy, dx) points toward the light. Only skin that is lit changes (shadowed skin is already dark).
+    Returns (rgb, wedge mask)."""
+    sk = np.clip(skin, 0, 1)
+    sel = sk > 0.5
+    if casters is None or sel.sum() < 100 or float(casters.max()) <= 0:
+        return rgb, np.zeros(rgb.shape[:2], np.float32)
+    if reach is None:
+        reach = max(3.0, math.sqrt(float(sel.sum())) * 0.018)
+    c = np.clip(casters, 0, 1)
+    n = max(2, int(round(reach)))
+    band = np.zeros_like(c)
+    for j in range(1, n + 1):
+        f = (1.0 - j / (n + 1.0)) ** 0.6
+        band = np.maximum(band, shift(c, light_dir[0] * j, light_dir[1] * j) * f)
+    # a drawn shape: smooth, then a hard edge; the wedge narrows where the line thins at its ends
+    band = N.smoothstep(0.32, 0.5, gauss(band, max(1.0, reach * 0.25)))
+    L = N.luminance(rgb)
+    top = float(np.percentile(L[sel], 75))
+    lit = N.smoothstep(top * 0.8, top * 0.9, L)
+    wedge = band * sk * lit * float(strength)
+    ratio = np.array(SKIN_SHADOW, np.float32)
+    out = rgb * (1 - wedge[..., None] * (1 - ratio))
+    return out.astype(np.float32), wedge.astype(np.float32)
 
 
 # hair in the reference manhwa style: the design colour lit, one hard shadow tone (darker, a little cooler

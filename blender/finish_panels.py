@@ -4,7 +4,7 @@
 
 request.json: {"panels": [{"index": 1, "redraw": "<AI redraw png>", "lines": "<Blender lines png|null>",
 "out": "<folder>",
-"cast": "<all-characters mask png|null>", "linesFull": "<the set's 3D line art>", "albedo": "<flat-colour render>", "tone": "<Blender render png: lime stains the redraw adds are painted out>", "skins": [{"file": "<one character's skin mask png>", "mask": "<their whole mask png>", "tone": [r, g, b]}]}],
+"cast": "<all-characters mask png|null>", "linesFull": "<the set's 3D line art>", "albedo": "<flat-colour render>", "tone": "<Blender render png: lime stains the redraw adds are painted out>", "muscleLines": "<drawn anatomy png: alpha lines, red the shadow-casting ones>", "skins": [{"file": "<one character's skin mask png>", "mask": "<their whole mask png>", "tone": [r, g, b]}]}],
 "lineWeight": 0.85, "saturation": 1.12}
 Each "skins" entry may also carry "hair" (that character's hair mask png) and "hairTone" ([r, g, b]; by default
 the hair's colour in Blender's flat-colour render): the hair is recoloured as cel shading in that colour.
@@ -97,7 +97,15 @@ def finish(panel, opts):
             skin_all = m if skin_all is None else np.maximum(skin_all, m)
     weight, detail = F.shot_ink(panel.get("shot"), float(opts.get("lineWeight", 0.85)))
     ink = F.ink(rgb, contour, weight=weight, cast=cast, scene_lines=scene_lines, cast_detail=detail,
-                hair_lines=hair_lines, skin=skin_all)
+                hair_lines=hair_lines, skin=skin_all, trust_lines=bool(opts.get("inkFromBlender", True)))
+    # drawn anatomy from the 3D body (muscle_lines.py): inked on the characters whatever the painting did
+    muscle, casters = None, None
+    if panel.get("muscleLines") and Path(panel["muscleLines"]).exists():
+        ml = read_png(panel["muscleLines"])
+        if ml.shape[:2] == rgb.shape[:2]:
+            muscle, casters = ml[..., 3], ml[..., 0] * ml[..., 3]
+            inside = np.clip(F.gauss(np.clip(cast, 0, 1), 2.0) * 2.0, 0, 1) if cast is not None else 1.0
+            ink = np.maximum(ink, muscle * inside)
     colour = F.clean_colour(rgb, saturation=float(opts.get("saturation", 1.12)))
     colour = F.clean_background(colour, cast)
     albedo = None
@@ -128,6 +136,11 @@ def finish(panel, opts):
             colour, wgt = F.skin_cel(colour, m, sk["tone"], body=gray(sk.get("mask"), rgb.shape), light=light_pass,
                                      detail=0.12 if light_pass is not None else 0.08)
             skin_px += float((wgt > 0.5).mean())
+    # cel shadow planes along the muscle separations, on the side of the light
+    muscle_px = 0.0
+    if casters is not None and skin_all is not None and opts.get("muscleShade", True):
+        colour, wedge = F.muscle_shade(colour, casters, skin_all, F.light_direction(light_pass, cast))
+        muscle_px = float((wedge > 0.5).mean())
     hair_px = 0.0
     for sk in panel.get("skins") or []:
         hm = gray(sk.get("hair"), rgb.shape)
@@ -204,7 +217,7 @@ def finish(panel, opts):
     return {"index": panel["index"], **{k: str(v) for k, v in files.items()},
             "inkCoverage": round(float((ink > 0.5).mean()), 4), "skinCoverage": round(skin_px, 4),
             "hairCoverage": round(hair_px, 4), "flatColours": flat_colours,
-            "stains": round(stained, 4), "tone": tone, "solidBlacks": round(solid_px, 4), "drawnHair": drawn,
+            "stains": round(stained, 4), "muscleShade": round(muscle_px, 4), "tone": tone, "solidBlacks": round(solid_px, 4), "drawnHair": drawn,
             **({"score": verdict["score"], "notes": verdict["notes"]} if verdict else {})}
 
 

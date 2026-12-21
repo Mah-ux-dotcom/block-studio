@@ -393,7 +393,7 @@ async function kritaRedraw(context:DriverContext){
   await writeJson(freq,{lineWeight:Number(o.redrawLineWeight)||0.85,saturation:1.12,panels:doc.panels.filter(x=>x.redraw).map(x=>({index:x.index,redraw:x.redraw,
    lines:x.blender?.lines??null,out:path.join(finDir,"panel-"+String(x.index).padStart(2,"0")),
    // the characters' mask (cleaner background ink, bold outline) and each one's skin in their tone
-   cast:x.mask??null,tone:x.blender?.tone??null,albedo:x.albedo??null,linesFull:x.linesFull??null,hairLines:x.hairLines??null,shot:x.shot??null,skins:(x.masks||[]).filter(m=>m.skin).map(m=>{const hd=(x.heads||[]).find(h=>h.name===m.name&&h.visible!==false);
+   cast:x.mask??null,tone:x.blender?.tone??null,albedo:x.albedo??null,linesFull:x.linesFull??null,hairLines:x.hairLines??null,muscleLines:x.muscleLines??null,shot:x.shot??null,skins:(x.masks||[]).filter(m=>m.skin).map(m=>{const hd=(x.heads||[]).find(h=>h.name===m.name&&h.visible!==false);
     return {file:m.skin,mask:m.file,hair:m.hair??null,tone:skinColour(skinTone[m.name]),name:m.name,look:hairLook[m.name]??null,
      // the head's centre and mouth (panel shares, x right and y down) place the crown and size for drawn hair
      ...(hd&&typeof hd.mouthX==="number"&&typeof hd.mouthY==="number"?{head:[hd.x,hd.y],mouth:[hd.mouthX,hd.mouthY]}:{})};})}))});

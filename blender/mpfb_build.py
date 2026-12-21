@@ -756,6 +756,9 @@ def build(spec: dict, output_dir: str, options: dict | None = None) -> dict:
         rig = mp.HumanService.add_builtin_rig(basemesh, rig_name)
         if rig is None:
             raise RuntimeError(f"Built-in rig '{rig_name}' was not found.")
+        # how much anatomy the drawn line art shows (muscle_lines.py reads these in the scene)
+        rig["bt_muscle"] = float(macros["muscle"] if not (base and base.get("file")) else m)
+        rig["bt_gender"] = "female" if spec.get("gender") == "female" else "male"
         st["details"] = {"rig": rig.name, "bones": len(rig.data.bones), "note": "Rig added before mesh assets."}
 
     with Stage(report, "comic_face") as st:
@@ -764,7 +767,9 @@ def build(spec: dict, output_dir: str, options: dict | None = None) -> dict:
         if spec.get("sculpt") in ("manhwa", "manga", "comic") and options.get("comicFace", True) is not False:
             import face_sculpt
             st["details"] = face_sculpt.apply(basemesh, jaw=(spec.get("face") or {}).get("jaw"),
-                                              strength=float(spec.get("faceSculpt", 1.0)))
+                                              strength=float(spec.get("faceSculpt", 1.0)),
+                                              neck=(spec.get("face") or {}).get("neck"),
+                                              female=spec.get("gender") == "female")
         else:
             st["status"] = "skipped"
 

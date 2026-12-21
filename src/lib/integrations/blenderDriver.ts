@@ -149,11 +149,11 @@ export interface PanelEntry{index:number;lines:string|null;tone:string;flat:stri
  /** Blender's character mask and one mask per character (manga/manhwa shots) */
  mask?:string;masks?:{name:string;file:string;skin?:string;hair?:string;coverage?:number}[];
  /** the flat-colour (albedo) render and the full line art, set included (manhwa) */
- albedo?:string;linesFull?:string;hairLines?:string;strokes?:string;vanishing?:{axis:string;x:number;y:number}[];
+ albedo?:string;linesFull?:string;hairLines?:string;muscleLines?:string;strokes?:string;vanishing?:{axis:string;x:number;y:number}[];
  location?:string;timeOfDay?:string;interior?:boolean;
  /** krita.redraw: the redrawn art (used by pages.compose instead of tone) and the Blender originals. */
  redraw?:string;redrawKeepLines?:boolean;blender?:{tone:string;lines:string|null}}
-type ShotOut={file:string;tone?:string;lines?:string|null;flat?:string;shot?:string;heads?:PanelHead[];line?:{speaker:string;text:string;kind?:string};caption?:string;sfx?:string;motion?:boolean;style?:string;render?:string;mood?:string;mask?:string;masks?:{name:string;file:string;skin?:string;hair?:string;coverage?:number}[];albedo?:string;linesFull?:string;hairLines?:string;strokes?:string;vanishing?:{axis:string;x:number;y:number}[]};
+type ShotOut={file:string;tone?:string;lines?:string|null;flat?:string;shot?:string;heads?:PanelHead[];line?:{speaker:string;text:string;kind?:string};caption?:string;sfx?:string;motion?:boolean;style?:string;render?:string;mood?:string;mask?:string;masks?:{name:string;file:string;skin?:string;hair?:string;coverage?:number}[];albedo?:string;linesFull?:string;hairLines?:string;muscleLines?:string;strokes?:string;vanishing?:{axis:string;x:number;y:number}[]};
 async function appendPanels(context:DriverContext,shots:ShotOut[],where:{location?:string;timeOfDay?:string;interior?:boolean}={}){
  const dir=await ensureDir(path.join(context.workspace,"panels"));
  const manifest=path.join(dir,"panels.json");
@@ -165,7 +165,7 @@ async function appendPanels(context:DriverContext,shots:ShotOut[],where:{locatio
  const fresh:PanelEntry[]=[];
  for(const s of shots)fresh.push({index:0,lines:s.lines??null,tone:s.tone||s.file,flat:s.flat||s.file,scene,
   ...(s.shot?{shot:s.shot}:{}),...(s.heads?{heads:s.heads}:{}),...(s.line?{line:s.line}:{}),
-  ...(s.style?{style:s.style}:{}),...(s.render?{render:s.render}:{}),...(s.mood?{mood:s.mood}:{}),...(s.mask?{mask:s.mask}:{}),...(s.masks?{masks:s.masks}:{}),...(s.albedo?{albedo:s.albedo}:{}),...(s.linesFull?{linesFull:s.linesFull}:{}),...(s.hairLines?{hairLines:s.hairLines}:{}),...(s.strokes?{strokes:s.strokes}:{}),...(s.vanishing?.length?{vanishing:s.vanishing}:{}),
+  ...(s.style?{style:s.style}:{}),...(s.render?{render:s.render}:{}),...(s.mood?{mood:s.mood}:{}),...(s.mask?{mask:s.mask}:{}),...(s.masks?{masks:s.masks}:{}),...(s.albedo?{albedo:s.albedo}:{}),...(s.linesFull?{linesFull:s.linesFull}:{}),...(s.hairLines?{hairLines:s.hairLines}:{}),...(s.muscleLines?{muscleLines:s.muscleLines}:{}),...(s.strokes?{strokes:s.strokes}:{}),...(s.vanishing?.length?{vanishing:s.vanishing}:{}),
   ...(s.caption?{caption:s.caption}:{}),...(s.sfx?{sfx:s.sfx}:{}),...(s.motion?{motion:true}:{}),...where});
  const insertAt=at<0?kept.length:at; // every panel before the first old one belongs to another step
  cur.panels=[...kept.slice(0,insertAt),...fresh,...kept.slice(insertAt)];

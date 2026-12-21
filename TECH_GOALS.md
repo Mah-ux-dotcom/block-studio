@@ -51,7 +51,7 @@ every angle.
 | Nose and mouth | nose long and narrow, mouth small |
 | Neck, lean or balanced | long, 0.55 to 0.7 of head width |
 | Neck, big | thick, at most the head's width |
-| Shoulders, balanced | 1.9 to 2.1 head heights wide (lean 1.8 to 1.9; big 2.3 to 2.6) |
+| Shoulders, balanced | 2.0 to 2.3 head heights wide (lean 1.9 to 2.1; big 2.4 to 2.8). The classic ideal man is about 2, a heroic build 2.3 to 2.5 |
 | Legs | crotch at or below half the height |
 | Women | the same face rules, softer jaw, slimmer neck and shoulders |
 
@@ -130,7 +130,7 @@ it never decides shapes, faces or lines.
 
 | Goal | Status |
 |---|---|
-| 1. Manhwa base model | **In progress** |
+| 1. Manhwa base model | **In progress**: head size and eye line done and measured (`measure_character.py`); next the face design, neck, lean shoulders, height |
 | 2. Line art from 3D | Started (muscle lines and Blender inking in the code) |
 | 3. Model sheets | Not started |
 | 4. Drawing guide layer | Not started (perspective rulers already done) |

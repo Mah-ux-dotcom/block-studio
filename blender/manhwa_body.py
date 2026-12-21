@@ -1,0 +1,157 @@
+"""The manhwa base proportions on an MPFB body (runs inside Blender, before the rig is added).
+
+TECH_GOALS.md goal 1: every character is built to the same drawn proportions. MPFB makes realistic
+people: their heads are small for a drawn figure (nearly 10 heads tall where manhwa men are 8 to
+8.5) and the eyes sit above the middle of the head. This stage adds the shape key
+"BT_ManhwaProportions": the head sized so the body is the target number of heads tall for its body
+type (proportion_logic.AIM), and the eye line moved to the middle of the head.
+
+It runs before the rig, so MPFB places the skeleton on the new shape, and the eyes, teeth, brows
+and hair (fitted to the base mesh's helpers) follow it. The head region is found from the mesh's
+own landmark cubes (eyes, jaw, skull base), so it works for every character.
+"""
+from __future__ import annotations
+
+import numpy as np
+
+import face_logic as FL
+import proportion_logic as PL
+
+JOINTS = ("joint-l-eye", "joint-r-eye", "joint-jaw", "joint-mouth", "joint-neck", "joint-head", "joint-head-2",
+          "joint-l-shoulder", "joint-r-shoulder")
+
+
+def _weights(obj, names):
+    idx = {obj.vertex_groups[n].index: n for n in names if obj.vertex_groups.get(n) is not None}
+    out = {n: np.zeros(len(obj.data.vertices)) for n in names}
+    for v in obj.data.vertices:
+        for ge in v.groups:
+            n = idx.get(ge.group)
+            if n is not None:
+                out[n][v.index] = ge.weight
+    return out
+
+
+def _rest(obj):
+    import bpy  # type: ignore
+    saved = [(m, m.show_viewport) for m in obj.modifiers]
+    for m, _ in saved:
+        m.show_viewport = False
+    try:
+        dg = bpy.context.evaluated_depsgraph_get()
+        ev = obj.evaluated_get(dg)
+        me = ev.to_mesh()
+        V = np.empty(len(me.vertices) * 3)
+        me.vertices.foreach_get("co", V)
+        ev.to_mesh_clear()
+    finally:
+        for m, vis in saved:
+            m.show_viewport = vis
+    return V.reshape(-1, 3)
+
+
+def head_weight(V, fr, chin_z, crown_z):
+    """How much each vertex moves with the head (0..1): all of the head above the chin, fading out
+    down the neck, nothing at the shoulders. Helpers and landmark cubes in the head move with it."""
+    H = crown_z - chin_z
+    a, f, z = fr.local(V)
+    w = FL.smoothstep(chin_z - 0.42 * H, chin_z - 0.04 * H, z)
+    near = np.abs(a) < 0.95 * H     # the head and neck column, not the shoulders beside it
+    return np.where(near, w, 0.0)
+
+
+def shoulder_fit(basemesh, mp, body, shoulder_z, want, steps=9):
+    """Shoulder width to `want` (metres across the deltoids) with MPFB's own shoulder-distance targets:
+    their weight is searched (bisection) and kept. Returns the weight (-1..1, + = wider) and width."""
+    import os
+    root = mp.LocationService.get_mpfb_data("targets")
+    keys = []
+    for name in ("measure-shoulder-dist-incr", "measure-shoulder-dist-decr"):
+        path = os.path.join(root, "torso", name + ".target.gz")
+        if not os.path.exists(path):
+            return None, None
+        keys.append(mp.TargetService.load_target(basemesh, path, weight=0.0, name="BT_" + name))
+    incr, decr = keys
+
+    def width(t):
+        incr.value, decr.value = max(t, 0.0), max(-t, 0.0)
+        V = _rest(basemesh)
+        band = body & (V[:, 2] > shoulder_z[0]) & (V[:, 2] < shoulder_z[1])
+        return float(np.ptp(V[band, 0])) if band.any() else 0.0
+
+    lo, hi = -1.0, 1.0
+    if width(hi) <= want:
+        t = hi
+    elif width(lo) >= want:
+        t = lo
+    else:
+        for _ in range(steps):
+            mid = (lo + hi) / 2
+            if width(mid) < want:
+                lo = mid
+            else:
+                hi = mid
+        t = (lo + hi) / 2
+    return round(t, 3), width(t)
+
+
+def apply(basemesh, spec, mp=None):
+    """Adds the BT_ManhwaProportions shape key (and sets MPFB's shoulder targets when `mp` is given).
+    Returns a report dict."""
+    V = _rest(basemesh)
+    if len(V) != len(basemesh.data.vertices):
+        return {"skipped": "mesh and evaluated mesh differ"}
+    g = _weights(basemesh, list(JOINTS) + ["body", "ears", "scalp", "HelperGeometry", "JointCubes"])
+    if any(not (g[j] > 0.5).any() for j in JOINTS[:5]) or not (g["body"] > 0.5).any():
+        return {"skipped": "landmark groups missing"}
+    body = g["body"] > 0.5
+    c = {j: V[g[j] > 0.5].mean(0) for j in JOINTS if (g[j] > 0.5).any()}
+    fr = FL.Frame(c["joint-l-eye"], c["joint-r-eye"], c["joint-jaw"], c["joint-mouth"], c["joint-neck"])
+    skull = c.get("joint-head", c["joint-mouth"])
+    # the face region for finding the chin: body skin above the neck joint, in front, no ears or scalp
+    face_w = body * (V[:, 2] > c["joint-neck"][2]) * (1 - np.clip(g["ears"] + g["scalp"], 0, 1))
+    fr = FL.find_chin(V, face_w, fr)
+    chin_z = float(fr.chin[2])
+    head_sel = body & (V[:, 2] > chin_z) & (np.abs(fr.local(V)[0]) < (fr.eyes[2] - chin_z) * 2.0)
+    crown_z = float(V[head_sel, 2].max())
+    height = float(V[body, 2].max() - V[body, 2].min())
+    kind = PL.body_type(spec)
+    heads = PL.AIM[kind]["heads_tall"]
+    report = {}
+    # shoulders first, in heads of the finished figure (height / heads)
+    if mp is not None and "joint-l-shoulder" in c and "joint-r-shoulder" in c:
+        shz = float((c["joint-l-shoulder"][2] + c["joint-r-shoulder"][2]) / 2)
+        H_goal = height / heads
+        t, wd = shoulder_fit(basemesh, mp, body, (shz - 0.1 * H_goal, shz + 0.25 * H_goal),
+                             PL.AIM_SHOULDERS[kind] * H_goal)
+        if t is not None:
+            report["shoulder_target"] = t
+            report["shoulders_heads"] = round(wd / H_goal, 3)
+            V = _rest(basemesh)
+    w = head_weight(V, fr, chin_z, crown_z)
+    H = crown_z - chin_z
+    pivot = np.array([fr.eyes[0], float(skull[1]), chin_z - 0.25 * H])
+    D, info = PL.head_fit(V, w, pivot, float(fr.eyes[2]), chin_z, crown_z, height, heads=heads)
+    # keep the character's height: the bigger head raised the crown, so the whole figure is scaled back
+    # about the floor (proportions unchanged)
+    P = V + D
+    bottom = float(V[body, 2].min())
+    new_h = float(P[body, 2].max()) - bottom
+    if new_h > 0:
+        cs = height / new_h
+        origin = np.array([0.0, 0.0, bottom])
+        P = origin + (P - origin) * cs
+        info["height_kept"] = round(cs, 4)
+    D = P - V
+    keys = basemesh.data.shape_keys
+    if keys is None:
+        basemesh.shape_key_add(name="Basis", from_mix=False)
+        keys = basemesh.data.shape_keys
+    basis = keys.key_blocks[0]
+    co = np.empty(len(basis.data) * 3)
+    basis.data.foreach_get("co", co)
+    key = basemesh.shape_key_add(name="BT_ManhwaProportions", from_mix=False)
+    key.data.foreach_set("co", (co.reshape(-1, 3) + D).ravel())
+    key.value = 1.0
+    return {"body_type": kind, "heads_target": heads, "heads_before": round(height / H, 2),
+            "eye_line_before": round((crown_z - float(fr.eyes[2])) / H, 3), **report, **info}

@@ -127,14 +127,13 @@ _SHARP_FACE = [("chin/chin-prominent-incr", 0.5), ("chin/chin-width-decr", 0.45)
                ("eyes/l-eye-corner2-up", 0.4), ("eyes/r-eye-corner2-up", 0.4)]
 # Manhwa figures are about 8-8.5 heads tall with long legs (a real adult is ~7.3): a smaller head and
 # longer upper and lower legs. The height fit runs before these, so they also make the figure taller.
-_TALL_FIGURE = [("head/head-scale-vert-decr", 0.8), ("head/head-scale-horiz-decr", 0.6),
-                ("head/head-scale-depth-decr", 0.6),
-                ("legs/l-upperleg-scale-vert-incr", 1.0), ("legs/r-upperleg-scale-vert-incr", 1.0),
+# (the head's size is not set here: manhwa_body.py sizes it exactly to the heads-tall target)
+_TALL_FIGURE = [("legs/l-upperleg-scale-vert-incr", 1.0), ("legs/r-upperleg-scale-vert-incr", 1.0),
                 ("legs/l-lowerleg-scale-vert-incr", 1.0), ("legs/r-lowerleg-scale-vert-incr", 1.0)]
 COMIC_SCULPT = {
     "male": _SHARP_FACE + _TALL_FIGURE + [("eyes/l-eye-height2-decr", 0.35), ("eyes/r-eye-height2-decr", 0.35),
                            ("eyebrows/eyebrows-angle-down", 0.4), ("eyebrows/eyebrows-trans-down", 0.3),
-                           ("torso/measure-shoulder-dist-incr", 0.6), ("torso/torso-vshape-incr", 0.6),
+                           ("torso/torso-vshape-incr", 0.6),
                            ("torso/measure-napetowaist-dist-incr", 0.25)],
     "female": _SHARP_FACE + _TALL_FIGURE + [("eyes/l-eye-scale-incr", 0.35), ("eyes/r-eye-scale-incr", 0.35),
                              ("torso/measure-napetowaist-dist-incr", 0.2)],

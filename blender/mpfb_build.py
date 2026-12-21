@@ -752,6 +752,15 @@ def build(spec: dict, output_dir: str, options: dict | None = None) -> dict:
         st["details"] = {"applied": applied, "sculpt": spec.get("sculpt") or "none", "face": spec.get("face") or {},
                          "face_targets": len(face)}
 
+    with Stage(report, "manhwa_proportions") as st:
+        # the drawn figure's head size and eye line (TECH_GOALS.md goal 1), before the rig so the
+        # skeleton and the fitted eyes, teeth and hair follow the new shape
+        if spec.get("sculpt") in ("manhwa", "manga", "comic") and options.get("manhwaProportions", True) is not False:
+            import manhwa_body
+            st["details"] = manhwa_body.apply(basemesh, spec, mp=mp)
+        else:
+            st["status"] = "skipped"
+
     with Stage(report, "rig") as st:
         rig = mp.HumanService.add_builtin_rig(basemesh, rig_name)
         if rig is None:

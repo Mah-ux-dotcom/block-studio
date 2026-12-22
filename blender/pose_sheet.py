@@ -49,6 +49,7 @@ tiles = []
 for name in names:
     PZ.restore_pose(rig, saved)
     PZ.apply_pose(rig, name)
+    print("POSE", name, rig.get("bt_last_pose"))
     bpy.context.view_layer.update()
     dg = bpy.context.evaluated_depsgraph_get()
     zs = []
@@ -58,7 +59,7 @@ for name in names:
     top, bot = max(zs), min(zs)
     H = top - bot
     cam.data.ortho_scale = H * 1.15
-    for yaw in (0, 35):
+    for yaw in (0, 35, 90):
         a = math.radians(yaw)
         focus = Vector((0, 0, bot + H / 2))
         cam.location = focus + Vector((math.sin(a) * 10, -math.cos(a) * 10, 0))
@@ -76,14 +77,17 @@ for _n, _y, p in tiles:
     imgs.append(a)
     bpy.data.images.remove(im)
     os.remove(p)
-cols = len(imgs)
+views = 3
+rows = len(imgs) // views
 h, w = imgs[0].shape[:2]
-sheet = np.ones((h, w * cols, 4), np.float32)
+sheet = np.ones((h * rows, w * views, 4), np.float32)
 for i, a in enumerate(imgs):
-    sheet[:, i * w:(i + 1) * w] = a
-img = bpy.data.images.new("sheet", w * cols, h, alpha=True)
+    r, c = divmod(i, views)
+    y0 = (rows - 1 - r) * h            # Blender images start at the bottom row
+    sheet[y0:y0 + h, c * w:(c + 1) * w] = a
+img = bpy.data.images.new("sheet", w * views, h * rows, alpha=True)
 img.pixels = sheet.ravel().tolist()
 img.filepath_raw = out
 img.file_format = "PNG"
 img.save()
-print("POSE_SHEET", out, [t[0] for t in tiles[::2]])
+print("POSE_SHEET", out, [t[0] for t in tiles[::3]])

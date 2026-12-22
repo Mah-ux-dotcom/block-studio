@@ -15,8 +15,9 @@ SHOT_POSES = {
     "standing": [],
     # both arms up over the head (cheering, chanting, surrender)
     "arms_raised": [("upperarm01.L", (0.38, 0.05, 1.0)), ("lowerarm01.L", (0.22, 0.0, 1.0))],
-    # one fist punched up (a chanting crowd mixes this with arms_raised)
-    "fist_raised": [("upperarm01.R", (-0.25, 0.0, 1.0)), ("lowerarm01.R", (-0.08, -0.05, 1.0)),
+    # one fist pumped up: the upper arm out and up past the shoulder, the elbow bent, the forearm
+    # upright with the fist over it (a chanting crowd mixes this with arms_raised)
+    "fist_raised": [("upperarm01.R", (-0.8, -0.15, 0.42)), ("lowerarm01.R", (-0.12, -0.2, 1.0)),
                     ("upperarm01.L", (0.28, 0.04, -1.0)), ("lowerarm01.L", (0.12, -0.12, -1.0))],
     # palms brought together in front of the chest
     "clap": [("upperarm01.L", (0.2, -0.85, -0.45)), ("lowerarm01.L", (-0.8, -0.6, 0.1))],
@@ -28,6 +29,10 @@ SHOT_POSES = {
     # a fighting guard: fists up in front of the face
     "guard": [("upperarm01.L", (0.35, -0.5, -0.8)), ("lowerarm01.L", (-0.35, -0.7, 0.6))],
 }
+
+
+# hands closed into fists in these poses (sides as given in the pose; .L entries mirrored)
+FISTS = {"fist_raised": (".R",), "guard": (".L", ".R")}
 
 
 def mirror(bone, d):
@@ -65,6 +70,11 @@ def restore_pose(rig, saved):
         pb = rig.pose.bones.get(name)
         if pb is not None:
             pb.matrix_basis = m
+    import bpy  # type: ignore
+    for o in bpy.data.objects:   # the biceps relax with the arms
+        sk = o.data.shape_keys if o.type == "MESH" else None
+        if sk and sk.key_blocks.get("BT_flex"):
+            sk.key_blocks["BT_flex"].value = 0.0
 
 
 SKIP_SMOOTH = ("hair", "brow", "lash", "eye", "teeth", "tongue")
@@ -84,21 +94,30 @@ def deform_meshes(rig):
 def clean_deform(rig):
     """Bend joints the way a figure drawing would: no pinched elbows, no wrung-towel forearms, no
     collapsing shoulders. On every skin and clothing mesh the skeleton moves:
-    - the skeleton keeps volume at the joints (dual quaternions);
+    - plain linear skinning: dual quaternions were tried and balloon the shoulder into a wing when an
+      arm goes overhead (tested 2026-12-22 on MPFB and imported bodies), so they stay off;
     - a corrective smooth, bound in the rest pose, irons out the dents and lumps bending leaves,
       without blurring the character's own shape (it only smooths what the pose changed).
     Done once per character; any shot pose then uses it."""
     import bpy  # type: ignore
-    if rig.get("bt_clean_deform"):
-        return 0
     meshes = deform_meshes(rig)
+
+    def ready(o):
+        cs = o.modifiers.get("BT_CleanBend")
+        skip = any(k in o.name.lower() for k in SKIP_SMOOTH) or len(o.data.vertices) < 200
+        return skip or (cs is not None and cs.is_bind)
+
+    # every mesh is checked, not a flag on the rig: a mesh copied in a scene (crowds, render passes)
+    # keeps the modifier but loses its rest-pose binding
+    if rig.get("bt_clean_deform") == 2 and all(ready(o) for o in meshes):
+        return 0
     keep = rig.data.pose_position
     rig.data.pose_position = "REST"
     bpy.context.view_layer.update()
     done = 0
     for o in meshes:
         arm = next(m for m in o.modifiers if m.type == "ARMATURE" and m.object == rig)
-        arm.use_deform_preserve_volume = True
+        arm.use_deform_preserve_volume = False
         if any(k in o.name.lower() for k in SKIP_SMOOTH) or len(o.data.vertices) < 200:
             continue
         cs = o.modifiers.get("BT_CleanBend") or o.modifiers.new("BT_CleanBend", "CORRECTIVE_SMOOTH")
@@ -116,7 +135,7 @@ def clean_deform(rig):
             bpy.ops.object.correctivesmooth_bind(modifier=cs.name)
         done += 1
     rig.data.pose_position = keep
-    rig["bt_clean_deform"] = 1
+    rig["bt_clean_deform"] = 2
     bpy.context.view_layer.update()
     return done
 
@@ -266,6 +285,239 @@ def clear_arms(rig, shrink=0.9, steps=24):
     return turned
 
 
+# --- the shoulder girdle and the arm's own muscles respond to the pose -----------------------------
+# An arm is not a hinge on the side of the torso. Raising it past about 30 degrees rotates the shoulder
+# blade and lifts the collarbone (roughly one degree of girdle for every two of the arm, the
+# "scapulohumeral rhythm"); reaching forward or across slides the shoulder blade forward around the
+# ribs (protraction), pulling the arms back draws it in. Bending the elbow shortens and thickens the
+# biceps. These are applied for every pose, from the pose's own arm directions.
+
+def girdle_turns(d):
+    """(elevation, protraction) in degrees of the collarbone for an upper-arm direction d in the
+    character's frame (x out to its side, -y forward, z up), for the .L side. Pure maths."""
+    dx, dy, dz = d
+    n = (dx * dx + dy * dy + dz * dz) ** 0.5 or 1.0
+    dx, dy, dz = dx / n, dy / n, dz / n
+    raise_deg = math.degrees(math.acos(max(-1.0, min(1.0, -dz))))     # 0 hanging down, 180 straight up
+    elevation = min(32.0, max(0.0, raise_deg - 30.0) / 3.0)
+    forward = max(0.0, -dy)
+    across = max(0.0, -dx)                                             # pointing toward the other side
+    protraction = min(22.0, 14.0 * forward + 18.0 * across) - min(10.0, 10.0 * max(0.0, dy))
+    return elevation, protraction
+
+
+def _turn_about(pb, axis, deg):
+    """Rotate a pose bone about its head, around an armature-space axis."""
+    from mathutils import Matrix, Vector  # type: ignore
+    if abs(deg) < 0.05 or Vector(axis).length < 1e-6:
+        return
+    h = pb.head.copy()
+    pb.matrix = Matrix.Translation(h) @ Matrix.Rotation(math.radians(deg), 4, Vector(axis).normalized()) \
+        @ Matrix.Translation(-h) @ pb.matrix
+
+
+GIRDLE_SHARE = {"clavicle": 0.35, "shoulder01": 0.65}   # where the girdle's turn happens, by bone
+
+
+def move_girdle(rig, side, d, share=None):
+    """Turn the shoulder girdle for the arm direction d (character frame, .L-side numbers mirrored
+    for .R). Most of the lift happens at its outer end (the shoulder blade rotating up, `shoulder01`
+    on MPFB rigs), the rest at the collarbone's root, so the arm's pivot rises without hunching the
+    trapezius. A rig with only a collarbone turns it alone. Returns (elevation, protraction)."""
+    import bpy  # type: ignore
+    from mathutils import Vector  # type: ignore
+    share = dict(share or GIRDLE_SHARE)
+    bones = [(rig.pose.bones.get(n + side), w) for n, w in share.items()]
+    bones = [(pb, w) for pb, w in bones if pb is not None]
+    if not bones:
+        return None
+    total = sum(w for _pb, w in bones)
+    sx = 1.0 if side == ".L" else -1.0
+    elev, prot = girdle_turns((d[0] * sx, d[1], d[2]))
+    up, fwd = Vector((0, 0, 1)), Vector((0, -1, 0))
+    for pb, w in bones:   # root first: the collarbone, then the shoulder blade on it
+        bpy.context.view_layer.update()
+        c = (pb.tail - pb.head).normalized()             # armature space = character frame
+        _turn_about(pb, c.cross(up), elev * w / total)
+        bpy.context.view_layer.update()
+        c = (pb.tail - pb.head).normalized()
+        _turn_about(pb, c.cross(fwd), prot * w / total)
+    bpy.context.view_layer.update()
+    return round(elev, 1), round(prot, 1)
+
+
+def palm_turn(rig, side):
+    """Turn the forearm's twist so the palm faces the way a raised or reaching arm holds it: the
+    thumb side up/forward rather than the rest pose's palm-forward twist carried up with the arm.
+    Uses the forearm twist bone (lowerarm02) where the rig has one."""
+    import bpy  # type: ignore
+    from mathutils import Vector  # type: ignore
+    tw = rig.pose.bones.get("lowerarm02" + side)
+    index, pinky = rig.pose.bones.get("finger2-1" + side), rig.pose.bones.get("finger5-1" + side)
+    up = rig.pose.bones.get("upperarm01" + side)
+    if tw is None or index is None or pinky is None or up is None:
+        return None
+    bpy.context.view_layer.update()
+    arm = (up.tail - up.head).normalized()
+    if arm.z < 0.2:                                            # only for arms raised above the shoulder
+        return None
+    axis = (tw.tail - tw.head).normalized()
+    # wanted: the knuckle line (index -> little finger) pointing back, away from the face's view, so
+    # the palm faces inward toward the head and the thumb side faces forward
+    want = Vector((0, 1, 0))
+    want = (want - axis * want.dot(axis))
+    if want.length < 1e-4:
+        return None
+    want.normalize()
+
+    def misaim():
+        k = pinky.head - index.head
+        k = (k - axis * k.dot(axis)).normalized()
+        return k.angle(want)
+
+    base = tw.matrix.copy()
+    best = (misaim(), 0)
+    for deg in range(-90, 91, 10):
+        tw.matrix = base
+        _turn_about(tw, axis, deg)
+        bpy.context.view_layer.update()
+        best = min(best, (misaim(), deg))
+    tw.matrix = base
+    _turn_about(tw, axis, best[1] * 0.8)
+    bpy.context.view_layer.update()
+    return best[1]
+
+
+def make_fist(rig, side):
+    """Close a hand into a fist: every finger curled hard at all three knuckles (more toward the
+    little finger), the thumb laid across the index finger. The curl direction is the one the
+    build's relaxed hand already uses. A rig without finger bones keeps its hand as it is."""
+    import mpfb_build as MB
+    pbs = [rig.pose.bones.get(f"finger{f}-{j}{side}") for f in (2, 3, 4, 5) for j in (1, 2, 3)]
+    if any(pb is None for pb in pbs):
+        return None
+    mid = rig.pose.bones[f"finger3-2{side}"]
+    e = mid.matrix_basis.to_euler("XYZ").x
+    sign = 1.0 if e >= 0 else -1.0
+    target = {1: 72, 2: 95, 3: 62}
+    for f in (2, 3, 4, 5):
+        for j in (1, 2, 3):
+            pb = rig.pose.bones[f"finger{f}-{j}{side}"]
+            now = math.degrees(pb.matrix_basis.to_euler("XYZ").x)
+            MB._turn_local(rig, pb, "X", sign * (target[j] + (f - 2) * 3) - now)
+    thumb = MB.tuck_thumb(rig, side, share=0.95, limit=60)
+    return {"curl_sign": sign, "thumb": thumb}
+
+
+def _rest_coords(o):
+    """Mesh-space rest coordinates with the mesh's active shape keys mixed in (N x 3)."""
+    import numpy as np
+    n = len(o.data.vertices)
+    co = np.empty(n * 3, np.float32)
+    o.data.vertices.foreach_get("co", co)
+    co = co.reshape(-1, 3)
+    sk = o.data.shape_keys
+    if sk is None:
+        return co
+    basis = np.empty(n * 3, np.float32)
+    sk.reference_key.data.foreach_get("co", basis)
+    basis = basis.reshape(-1, 3)
+    out = basis.copy()
+    for kb in sk.key_blocks:
+        if kb == sk.reference_key or kb.mute or kb.value == 0 or kb.name == "BT_flex":
+            continue
+        k = np.empty(n * 3, np.float32)
+        kb.data.foreach_get("co", k)
+        out += kb.value * (k.reshape(-1, 3) - basis)
+    return out
+
+
+def flex_arms(rig):
+    """Bend the elbow, the biceps bunches up: a pose-driven bulge on the side the forearm folds to,
+    peaking a little past the middle of the upper arm, as big as the bend and the build's muscle.
+    Written into one shape key, BT_flex, rebuilt for every pose (0 when the arms are straight)."""
+    import bpy  # type: ignore
+    import numpy as np
+    from mathutils import Vector  # type: ignore
+    muscle = float(rig.get("bt_muscle", 0.5))
+    bpy.context.view_layer.update()
+    sides = {}
+    for s in (".L", ".R"):
+        up, lo = rig.pose.bones.get("upperarm01" + s), rig.pose.bones.get("lowerarm01" + s)
+        wr = rig.pose.bones.get("wrist" + s)
+        if not (up and lo and wr):
+            continue
+        u = (lo.head - up.head).normalized()
+        f = (wr.head - lo.head).normalized()
+        bend = math.degrees(u.angle(f))
+        amount = max(0.0, min(1.0, (bend - 15.0) / 95.0))
+        if amount <= 0:
+            continue
+        # the fold direction, in the upper arm's rest frame (armature space)
+        rb = rig.data.bones["upperarm01" + s]
+        R = up.matrix.to_3x3() @ rb.matrix_local.to_3x3().inverted()
+        fr = R.inverted() @ f
+        ua = (rig.data.bones["lowerarm01" + s].head_local - rb.head_local)
+        fr = fr - ua.normalized() * fr.dot(ua.normalized())
+        if fr.length < 1e-4:
+            continue
+        sides[s] = (amount, rb.head_local.copy(), rig.data.bones["lowerarm01" + s].head_local.copy(), fr.normalized())
+    done = {}
+    for o in deform_meshes(rig):
+        if any(k in o.name.lower() for k in SKIP_SMOOTH) or len(o.data.vertices) < 200:
+            continue
+        kb = o.data.shape_keys.key_blocks.get("BT_flex") if o.data.shape_keys else None
+        if not sides:
+            if kb is not None:
+                kb.value = 0.0
+            continue
+        co = _rest_coords(o)
+        M = (o.matrix_world.inverted() @ rig.matrix_world)
+        M3 = np.array(M.to_3x3(), np.float32)
+        Mt = np.array(M.translation, np.float32)
+        disp = np.zeros_like(co)
+        for s, (amount, sh, el, fold) in sides.items():
+            names = {vg.index for vg in o.vertex_groups if vg.name in ("upperarm01" + s, "upperarm02" + s)}
+            if not names:
+                continue
+            w = np.zeros(len(co), np.float32)
+            for v in o.data.vertices:
+                for g in v.groups:
+                    if g.group in names:
+                        w[v.index] += g.weight
+            idx = np.nonzero(w > 0.05)[0]
+            if not len(idx):
+                continue
+            a = M3 @ np.array(sh, np.float32) + Mt
+            b = M3 @ np.array(el, np.float32) + Mt
+            fd = M3 @ np.array(fold, np.float32)
+            fd /= np.linalg.norm(fd) or 1
+            ab = b - a
+            L2 = float(ab @ ab) or 1e-6
+            P = co[idx]
+            t = np.clip(((P - a) @ ab) / L2, 0, 1)
+            axis_pt = a + t[:, None] * ab
+            r = P - axis_pt
+            rl = np.linalg.norm(r, axis=1)
+            rh = r / np.maximum(rl, 1e-6)[:, None]
+            facing = np.clip(rh @ fd, 0, 1) ** 1.5
+            along = np.exp(-((t - 0.6) / 0.2) ** 2)
+            k = (0.1 + 0.16 * muscle) * amount
+            disp[idx] += rh * (rl * k * along * facing * np.minimum(w[idx], 1.0))[:, None]
+            done[s] = round(amount, 2)
+        if not o.data.shape_keys:
+            o.shape_key_add(name="Basis", from_mix=False)
+        if kb is None:
+            kb = o.shape_key_add(name="BT_flex", from_mix=False)
+        basis = np.empty(len(co) * 3, np.float32)
+        o.data.shape_keys.reference_key.data.foreach_get("co", basis)
+        kb.data.foreach_set("co", (basis.reshape(-1, 3) + disp).ravel())
+        kb.value = 1.0
+        o.data.update()
+    bpy.context.view_layer.update()
+    return done
+
+
 def apply_pose(rig, name):
     """Put a shot pose on a rig standing anywhere, turned any way. Returns bones moved.
     The body bends cleanly (clean_deform) and the arms are kept out of the head and body (clear_arms)."""
@@ -275,13 +527,34 @@ def apply_pose(rig, name):
     clean_deform(rig)
     bpy.context.view_layer.update()  # a rig just moved or turned has a stale matrix_world until the update
     turn = rig.matrix_world.to_3x3().normalized()
+    mv = moves(name)
+    girdle = {}
+    for bone, d in mv:   # the shoulder girdle first, from where each upper arm is going
+        if bone.startswith("upperarm01"):
+            girdle[bone[-2:]] = move_girdle(rig, bone[-2:], d)
     done = 0
-    for bone, d in moves(name):
+    for bone, d in mv:   # then the arm, aimed exactly where the pose says
         if MB.aim_bone(rig, bone, tuple(turn @ Vector(d))) is not None:
             done += 1
+    info = {"girdle": girdle}
     if done:
+        for s in (".L", ".R"):
+            try:
+                info.setdefault("palm", {})[s] = palm_turn(rig, s)
+            except Exception as e:
+                print("palm turn skipped:", e)
+        for t in FISTS.get(name, ()):
+            try:
+                info.setdefault("fist", {})[t] = make_fist(rig, t) is not None
+            except Exception as e:
+                print("fist skipped:", e)
         try:
-            rig["bt_last_clearance"] = str(clear_arms(rig))
+            info["clearance"] = clear_arms(rig)
         except Exception as e:  # never lose a shot over the check
             print("arm clearance skipped:", e)
+    try:
+        info["flex"] = flex_arms(rig)
+    except Exception as e:
+        print("arm flex skipped:", e)
+    rig["bt_last_pose"] = str(info)
     return done

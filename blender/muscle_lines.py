@@ -121,6 +121,38 @@ def _section(bvh, inv, p, fw, ow, reach, scale):
     return c, max((l - r).length / 2, 1e-3), max(half_d, 1e-3)
 
 
+GROOVE_MIN = 0.003      # how far a groove must sink below its sides, x the section's half size
+SEARCH = (-9, -6, -3, 0, 3, 6, 9)   # degrees around the anatomy's angle to look for the groove
+SPAN = 4.0              # degrees to each side when measuring how deep a point sits
+
+
+def _groove(bvh, inv, c, fw, ow, half_d, half_w, a, reach, scale):
+    """The deepest groove near angle `a` on the body's section around c: (local hit, local normal,
+    depth in world units), depth > 0 where the surface dips below the line joining its two sides."""
+    mw = inv.inverted()
+
+    def hit_at(ang):
+        d = Vector(ML.direction(tuple(fw * half_d), tuple(ow * half_w), ang))
+        h, n = _cast(bvh, inv, c, d, reach, scale)
+        return (None, None) if h is None else (h, n)
+
+    best = (None, None, -1e9)
+    for off in SEARCH:
+        h, n = hit_at(a + off)
+        if h is None:
+            continue
+        h1, _ = hit_at(a + off - SPAN)
+        h2, _ = hit_at(a + off + SPAN)
+        if h1 is None or h2 is None:
+            continue
+        hw, mid = mw @ h, (mw @ h1 + mw @ h2) / 2
+        nw = (inv.transposed().to_3x3() @ n).normalized()
+        depth = (mid - hw).dot(nw)          # > 0: the sides stand above this point (a valley)
+        if depth > best[2]:
+            best = (h, n, depth)
+    return best
+
+
 def strokes(scene, cam, depsgraph, project, W, H, k, keep=None):
     """Muscle-line strokes for every visible character: [(points N x 2 px, radii N, shadow 0..1)]."""
     eye = cam.matrix_world.translation.copy()
@@ -164,10 +196,12 @@ def strokes(scene, cam, depsgraph, project, W, H, k, keep=None):
                         continue
                     c, half_w, half_d = sec
                     # elliptical angle: the angle reads as a share of the cross-section's width and
-                    # depth, so a line at 20 degrees sits a fifth of the way out on a narrow or wide body
-                    d = Vector(ML.direction(tuple(fw * half_d), tuple(ow * half_w), a))
-                    hit, n = _cast(bvh, inv, c, d, reach, scale)
-                    if hit is None:
+                    # depth, so a line at 20 degrees sits a fifth of the way out on a narrow or wide body.
+                    # The anatomy only says roughly where a separation is: the line goes where this body
+                    # actually has a groove near there, and nowhere if it has none (no line drawn on
+                    # a smooth surface).
+                    hit, n, depth = _groove(bvh, inv, c, fw, ow, half_d, half_w, a, reach, scale)
+                    if hit is None or depth < GROOVE_MIN * max(half_w, half_d):
                         world.append(None)
                         seen.append(False)
                         continue
@@ -190,8 +224,8 @@ def strokes(scene, cam, depsgraph, project, W, H, k, keep=None):
                     x, y, okp = project(arr)
                     if not okp.all():
                         continue
-                    if float(np.hypot(np.ptp(x), np.ptp(y))) < max(W, H) * 0.008:
-                        continue  # too small to read at this distance
+                    if float(np.hypot(np.ptp(x), np.ptp(y))) < max(W, H) * 0.03:
+                        continue  # a tick, not a muscle edge: it would read as a mark drawn on the skin
                     depth = np.array([(Vector(tuple(p)) - eye).length for p in arr])
                     base = LINE_WEIGHT * k * 0.5 * line["weight"] * float(np.mean(N.line_distance_weight(depth)))
                     radii = np.array(ML.taper(len(x), base, ends=0.2), dtype=np.float32)

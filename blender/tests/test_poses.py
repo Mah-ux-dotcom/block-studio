@@ -26,3 +26,30 @@ class Poses(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class GirdleTest(unittest.TestCase):
+    """The collarbone follows the arm: still for a hanging arm, lifted for a raised one, forward for a reach."""
+
+    def test_hanging_arm_leaves_the_girdle(self):
+        import poses as PZ
+        e, p = PZ.girdle_turns((0.2, 0.0, -1.0))
+        self.assertEqual(e, 0.0)
+        self.assertAlmostEqual(p, 0.0, places=3)
+
+    def test_raised_arm_lifts_the_shoulder(self):
+        import poses as PZ
+        side, _ = PZ.girdle_turns((1.0, 0.0, 0.0))
+        up, _ = PZ.girdle_turns((0.3, 0.0, 1.0))
+        self.assertGreater(side, 15)          # arm out to the side: 90 deg, a third past 30
+        self.assertGreater(up, side)          # overhead lifts more
+        self.assertLessEqual(up, 32)
+
+    def test_reach_and_cross_protract(self):
+        import poses as PZ
+        _, reach = PZ.girdle_turns((0.2, -1.0, 0.1))
+        _, cross = PZ.girdle_turns((-0.8, -0.6, -0.2))
+        _, back = PZ.girdle_turns((0.2, 0.8, -0.6))
+        self.assertGreater(reach, 10)
+        self.assertGreater(cross, reach)
+        self.assertLess(back, 0)

@@ -95,18 +95,30 @@ DARK_LIT = np.array([0.15, 0.15, 0.175], np.float32)   # added to black albedo i
 DARK_SHADOW = 0.42                                    # its shadow: a clear step darker
 
 
+FORM_TONE = 0.85      # light above this share of full light is lit; between it and the shadow line,
+                      # a light "form" tone that turns the masses (pecs, delts, lats, the ab column)
+FORM_STRENGTH = 0.38  # how far the form tone goes from lit toward the shadow colour
+
+
 def manhwa_colour(lit, albedo, mask, threshold=0.5, shot="medium"):
-    """Cel-shaded characters (flat colour, tinted two-tone shadow, highlight) over a blurred room."""
+    """Cel-shaded characters (flat colour, a light form tone, a tinted shadow, highlight) over a
+    blurred room. Three steps rather than two: a two-tone cut throws away the roundness of muscles
+    and leaves blotches where the shadow line follows small dents; the light is smoothed so the steps
+    follow the big forms, and the form tone shows how each mass turns away from the light."""
     k = _scale(mask.shape)
-    s = shade(lit, albedo, mask, 0.8 * k)
-    lit_part = smoothstep(threshold - 0.04, threshold + 0.04, s)[..., None]
+    s = shade(lit, albedo, mask, 2.2 * k)
+    lit_part = smoothstep(threshold - 0.03, threshold + 0.03, s)[..., None]
+    full = smoothstep(FORM_TONE - 0.04, FORM_TONE + 0.04, s)[..., None]
     # black and near-black materials (clothes, hair, leather) are painted as a dark cool grey in the
     # light with a hard, much darker shadow step, as manhwa colourists do: a flat black hides the form,
     # and the artist then has a featureless blob to draw over
     dark = smoothstep(0.25, 0.05, luminance(albedo))[..., None]
     base = np.clip(albedo * 1.04 + DARK_LIT * dark, 0, 1)
     mul = SHADOW_TINT * (1 - dark) + DARK_SHADOW * dark
-    col = base * mul + (base - base * mul) * lit_part
+    shadow = base * mul
+    form = base * (1 - (1 - SHADOW_TINT) * FORM_STRENGTH) * (1 - dark) + base * dark
+    col = shadow + (form - shadow) * lit_part
+    col = col + (base - col) * full
     deep = smoothstep(0.2, 0.1, s)[..., None]          # contact / occlusion: a second, darker step
     col = col * (1 - 0.28 * deep)
     gloss = (smoothstep(1.25, 1.4, s) * smoothstep(0.45, 0.6, luminance(lit)))[..., None]

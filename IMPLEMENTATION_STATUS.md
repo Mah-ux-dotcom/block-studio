@@ -25,6 +25,26 @@ torso's middle, chin found where slices stop being head-width, shoulders inside 
 its arm weights never reach the middle of the chest, so raising an arm no longer lifts the chest.
 Before/after: `docs/goal1/poses-before-after.jpg`.
 
+Anatomy rebuild (same day; tested on Jake and the Giant in all seven shot poses from the front, 3/4
+and side, and in six panels: neutral, raised fist, crossed arms side-on, arms raised side-on and from
+a low angle):
+- Found: the shoulder "wing" on raised arms came from dual-quaternion skinning, so it is now off
+  (linear skinning plus the corrective smooth). Muscle lines were a fixed template drawn over any
+  surface, and the colour used two tones, which lost the muscle forms. The shoulder girdle never moved.
+- The girdle now follows the arm: past 30 degrees of raise it lifts about a third as much, mostly
+  at the shoulder blade (`shoulder01`), the rest at the collarbone. It protracts for reaching and
+  crossing and retracts when the arm pulls back. The arm still points exactly where the pose says.
+- A bent elbow flexes the biceps (a pose-driven shape key, `BT_flex`, sized by the bend and the
+  build's muscle). The forearm twist turns the palm on raised arms. Fist poses (`fist_raised`, now
+  with the elbow bent and the forearm upright, and `guard`) close the hand with the thumb across.
+- Muscle lines are drawn only along real grooves of the posed body (each searched within 9 degrees
+  of the anatomy's place) and never as short ticks. The manhwa colour has a third, light form tone
+  and smoothed light, so the masses read as shapes.
+- Not done: no finger bones on skeletons we make for bare models (the Giant's hands cannot make
+  fists); no eyes on the Giant model; Jake's eyes render dark; poses come from the script's pose
+  names, not read from a reference picture.
+Images: `docs/goal1/poses-jake.jpg`, `docs/goal1/poses-giant.jpg`, `docs/goal1/anatomy-panels.jpg`.
+
 ## How it was tested
 
 In a Linux container: **Blender 5.3.1** (the official `bpy` Python module) with **MPFB2 installed as

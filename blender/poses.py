@@ -15,6 +15,9 @@ SHOT_POSES = {
     "standing": [],
     # both arms up over the head (cheering, chanting, surrender)
     "arms_raised": [("upperarm01.L", (0.38, 0.05, 1.0)), ("lowerarm01.L", (0.22, 0.0, 1.0))],
+    # one arm straight up, open hand (hailing, volunteering, "over here")
+    "arm_raised": [("upperarm01.R", (-0.22, 0.02, 1.0)), ("lowerarm01.R", (-0.1, -0.04, 1.0)),
+                   ("upperarm01.L", (0.28, 0.04, -1.0)), ("lowerarm01.L", (0.12, -0.12, -1.0))],
     # one fist pumped up: the upper arm out and up past the shoulder, the elbow bent, the forearm
     # upright with the fist over it (a chanting crowd mixes this with arms_raised)
     "fist_raised": [("upperarm01.R", (-0.8, -0.15, 0.42)), ("lowerarm01.R", (-0.12, -0.2, 1.0)),
@@ -197,19 +200,23 @@ def body_capsules(rig):
     import json
     from mathutils import Vector  # type: ignore
     import rig_logic as RL
-    if rig.get("bt_capsules"):
-        return json.loads(rig["bt_capsules"])
+    if rig.get("bt_capsules2"):
+        return json.loads(rig["bt_capsules2"])
     inv = rig.matrix_world.inverted()
     pts = {}
     for o in deform_meshes(rig):
         if any(k in o.name.lower() for k in SKIP_SMOOTH[:3]):
             continue
-        names = {vg.index: _part_groups(vg.name) for vg in o.vertex_groups}
+        # only groups that move with a bone: MPFB meshes also carry helper groups ("body", "Mid",
+        # "joint-...") at full weight, which would otherwise win every vertex
+        bones = rig.data.bones
+        names = {vg.index: _part_groups(vg.name) for vg in o.vertex_groups if vg.name in bones}
         M = inv @ o.matrix_world
         for v in o.data.vertices:
-            if not v.groups:
+            gs = [g for g in v.groups if g.group in names]
+            if not gs:
                 continue
-            g = max(v.groups, key=lambda x: x.weight)
+            g = max(gs, key=lambda x: x.weight)
             part = names.get(g.group)
             if part and g.weight > 0.5:
                 pts.setdefault(part, []).append(M @ v.co)
@@ -230,7 +237,7 @@ def body_capsules(rig):
         ds = sorted((p - Vector(RL.point_segment(tuple(p), tuple(a), tuple(b))[0])).length for p in P)
         radii[part] = ds[len(ds) // 2]
     out = {"radii": radii, "reach": reach}
-    rig["bt_capsules"] = json.dumps(out)
+    rig["bt_capsules2"] = json.dumps(out)
     return out
 
 
@@ -432,6 +439,81 @@ def _rest_coords(o):
     return out
 
 
+def arm_raise(rig, side):
+    """0 for an arm at the side or held out, rising to 1 as the upper arm goes overhead."""
+    pb = rig.pose.bones.get("upperarm01" + side)
+    if pb is None:
+        return 0.0
+    d = (pb.tail - pb.head).normalized()          # armature space = the character's frame
+    deg = math.degrees(math.acos(max(-1.0, min(1.0, -d.z))))
+    return max(0.0, min(1.0, (deg - 75.0) / 75.0))
+
+
+CHEST_HOLD = 0.75   # how much of the arm's pull on the chest wall is taken off with an arm overhead
+
+
+def chest_hold(rig, o, co, raise_by_side):
+    """Rest-space offsets (N x 3) that keep the chest wall with the ribcage when an arm goes up.
+    Skin on the side of the chest is partly weighted to the upper arm, so a raised arm drags the
+    ribs up and out (the chest widens, the armpit fills in). For those vertices the arm's share is
+    eased off by CHEST_HOLD x how far the arm is raised, and the offset that lands each vertex there
+    after the skeleton moves is solved from the skinning matrices (the deform is linear in the rest
+    position, so it is exact)."""
+    import numpy as np
+    from mathutils import Matrix, Vector  # type: ignore
+    disp = np.zeros_like(co)
+    if not any(v > 0 for v in raise_by_side.values()):
+        return disp
+    bones = rig.data.bones
+    G = o.matrix_world.inverted() @ rig.matrix_world
+    Gi = G.inverted()
+    skin = {}
+    for vg in o.vertex_groups:
+        if vg.name in bones:
+            pb = rig.pose.bones[vg.name]
+            skin[vg.index] = (vg.name, G @ pb.matrix @ bones[vg.name].matrix_local.inverted() @ Gi)
+    for v in o.data.vertices:
+        gs = [(g.group, g.weight) for g in v.groups if g.group in skin and g.weight > 0]
+        if not gs:
+            continue
+        top = max(gs, key=lambda x: x[1])
+        if not skin[top[0]][0].startswith("spine"):
+            continue
+        tot = sum(w for _g, w in gs)
+        arm, rest = {}, {}
+        for gi, w in gs:
+            name = skin[gi][0]
+            side = name[-2:]
+            if name.startswith(("upperarm01", "upperarm02")) and raise_by_side.get(side, 0) > 0:
+                arm[gi] = (w / tot, side)
+            else:
+                rest[gi] = w / tot
+        if not arm or not rest:
+            continue
+        new = dict(rest)
+        moved = 0.0
+        for gi, (w, side) in arm.items():
+            keep = w * (1 - CHEST_HOLD * raise_by_side[side])
+            new[gi] = keep
+            moved += w - keep
+        rs = sum(rest.values())
+        for gi in rest:
+            new[gi] += moved * rest[gi] / rs
+        old = {gi: w for gi, (w, _s) in arm.items()}
+        old.update(rest)
+        A = sum((skin[gi][1] * w for gi, w in old.items()), Matrix.Diagonal((0, 0, 0, 0)))
+        B = sum((skin[gi][1] * w for gi, w in new.items()), Matrix.Diagonal((0, 0, 0, 0)))
+        x = Vector(tuple(co[v.index]))
+        want = B @ x
+        now = A @ x
+        try:
+            d = A.to_3x3().inverted() @ (want - now)
+        except ValueError:
+            continue
+        disp[v.index] = tuple(d)
+    return disp
+
+
 def flex_arms(rig):
     """Bend the elbow, the biceps bunches up: a pose-driven bulge on the side the forearm folds to,
     peaking a little past the middle of the upper arm, as big as the bend and the build's muscle.
@@ -462,12 +544,13 @@ def flex_arms(rig):
         if fr.length < 1e-4:
             continue
         sides[s] = (amount, rb.head_local.copy(), rig.data.bones["lowerarm01" + s].head_local.copy(), fr.normalized())
+    raised = {s: arm_raise(rig, s) for s in (".L", ".R")}
     done = {}
     for o in deform_meshes(rig):
         if any(k in o.name.lower() for k in SKIP_SMOOTH) or len(o.data.vertices) < 200:
             continue
         kb = o.data.shape_keys.key_blocks.get("BT_flex") if o.data.shape_keys else None
-        if not sides:
+        if not sides and not any(raised.values()):
             if kb is not None:
                 kb.value = 0.0
             continue
@@ -505,6 +588,9 @@ def flex_arms(rig):
             k = (0.1 + 0.16 * muscle) * amount
             disp[idx] += rh * (rl * k * along * facing * np.minimum(w[idx], 1.0))[:, None]
             done[s] = round(amount, 2)
+        if any(raised.values()):
+            disp += chest_hold(rig, o, co, raised)
+            done["chest_hold"] = {k: round(v, 2) for k, v in raised.items() if v}
         if not o.data.shape_keys:
             o.shape_key_add(name="Basis", from_mix=False)
         if kb is None:

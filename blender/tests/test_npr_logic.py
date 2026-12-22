@@ -91,3 +91,42 @@ class NprTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class FormPassTest(unittest.TestCase):
+    """Shadows drawn from the form pass (the figure in plain grey under the shot's light)."""
+
+    def body(self, groove=True):
+        h, w = 160, 120
+        yy, xx = np.mgrid[0:h, 0:w].astype(np.float32)
+        nx, ny = (xx - 60) / 45.0, (yy - 80) / 70.0
+        mask = ((nx ** 2 + ny ** 2) <= 1).astype(np.float32)
+        nz = np.sqrt(np.clip(1 - nx ** 2 - ny ** 2, 0, 1))
+        light = np.clip(0.75 * nz - 0.65 * nx, 0.05, None) * 3.0      # sun from the left, > 1.0
+        if groove:                                                    # a dip down the middle (linea alba)
+            light *= 1 - 0.25 * np.exp(-((xx - 52) / 2.5) ** 2) * (np.abs(yy - 80) < 40)
+        return mask, np.dstack([light] * 3)
+
+    def test_clay_light_ignores_colour(self):
+        mask, clay = self.body(groove=False)
+        black = np.full(mask.shape + (3,), 0.03, np.float32)
+        a = N.form_shadows(black, black, mask, clay=clay)[..., 3]
+        b = N.form_shadows(np.ones_like(black), np.ones_like(black), mask, clay=clay)[..., 3]
+        self.assertTrue(np.allclose(a, b))                 # same form, same shadows, any albedo
+        right, left = a[60:100, 85:100].mean(), a[60:100, 20:35].mean()
+        self.assertGreater(right, left + 0.2)              # shadow on the side away from the sun
+
+    def test_accents_follow_grooves_not_the_outline(self):
+        mask, clay = self.body()
+        fine = N.shade_clay(clay, mask, 0.0)
+        acc = N.form_accents(fine, mask)
+        self.assertGreater(acc[60:100, 50:55].mean(), 0.5)  # the groove is drawn
+        self.assertLess(acc[60:100, 30:42].mean(), 0.1)     # the smooth form beside it is not
+        edge = (mask > 0) & (N.blur(mask, 2.0) < 0.9)
+        self.assertLess(acc[edge].mean(), 0.05)             # the silhouette is left to the outline
+        plain = N.shade_clay(self.body(groove=False)[1], mask, 0.0)
+        smooth = N.form_accents(plain, mask)
+        # a smooth form gets no muscle in the light (no template); past the terminator it gets the
+        # core shadow, the darkest band before reflected light, as drawn on any round form
+        self.assertLess(smooth[plain > 0.5].max(), 0.5)
+        self.assertGreater(smooth[(plain < 0.3) & (mask > 0)].mean(), 0.1)

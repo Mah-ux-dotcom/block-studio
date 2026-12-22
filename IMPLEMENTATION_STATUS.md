@@ -45,6 +45,33 @@ a low angle):
   names, not read from a reference picture.
 Images: `docs/goal1/poses-jake.jpg`, `docs/goal1/poses-giant.jpg`, `docs/goal1/anatomy-panels.jpg`.
 
+Drawing fidelity pass (same day; Jake and the Giant, eight poses: standing, both arms raised, one arm
+raised, raised fist, clap, reach, crossed arms, guard, each from the front, 3/4 and side, 48 shots):
+- Found: the drawing layer had only Line Art, and a smooth body has no edges, so the anatomy the
+  colour render shows (pecs, deltoids, ribcage, abs) was lost. A first shadow layer read the light as
+  colour divided by albedo; on Jake (dark skin, black shirt) that filled the skin solid grey and left
+  the shirt blank. The new check below caught it (24 of 24 Jake shots failed, the Giant passed).
+- Now: a form pass (the figures in plain grey under the shot's lamps, no sky dome, float EXR,
+  denoised) gives the light on the bare form; the `shadows-characters` layer draws the shadow side
+  (terminator and cast shadows), the turning tone and form accents from it
+  (`npr_logic.form_accents`: grooves under the pecs, between the ab blocks, the deltoid split, the
+  core shadow). Two dead ends on the way, kept out: the pass first clipped to white in an 8-bit
+  file, then with sky light it was so soft that thresholds cut contour bands (a chrome look).
+  `full` shots fit the whole posed figure.
+- Raising an arm widened the chest by up to 12 % on Jake: chest skin partly weighted to the upper
+  arm was dragged up and out. A pose correction (`poses.chest_hold`) keeps that skin with the
+  ribcage, solved exactly from the skinning matrices; worst drift between poses is now 6.7 % (Jake)
+  and 7.4 % (the Giant, whose shoulders lift with the girdle).
+- Checks: `drawing_check.py` (outline closed, form kept, shadows where the form pass is dark) and
+  `identity_check.py` (height, shoulder breadth, chest width and depth, arm girth in every pose).
+- Result: 48 of 48 drawings pass (outline closed everywhere, 50-71 % of each figure carries form,
+  0.85-0.90 agreement with the bare form); before, 24 of 24 Jake drawings failed. Images:
+  `docs/goal1/drawing-jake-a.jpg`, `-b.jpg`, `drawing-giant-a.jpg`, `-b.jpg` (colour, then drawing).
+- Still wrong: the Giant's crossed arms read as hands together side-on; the Giant has no fingers to
+  make fists and no eyes; a 3/4 view whose shadow side faces the camera turns mostly grey and loses
+  its accents; poses still come from names, not from a reference picture.
+
+
 ## How it was tested
 
 In a Linux container: **Blender 5.3.1** (the official `bpy` Python module) with **MPFB2 installed as

@@ -9,7 +9,7 @@ scene.json:
    "angles": [0, 45],                       # establishing shots around the location
    "characters": [{"blend": "<built character .blend>", "name": "Mara", "spot": 0, "facing": null}],
    "crowd": [{"blend": "<built extra .blend>", "name": "Inmate"}],   # extras: guards, inmates, onlookers
-   "shots": [{"shot": "wide|medium|close", "target": 0, "yaw": 20, "angle": "eye|low|high",
+   "shots": [{"shot": "wide|full|medium|close", "target": 0, "yaw": 20, "angle": "eye|low|high",
               "poses": [{"target": 0, "pose": "clap"}],                 # poses.SHOT_POSES, this shot only
               "crowd": [{"source": 0, "count": 10, "pose": "cheer"}]}]}  # extras in this shot
 
@@ -44,8 +44,8 @@ import set_import as SI  # noqa: E402
 import poses as PZ  # noqa: E402
 
 SUN = {"day": (55, 3.5, (1.0, 0.97, 0.92)), "dusk": (6, 2.0, (1.0, 0.55, 0.3)), "night": (-10, 0.0, (0.4, 0.5, 1.0))}
-SHOT_DISTANCE = {"wide": 4.2, "medium": 2.0, "close": 0.95}
-SHOT_LENS = {"wide": 24, "medium": 35, "close": 50}
+SHOT_DISTANCE = {"wide": 4.2, "full": 3.2, "medium": 2.0, "close": 0.95}
+SHOT_LENS = {"wide": 24, "full": 35, "medium": 35, "close": 50}
 ANGLE_HEIGHT = {"eye": 0.0, "low": -0.6, "high": 0.9}
 
 
@@ -310,6 +310,29 @@ def swap_emission(materials, colour_for):
     return undo
 
 
+def swap_clay(materials, grey=0.8):
+    """Point each material's output at a plain grey diffuse (same undo as swap_emission): the scene's
+    light on the bare form, whatever colour the surface is."""
+    undo = []
+    for mat in materials:
+        if not mat.use_nodes or not mat.node_tree:
+            continue
+        nt = mat.node_tree
+        out = next((n for n in nt.nodes if n.type == "OUTPUT_MATERIAL" and n.is_active_output), None) \
+            or next((n for n in nt.nodes if n.type == "OUTPUT_MATERIAL"), None)
+        if out is None:
+            continue
+        old = out.inputs["Surface"].links[0].from_socket if out.inputs["Surface"].links else None
+        old_vol = out.inputs["Volume"].links[0].from_socket if out.inputs["Volume"].links else None
+        if old_vol is not None:
+            nt.links.remove(out.inputs["Volume"].links[0])
+        d = nt.nodes.new("ShaderNodeBsdfDiffuse")
+        d.inputs["Color"].default_value = (grey, grey, grey, 1)
+        nt.links.new(d.outputs[0], out.inputs["Surface"])
+        undo.append((nt, out, d, old, old_vol))
+    return undo
+
+
 def restore_materials(undo):
     for nt, out, em, old, old_vol in undo:
         nt.nodes.remove(em)
@@ -400,6 +423,28 @@ def render_passes(scene, base, char_objs, placed=None):
         finally:
             restore_materials(undo)
         scene.world = None
+        # form: the characters in plain grey under the shot's lamps, without the sky dome. Their 3D
+        # shading with no colour in it, so a black shirt or dark skin turns from the light like any
+        # other surface (colour divided by albedo breaks down on dark materials). The sky is left out
+        # because shadow in a drawing follows the key light's direction (the terminator and cast
+        # shadows); ambient sky light from every side only adds soft gradients that thresholds would
+        # cut into contour bands.
+        # Written as float EXR: daylight is far brighter than 1.0 and an 8-bit file clips every lit
+        # surface to white, which flattens the form. stylize() turns it into the normalised -form.png.
+        undo = swap_clay(cast)
+        fmt = (scene.render.image_settings.file_format, scene.render.image_settings.color_depth)
+        try:
+            scene.cycles.samples, scene.cycles.use_denoising = 32, True   # the accents read fine detail
+            scene.render.image_settings.file_format = "OPEN_EXR"
+            scene.render.image_settings.color_depth = "16"
+            scene.render.filepath = files.setdefault("form", str(base) + "-form.exr")
+            bpy.ops.render.render(write_still=True)
+        finally:
+            restore_materials(undo)
+            scene.cycles.samples, scene.cycles.use_denoising = 8, False
+            scene.render.image_settings.file_format = fmt[0]
+            if fmt[0] == "PNG":
+                scene.render.image_settings.color_depth = fmt[1]
         undo = swap_emission(mats, lambda m: (1, 1, 1, 1) if m in cast else (0, 0, 0, 1))
         try:
             scene.render.filepath = files.setdefault("mask", str(base) + "-mask.png")
@@ -590,6 +635,35 @@ def unblock_camera(scene, target, pos, is_cast, also=()):
     return pos
 
 
+def fit_figure(objs, yaw_dir, lens, w, h, margin=1.12):
+    """(target, distance) that frames a posed figure head to feet and hand to hand, seen from the
+    horizontal direction yaw_dir: its evaluated bounds are measured across and up the view."""
+    dg = bpy.context.evaluated_depsgraph_get()
+    pts = []
+    for o in objs:
+        if o.type != "MESH" or not o.visible_get():
+            continue
+        ev = o.evaluated_get(dg)
+        pts += [ev.matrix_world @ Vector(c) for c in ev.bound_box]
+    if not pts:
+        return None, SHOT_DISTANCE["full"]
+    side = Vector((math.cos(yaw_dir), math.sin(yaw_dir), 0))      # across the view
+    xs = [p.dot(side) for p in pts]
+    zs = [p.z for p in pts]
+    c = sum(pts, Vector()) / len(pts)
+    target = c - side * c.dot(side) + side * ((max(xs) + min(xs)) / 2)
+    target.z = (max(zs) + min(zs)) / 2
+    half_w, half_h = (max(xs) - min(xs)) / 2, (max(zs) - min(zs)) / 2
+    sensor = 36.0                                        # Blender fits the sensor to the longer side
+    fov_long = 2 * math.atan(sensor / 2 / lens)
+    aspect = w / h
+    fov_w = fov_long if aspect >= 1 else 2 * math.atan(math.tan(fov_long / 2) * aspect)
+    fov_h = fov_long if aspect < 1 else 2 * math.atan(math.tan(fov_long / 2) / aspect)
+    depth = max((p - c).length for p in pts) * 0.5       # the figure's own depth toward the camera
+    dist = max(half_w / math.tan(fov_w / 2), half_h / math.tan(fov_h / 2)) * margin + depth
+    return target, dist
+
+
 def stylize(layers, passes, style, shot_kind, heads, seed, figures=None):
     """Replace the shot's tone layer with the comic look; write the line layers (all, characters, set)
     and the sketch layer."""
@@ -622,6 +696,19 @@ def stylize(layers, passes, style, shot_kind, heads, seed, figures=None):
         # the sketch layer: blue pencil over the 3D lines and each figure's construction
         extra["sketch"] = base + "-sketch.png"
         write_png(extra["sketch"], N.sketch_layer(lines[..., 3], figures or [], seed=seed, k=k))
+        # the characters' 3D form as drawn shadow shapes, and the drawing they make with the lines:
+        # without them a smooth body's anatomy (chest, shoulders, ribcage, back) is lost in the drawing
+        extra["shadowsCharacters"] = base + "-shadows-characters.png"
+        clay = read_png(passes["form"])[..., :3] if passes.get("form") else None   # linear light
+        sh = N.form_shadows(lit, albedo, mask, k, clay=clay)
+        if clay is not None:  # the form as a viewable grey picture (light / the figure's 85th pct)
+            s = N.np.clip(N.shade_clay(clay, mask, 0.0), 0, 1) ** (1 / 2.2)
+            extra["form"] = base + "-form.png"
+            write_png(extra["form"], N.np.dstack([s, s, s]))
+            Path(passes["form"]).unlink(missing_ok=True)
+        write_png(extra["shadowsCharacters"], sh)
+        extra["drawing"] = base + "-drawing.png"
+        write_png(extra["drawing"], N.drawing_preview(sh, ch))
     if lines is not None:  # preview: lines over the styled art
         rgb = art if art.ndim == 3 else N.np.dstack([art] * 3)
         a = lines[..., 3:4]
@@ -1047,6 +1134,8 @@ def main():
                     target = tgt["head"] + Vector((0, 0, 0.02))
                 elif kind == "medium":
                     target = tgt["head"] + Vector((0, 0, -0.2))  # head about a third down the frame, also in 16:9
+                elif kind == "full":   # head to feet, raised arms included: the figure fills the frame
+                    target = Vector((tgt["head"].x, tgt["head"].y, tgt["head"].z * 0.55))
                 else:
                     target = tgt["head"] + Vector((0, 0, -0.7))
                 facing = tgt["facing"]
@@ -1064,6 +1153,11 @@ def main():
                 base_dir += diff * 0.6
             yaw = math.radians(base_dir + float(shot.get("yaw", 15)))
             dist = SHOT_DISTANCE[kind]
+            if kind == "full" and placed:
+                # fit the posed figure, raised and outstretched arms included, in both directions
+                fit_t, dist = fit_figure(tgt["objs"], yaw_dir=yaw, lens=SHOT_LENS["full"],
+                                         w=scene.render.resolution_x, h=scene.render.resolution_y)
+                target = fit_t or target
             if kind == "medium" and placed and len(placed) > 1 and shot.get("target") is None:
                 dist *= 1.45  # room for both
             front = Vector((math.sin(yaw), -math.cos(yaw), 0))
@@ -1141,7 +1235,7 @@ def main():
                     layers = render_layers(scene, out / f"shot-{i:02d}", hold)
                 if style:
                     try:
-                        passes = {"albedo": layers.pop("albedo"), "mask": layers.pop("mask")}
+                        passes = {"albedo": layers.pop("albedo"), "mask": layers.pop("mask"), "form": layers.pop("form", None)}
                         entry.update(stylize(layers, passes, style, kind, entry["heads"],
                                              int(cfg.get("seed", 7)) + i, figures=figure_points(scene, cam, present)))
                         entry["style"] = style

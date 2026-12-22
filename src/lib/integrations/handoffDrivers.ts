@@ -8,7 +8,7 @@ import { runProcess, tail } from "./proc";
 import type { DriverContext } from "../jobs/worker";
 import { runBlender, script as blenderScript, type PanelEntry as JobPanel } from "./blenderDriver";
 
-interface PanelEntry{index:number;lines:string|null;tone:string;flat:string;sketch?:string;linesCharacters?:string;linesBackground?:string;albedo?:string;mask?:string}
+interface PanelEntry{index:number;lines:string|null;tone:string;flat:string;sketch?:string;shadowsCharacters?:string;linesCharacters?:string;linesBackground?:string;albedo?:string;mask?:string}
 async function panelLayers(context:DriverContext){
  const manifest=path.join(context.workspace,"panels","panels.json");
  if(!await exists(manifest))throw new Error("This step needs rendered panels: run a Blender panels.render step first.");
@@ -58,7 +58,7 @@ async function clipHandoff(context:DriverContext){
   // bottom to top, as an artist stacks them: the shading, the flat colours, the set's lines, the sketch
   // to draw the characters over, then the characters' 3D lines (hide them once drawn) and all lines
   const layers:[string,string|null|undefined][]=[["1-tone",p.tone],["2-flats",p.albedo],["3-lines-background",p.linesBackground],
-   ["4-sketch",p.sketch],["5-lines-characters",p.linesCharacters],["6-lines-all",p.lines],["7-mask-characters",p.mask]];
+   ["4-sketch",p.sketch],["5-shadows-characters",p.shadowsCharacters],["6-lines-characters",p.linesCharacters],["7-lines-all",p.lines],["8-mask-characters",p.mask]];
   for(const [layer,src] of layers){if(!src||!await exists(src))continue;const dst=path.join(dir,layer+".png");await fs.copyFile(src,dst);files.push(dst);}
  }
  // composed pages (pages.compose): one layered PSD per page opens directly in Clip Studio Paint
@@ -95,7 +95,8 @@ async function clipHandoff(context:DriverContext){
   "Each panel is a stack of layers made from the Blender scene, to draw on in Clip Studio:",
   "- `1-tone.png`: the shading (manhwa colour or manga tones). `2-flats.png`: one flat colour per material, a fill reference.",
   "- `3-lines-background.png`: the set's line art, ready to keep. `4-sketch.png`: blue pencil and each figure's construction (head circle, line of action, shoulders, hips, limbs) to draw the characters over.",
-  "- `5-lines-characters.png`: the characters' 3D lines, a guide to hide once you have inked. `6-lines-all.png`: every line together. `7-mask-characters.png`: the characters' area for selections.",
+  "- `5-shadows-characters.png`: the characters' form as shadow shapes from the 3D body (chest, shoulders, ribcage, back, arms): the shadow side in mid grey, the turning form in light grey. Keep, recolour or redraw them as your shadows.",
+  "- `6-lines-characters.png`: the characters' 3D lines, a guide to hide once you have inked. `7-lines-all.png`: every line together. `8-mask-characters.png`: the characters' area for selections.",
   "1. File → Import → Image… for each layer, in order (1 at the bottom). Set the sketch layer to a low opacity and the line layers to Multiply.",
     "3. Group the two layers, then position and scale the group inside your panel border (Frame Border tools).",
   "4. Ink over the line layer on a NEW layer; never paint on the imported layers so they can be re-rendered.","",

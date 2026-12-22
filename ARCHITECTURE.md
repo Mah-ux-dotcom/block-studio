@@ -105,7 +105,14 @@ alike.
 scenes (`set_import.py`).
 
 **Shots.** `blender/scene_builder.py` stages the characters, poses them for each panel (`poses.py`),
-frames the camera and lights the shot.
+frames the camera and lights the shot. Shot sizes are `wide`, `full` (the whole posed figure, raised
+or outstretched arms included, fitted from its posed bounds), `medium` and `close`.
+
+**Checks.** `blender/drawing_check.py` scores each shot's drawing against the 3D render (outline
+closed, form kept, shadows where the form pass is dark). `blender/identity_check.py` measures a
+character's posed body in every pose (height, shoulder breadth, chest width and depth, upper-arm
+girth) and flags drift between poses, separating real anatomy (a flexed biceps, shoulders lifted by
+the girdle) from a body that changes shape.
 
 ### 4. Layers for drawing in Krita and Clip Studio
 
@@ -118,7 +125,10 @@ For each manga or manhwa panel, Blender writes these layers (`scene_builder.styl
 | `albedo` (flats) | one flat colour per material, a fill reference |
 | `lines-background` | the set's line art (Blender Line Art), ready to keep |
 | `sketch` | blue pencil: loose lines over the 3D shapes, plus each figure's construction (head circle with centre and eye lines, line of action, shoulder and hip lines, limbs and joints), taken from the skeleton. The artist draws characters and fights over it. |
+| `shadows-characters` | the characters' 3D form as drawn shadow shapes: the shadow side of each mass and the turning tone between light and shadow (pecs, deltoids, ribcage, lats, back), plus **form accents** where the surface dips below the light around it (under the pecs, between the ab blocks, the deltoid split, the serratus, the core shadow past the terminator). All of it is read from the **form pass**: the figures rendered in plain grey under the shot's lamps (no sky dome: drawn shadow follows the key light's direction), to float EXR so daylight doesn't clip, so dark skin or a black shirt shades by its form, not its colour, and a slim clothed lead and a heavily muscled giant each get their own anatomy. |
+| `form` | that form pass as a grey picture, the reference the checks compare the drawing with |
 | `lines-characters` | the characters' 3D lines, a guide to hide once inked |
+| `drawing` | preview only: paper, form shadows and character lines together, i.e. what the panel's character looks like as a drawing |
 | `lines` | all lines together; the page composer uses this one |
 | `mask` | the characters' area, for selections |
 | `strokes.json` | the same lines as editable vectors (SVG in Clip Studio, vector layers in Krita) |

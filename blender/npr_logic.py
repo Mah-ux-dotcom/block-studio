@@ -359,3 +359,80 @@ def split_lines(lines_rgba, mask, grow_px):
     ch[..., 3] *= near
     bg[..., 3] *= 1 - near
     return ch, bg
+
+
+DRAW_SHADOW = (0.10, 0.10, 0.14)   # ink grey of the drawn shadow shapes
+# edges on the form pass (lamps only; light / the figure's 85th percentile): the shadow side sits
+# near 0.05-0.15, the lit side 0.3-1, so the terminator is about 0.2 and the turning tone below 0.4
+CLAY_SHADOW = 0.2
+CLAY_TONE = 0.4
+
+
+def shade_clay(clay, mask, sigma=0.8):
+    """Light on each pixel from the form pass (the figure rendered in plain grey, linear float light,
+    unclipped): ~1.0 fully lit, ~0 in shadow. Independent of the surface colour, unlike shade()."""
+    s = luminance(np.maximum(clay, 0))
+    s = blur(s, sigma) if sigma > 0 else s
+    sel = mask > 0.5
+    pick = s[sel] if sel.sum() >= 200 else s.ravel()
+    ref = float(np.percentile(pick, 85)) if pick.size else 1.0
+    return s / max(ref, 1e-4)
+
+
+ACCENT_SPAN = 10.0     # px at 1280: the neighbourhood a form accent is darker than
+ACCENT_DIP = (0.02, 0.06)   # how much darker than its neighbourhood (share of full light)
+
+
+def form_accents(s, mask, k=1.0):
+    """Where the bare form dips below the light around it: the groove under a pec, between the ab
+    blocks and along the linea alba, the split between deltoid and biceps, the serratus, the edge
+    of a shoulder blade. A local high-pass of the form light, kept off the silhouette (where any
+    surface turns away and the outline already speaks), smoothed and cut again so the accents come
+    out as clean drawn shapes rather than grain. 0..1."""
+    m = np.clip(mask, 0, 1)
+    around = blur(s * m, ACCENT_SPAN * k) / np.maximum(blur(m, ACCENT_SPAN * k), 1e-3)
+    acc = smoothstep(-ACCENT_DIP[0], -ACCENT_DIP[1], s - around)
+    acc = acc * (blur(m, 4.0 * k) > 0.97)
+    return smoothstep(0.35, 0.65, blur(acc, 1.5 * k))
+
+
+def form_shadows(lit, albedo, mask, k=1.0, threshold=None, form=None, clay=None):
+    """The characters' 3D form as drawn shadow shapes (RGBA, only inside the characters' mask):
+    - the shadow side of each mass (mid grey), from the light direction;
+    - the turning "form tone" between light and shadow (light grey);
+    - with `clay` (the form pass: the figures in plain grey under the shot's light, linear float),
+      form accents (form_accents): darker where the surface dips, in the light and, as core shadow,
+      in the shadow. This is the anatomy a smooth body has no edges for, read from the 3D form itself,
+      so it follows the pose, the camera and the character's own build (a slim clothed lead gets few,
+      soft accents; a heavily muscled one gets the pecs, ab blocks and deltoids).
+    Without `clay` the light is read from the colour render divided by the albedo (wrong on dark
+    materials) and there are no accents."""
+    m = np.clip(mask, 0, 1)
+    if clay is None:
+        threshold = 0.5 if threshold is None else threshold
+        form = FORM_TONE if form is None else form
+        s = shade(lit, albedo, mask, 2.2 * k)
+        acc = np.zeros_like(s)
+    else:
+        threshold = CLAY_SHADOW if threshold is None else threshold
+        form = CLAY_TONE if form is None else form
+        fine = shade_clay(clay, mask, 1.2 * k)
+        s = blur(fine, 2.2 * k)
+        acc = form_accents(fine, mask, k)
+    shadow = smoothstep(threshold + 0.03, threshold - 0.03, s)
+    tone = np.clip(smoothstep(form + 0.04, form - 0.04, s) - shadow, 0, 1)
+    a = (0.5 * shadow + 0.2 * tone + acc * (0.34 * (1 - shadow) + 0.22 * shadow)) * m
+    out = np.zeros(mask.shape + (4,), np.float32)
+    out[..., 0], out[..., 1], out[..., 2] = DRAW_SHADOW
+    out[..., 3] = np.minimum(a, 0.72)
+    return out
+
+
+def drawing_preview(shadows, lines):
+    """Paper, the form shadows, then the character lines: the drawn character as an artist sees it."""
+    h, w = shadows.shape[:2]
+    out = np.ones((h, w, 3), np.float32)
+    for layer in (shadows, lines):
+        a = layer[..., 3:4]
+        out = out * (1 - a) + layer[..., :3] * a
+    return out

@@ -67,9 +67,20 @@ raised, raised fist, clap, reach, crossed arms, guard, each from the front, 3/4 
 - Result: 48 of 48 drawings pass (outline closed everywhere, 50-71 % of each figure carries form,
   0.85-0.90 agreement with the bare form); before, 24 of 24 Jake drawings failed. Images:
   `docs/goal1/drawing-jake-a.jpg`, `-b.jpg`, `drawing-giant-a.jpg`, `-b.jpg` (colour, then drawing).
-- Still wrong: the Giant's crossed arms read as hands together side-on; the Giant has no fingers to
-  make fists and no eyes; a 3/4 view whose shadow side faces the camera turns mostly grey and loses
-  its accents; poses still come from names, not from a reference picture.
+- Follow-up pass (same day), three of those four fixed at the root:
+  - Body measurements read the MPFB base mesh, not the character's shape (MPFB keeps the body in
+    shape keys), and counted hidden helper geometry: Jake's forearm measured 21 cm instead of 3.4.
+    Every arm-clearance push used those sizes, so arms stood off the body. Measured now from the
+    shaped, visible mesh (`poses.body_capsules`, `shown_vertices`), plus the chest's real front by
+    height.
+  - Crossed arms are solved from the body (`poses.fold_arms`, `two_bone`): forearms on the chest's
+    measured front, stacked, elbows out, hands turned around the opposite arm.
+  - Rigs without finger bones close their hands as a mesh (`poses.mesh_fist`, shape key `BT_fist`),
+    curling along the hand's own axes; the thumb is not folded.
+  - The comic key light goes on the side the character faces toward the camera (`key_side`), and in
+    the form pass the set's lamps are fill, so 3/4 views keep the front lit.
+- Still wrong: the Giant has no eyes; the mesh fist leaves the thumb out; Jake's tight outfit shows
+  his abs through the shirt; poses still come from names, not from a reference picture.
 
 
 ## How it was tested

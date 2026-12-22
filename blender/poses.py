@@ -76,8 +76,9 @@ def restore_pose(rig, saved):
     import bpy  # type: ignore
     for o in bpy.data.objects:   # the biceps relax with the arms
         sk = o.data.shape_keys if o.type == "MESH" else None
-        if sk and sk.key_blocks.get("BT_flex"):
-            sk.key_blocks["BT_flex"].value = 0.0
+        for key in ("BT_flex", "BT_fist"):   # the biceps relax and the hands open with the arms
+            if sk and sk.key_blocks.get(key):
+                sk.key_blocks[key].value = 0.0
 
 
 SKIP_SMOOTH = ("hair", "brow", "lash", "eye", "teeth", "tongue")
@@ -144,6 +145,22 @@ def clean_deform(rig):
 
 
 # body parts as capsules: name -> (vertex groups, bone whose head starts it, bone whose head ends it)
+def shown_vertices(o):
+    """Indices of the vertices a Mask modifier leaves visible (MPFB meshes carry hidden helper
+    geometry, e.g. skirt and tights helpers weighted to the arms), or None when nothing is masked."""
+    keep = None
+    for m in o.modifiers:
+        if m.type != "MASK" or not m.show_render or m.mode != "VERTEX_GROUP" or not m.vertex_group:
+            continue
+        vg = o.vertex_groups.get(m.vertex_group)
+        if vg is None:
+            continue
+        inside = {v.index for v in o.data.vertices for g in v.groups if g.group == vg.index and g.weight > m.threshold}
+        sel = inside if not m.invert_vertex_group else {v.index for v in o.data.vertices} - inside
+        keep = sel if keep is None else keep & sel
+    return keep
+
+
 def _part_groups(name, side=""):
     n = name.lower()
     if n.startswith("head") or n.startswith("jaw") or n.startswith("eye") or n.startswith("special"):
@@ -200,8 +217,8 @@ def body_capsules(rig):
     import json
     from mathutils import Vector  # type: ignore
     import rig_logic as RL
-    if rig.get("bt_capsules2"):
-        return json.loads(rig["bt_capsules2"])
+    if rig.get("bt_capsules5"):
+        return json.loads(rig["bt_capsules5"])
     inv = rig.matrix_world.inverted()
     pts = {}
     for o in deform_meshes(rig):
@@ -212,14 +229,18 @@ def body_capsules(rig):
         bones = rig.data.bones
         names = {vg.index: _part_groups(vg.name) for vg in o.vertex_groups if vg.name in bones}
         M = inv @ o.matrix_world
+        shown = shown_vertices(o)
+        co = _rest_coords(o)   # the character's own shape: MPFB keeps the body in shape keys
         for v in o.data.vertices:
+            if shown is not None and v.index not in shown:
+                continue
             gs = [g for g in v.groups if g.group in names]
             if not gs:
                 continue
             g = max(gs, key=lambda x: x.weight)
             part = names.get(g.group)
             if part and g.weight > 0.5:
-                pts.setdefault(part, []).append(M @ v.co)
+                pts.setdefault(part, []).append(M @ Vector(tuple(co[v.index])))
     # how far the hand reaches past the wrist
     reach = {}
     for s in (".L", ".R"):
@@ -236,8 +257,14 @@ def body_capsules(rig):
             continue
         ds = sorted((p - Vector(RL.point_segment(tuple(p), tuple(a), tuple(b))[0])).length for p in P)
         radii[part] = ds[len(ds) // 2]
-    out = {"radii": radii, "reach": reach}
-    rig["bt_capsules2"] = json.dumps(out)
+    # the torso's real front surface by height (2 cm bands): a chest is wider than it is deep, so
+    # the round capsule above overstates its depth
+    front = {}
+    for q in pts.get("torso", []):
+        b = int(round(q.z / 0.02))
+        front[b] = min(front.get(b, q.y), q.y)
+    out = {"radii": radii, "reach": reach, "front": {str(b): round(y, 4) for b, y in front.items()}}
+    rig["bt_capsules5"] = json.dumps(out)
     return out
 
 
@@ -245,7 +272,7 @@ ARM_VS_BODY = (("fore", "head"), ("hand", "head"), ("upper", "head"), ("fore", "
                ("fore", "torso"), ("hand", "torso"))
 
 
-def clear_arms(rig, shrink=0.9, steps=24):
+def clear_arms(rig, shrink=0.9, steps=24, skip=()):
     """Swing each arm about its shoulder until its forearm and hand stay out of the head, neck and
     torso (and the upper arm out of the head). Overlap already there in the rest pose (a big arm
     resting on a big chest) is allowed. Returns the degrees turned per side."""
@@ -261,7 +288,8 @@ def clear_arms(rig, shrink=0.9, steps=24):
         pb = rig.pose.bones.get("upperarm01" + s)
         if pb is None:
             continue
-        pairs = [(a + s, b) for a, b in ARM_VS_BODY if a + s in R and b in R and a + s in rest and b in rest]
+        pairs = [(a + s, b) for a, b in ARM_VS_BODY if a + s in R and b in R and a + s in rest and b in rest
+                 and b not in skip]
         base = {}
         for a, b in pairs:
             base[(a, b)] = max(0.0, RL.penetration((tuple(rest[a][0]), tuple(rest[a][1]), R[a] * shrink),
@@ -416,6 +444,101 @@ def make_fist(rig, side):
     return {"curl_sign": sign, "thumb": thumb}
 
 
+FIST_KNUCKLE = 0.45   # the knuckle line, as a share of the hand's reach past the wrist
+FIST_CURL = 3.3       # radians the fingers roll through, tip to knuckle (about 190 degrees)
+
+
+def mesh_fist(rig, sides):
+    """Close the hands of a rig that has no finger bones (skeletons made for bare models): past the
+    knuckle line the hand mesh rolls up around an axis on the palm side, the fingers wrapping into a
+    fist, written into one shape key (BT_fist) at rest so it moves with the wrist. The palm is taken
+    to face the body's middle in the rest pose (down when the arm is straight out to the side)."""
+    import bpy  # type: ignore
+    import numpy as np
+    from mathutils import Vector  # type: ignore
+    caps = body_capsules(rig)
+    done = {}
+    for o in deform_meshes(rig):
+        if any(k in o.name.lower() for k in SKIP_SMOOTH) or len(o.data.vertices) < 200:
+            continue
+        kb = o.data.shape_keys.key_blocks.get("BT_fist") if o.data.shape_keys else None
+        if not sides:
+            if kb is not None:
+                kb.value = 0.0
+            continue
+        co = _rest_coords(o)
+        M = o.matrix_world.inverted() @ rig.matrix_world
+        M3, Mt = np.array(M.to_3x3(), np.float32), np.array(M.translation, np.float32)
+        shown = shown_vertices(o)
+        disp = np.zeros_like(co)
+        for sd in sides:
+            reach = caps["reach"].get(sd, 0.0)
+            if reach <= 0 or "wrist" + sd not in rig.data.bones:
+                continue
+            groups = {vg.index for vg in o.vertex_groups if vg.name in rig.data.bones and _part_groups(vg.name) == "hand" + sd}
+            idx = []
+            for v in o.data.vertices:
+                if shown is not None and v.index not in shown:
+                    continue
+                gs = [g for g in v.groups if g.group in groups and g.weight > 0.5]
+                if gs:
+                    idx.append(v.index)
+            if not idx:
+                continue
+            idx = np.array(idx)
+            wr = rig.data.bones["wrist" + sd].head_local
+            el = rig.data.bones["lowerarm01" + sd].head_local
+            fa = (wr - el).normalized()
+            # the hand's own axes (in mesh space): longest = along the fingers, thinnest = through
+            # the palm. The rest hand is rarely in line with the forearm, or its palm square to it.
+            Wm = M3 @ np.array(wr, np.float32) + Mt
+            Hp = co[idx]
+            C = Hp - Hp.mean(0)
+            _w, V = np.linalg.eigh(C.T @ C)
+            fam = M3 @ np.array(fa, np.float32)
+            a = V[:, 2] * (1.0 if V[:, 2] @ fam >= 0 else -1.0)
+            nn = V[:, 0]
+            mid = Vector((-wr.x, 0, 0))                 # the palm faces the body's middle at rest
+            guess = mid - fa * mid.dot(fa)
+            guess = guess if guess.length > 0.2 * mid.length and mid.length > 1e-4 else Vector((0, 0, -1))
+            if nn @ (M3 @ np.array(guess, np.float32)) < 0:
+                nn = -nn
+            span = (Hp - Wm) @ a
+            reach = float(span.max())
+            K = Wm + a * (FIST_KNUCKLE * reach) + nn * float(((Hp - Wm) @ nn).mean())
+            L = reach * (1 - FIST_KNUCKLE)
+            rho = L / FIST_CURL
+            P = co[idx] - K
+            sa, y = P @ a, P @ nn
+            lat = P - np.outer(sa, a) - np.outer(y, nn)
+            on = sa > 0
+            phi = np.clip(sa / rho, 0, FIST_CURL)
+            extra = np.maximum(sa - rho * FIST_CURL, 0)            # anything past the tip carries on
+            r = np.maximum(rho - y, rho * 0.15)
+            lat = lat * (1 - 0.45 * np.clip(phi / 1.5, 0, 1))[:, None]   # the fingers close together
+            new = lat + np.outer(rho - r * np.cos(phi), nn) + np.outer(r * np.sin(phi), a)
+            tan = np.outer(np.cos(phi), a) + np.outer(np.sin(phi), nn)
+            new += tan * extra[:, None]
+            d = np.where(on[:, None], new - P, 0.0)
+            disp[idx] += d
+            done[sd] = int(on.sum())
+        if not done:
+            if kb is not None:
+                kb.value = 0.0
+            continue
+        if not o.data.shape_keys:
+            o.shape_key_add(name="Basis", from_mix=False)
+        if kb is None:
+            kb = o.shape_key_add(name="BT_fist", from_mix=False)
+        basis = np.empty(len(co) * 3, np.float32)
+        o.data.shape_keys.reference_key.data.foreach_get("co", basis)
+        kb.data.foreach_set("co", (basis.reshape(-1, 3) + disp).ravel())
+        kb.value = 1.0
+        o.data.update()
+    bpy.context.view_layer.update()
+    return done
+
+
 def _rest_coords(o):
     """Mesh-space rest coordinates with the mesh's active shape keys mixed in (N x 3)."""
     import numpy as np
@@ -431,7 +554,7 @@ def _rest_coords(o):
     basis = basis.reshape(-1, 3)
     out = basis.copy()
     for kb in sk.key_blocks:
-        if kb == sk.reference_key or kb.mute or kb.value == 0 or kb.name == "BT_flex":
+        if kb == sk.reference_key or kb.mute or kb.value == 0 or kb.name in ("BT_flex", "BT_fist"):
             continue
         k = np.empty(n * 3, np.float32)
         kb.data.foreach_get("co", k)
@@ -604,6 +727,101 @@ def flex_arms(rig):
     return done
 
 
+def two_bone(S, T, lu, lf, pole):
+    """Elbow and wrist for a shoulder S reaching for T with upper arm lu and forearm lf, the elbow
+    bending toward `pole`; a target out of reach is brought in along the line (pure math)."""
+    def sub(a, b): return tuple(x - y for x, y in zip(a, b))
+    def add(a, b): return tuple(x + y for x, y in zip(a, b))
+    def mul(a, k): return tuple(x * k for x in a)
+    def dot(a, b): return sum(x * y for x, y in zip(a, b))
+    d = sub(T, S)
+    n = math.sqrt(dot(d, d)) or 1e-9
+    dist = min(max(n, abs(lu - lf) + 1e-3), (lu + lf) * 0.999)
+    ax = mul(d, 1 / n)
+    a = (lu * lu + dist * dist - lf * lf) / (2 * dist)          # along the shoulder-wrist line
+    h = math.sqrt(max(lu * lu - a * a, 0.0))                    # out toward the pole
+    p = sub(pole, mul(ax, dot(pole, ax)))
+    pl = math.sqrt(dot(p, p))
+    p = mul(p, 1 / pl) if pl > 1e-5 else (0.0, 0.0, -1.0)
+    return add(add(S, mul(ax, a)), mul(p, h)), add(S, mul(ax, dist))
+
+
+def reach_to(rig, side, target, pole, turn):
+    """Two-bone reach: aim the upper arm and forearm of `side` so the wrist lands on `target`
+    (armature space), the elbow bending toward `pole` (a direction). Returns the elbow position."""
+    import mpfb_build as MB
+    from mathutils import Vector  # type: ignore
+    rb = rig.data.bones
+    up, lo, wr = rb["upperarm01" + side], rb["lowerarm01" + side], rb["wrist" + side]
+    lu, lf = (lo.head_local - up.head_local).length, (wr.head_local - lo.head_local).length
+    S = rig.pose.bones["upperarm01" + side].head.copy()
+    e, w = two_bone(tuple(S), tuple(target), lu, lf, tuple(pole))
+    E, W = Vector(e), Vector(w)
+    MB.aim_bone(rig, "upperarm01" + side, tuple(turn @ (E - S)))
+    MB.aim_bone(rig, "lowerarm01" + side, tuple(turn @ (W - rig.pose.bones["lowerarm01" + side].head)))
+    return E
+
+
+def fold_arms(rig, turn):
+    """Arms crossed on this character's own chest: each forearm lies across the front of the torso,
+    the wrist tucked in by the opposite arm, the elbows out at the sides. Placed from the torso's
+    measured size, so a slim lead and a giant with a deep chest both fold their arms onto the body
+    rather than holding their hands out in front (what fixed pose directions plus clearance did)."""
+    from mathutils import Matrix, Vector  # type: ignore
+    caps = body_capsules(rig)
+    R = caps["radii"]
+    seg = _segments(rig, False, caps["reach"])
+    if "torso" not in seg or "torso" not in R:
+        return None
+    lo_t, hi_t = seg["torso"]
+    r_t = R["torso"]
+    fwd = Vector((0, -1, 0))
+    out = {}
+    for k, s in enumerate((".R", ".L")):            # the right forearm under, the left over it
+        if "upperarm01" + s not in rig.pose.bones or "wrist" + s not in rig.pose.bones:
+            continue
+        S = rig.pose.bones["upperarm01" + s].head
+        side = 1.0 if S.x > 0 else -1.0
+        r_f = R.get("fore" + s, r_t * 0.25)
+        lu = (rig.data.bones["lowerarm01" + s].head_local - rig.data.bones["upperarm01" + s].head_local).length
+        z = S.z - lu * (0.78 + 0.08 * k)            # the forearms cross at the lower chest, one above the other
+        t = max(0.0, min(1.0, (z - lo_t.z) / max(hi_t.z - lo_t.z, 1e-4)))
+        axis = lo_t.lerp(hi_t, t)
+        fr = caps.get("front", {})
+        near = [fr[b] for b in (str(int(round(z / 0.02)) + j) for j in (-1, 0, 1)) if b in fr]
+        front = min(near) if near else axis.y - r_t  # the chest's measured front at that height
+        wrist = Vector((axis.x - side * r_t * 0.55, front - r_f * (1.05 + 0.9 * k), z))
+        out[s] = tuple(round(c, 3) for c in reach_to(rig, s, wrist, Vector((side * 1.0, 0.25, -0.6)) + fwd * 0.2, turn))
+    # each hand wraps around the other arm: the wrist turns the hand toward the opposite upper arm
+    # (just behind its front), at most as far as a wrist bends, instead of sticking out flat
+    import mpfb_build as MB
+    pb = rig.pose.bones
+    for s, o in ((".R", ".L"), (".L", ".R")):
+        if s not in out or "wrist" + s not in pb or "upperarm01" + o not in pb:
+            continue
+        bpy_update(rig)
+        sh, el = pb["upperarm01" + o].head, pb["lowerarm01" + o].head
+        grip = sh.lerp(el, 0.65) + Vector((0, R.get("upper" + o, 0.05) * 0.3, 0))
+        w = pb["wrist" + s].head
+        f = (w - pb["lowerarm01" + s].head).normalized()
+        d = (grip - w).normalized()
+        lim = math.radians(70)
+        ang = f.angle(d) if d.length > 0 else 0.0
+        if ang > lim:
+            axis = f.cross(d).normalized()
+            d = (Matrix.Rotation(lim, 3, axis) @ f).normalized()
+        MB.aim_bone(rig, "wrist" + s, tuple(turn @ d))
+    return out
+
+
+def bpy_update(rig):
+    import bpy  # type: ignore
+    bpy.context.view_layer.update()
+
+
+SOLVED = {"arms_crossed": fold_arms}   # poses placed from the body itself after the direction table
+
+
 def apply_pose(rig, name):
     """Put a shot pose on a rig standing anywhere, turned any way. Returns bones moved.
     The body bends cleanly (clean_deform) and the arms are kept out of the head and body (clear_arms)."""
@@ -623,19 +841,34 @@ def apply_pose(rig, name):
         if MB.aim_bone(rig, bone, tuple(turn @ Vector(d))) is not None:
             done += 1
     info = {"girdle": girdle}
+    if name in SOLVED and done:
+        try:
+            info["solved"] = SOLVED[name](rig, turn)
+        except Exception as e:
+            print(name, "solver skipped:", e)
     if done:
         for s in (".L", ".R"):
             try:
                 info.setdefault("palm", {})[s] = palm_turn(rig, s)
             except Exception as e:
                 print("palm turn skipped:", e)
+        boneless = []
         for t in FISTS.get(name, ()):
             try:
                 info.setdefault("fist", {})[t] = make_fist(rig, t) is not None
+                if not info["fist"][t]:
+                    boneless.append(t)
             except Exception as e:
                 print("fist skipped:", e)
+        try:   # hands without finger bones close as a mesh (and open again in other poses)
+            fm = mesh_fist(rig, boneless)
+            if fm:
+                info["mesh_fist"] = fm
+        except Exception as e:
+            print("mesh fist skipped:", e)
         try:
-            info["clearance"] = clear_arms(rig)
+            # a pose solved against the body's measured surface is not pushed off the torso again
+            info["clearance"] = clear_arms(rig, skip=("torso",) if info.get("solved") else ())
         except Exception as e:  # never lose a shot over the check
             print("arm clearance skipped:", e)
     try:

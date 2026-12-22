@@ -310,6 +310,9 @@ def swap_emission(materials, colour_for):
     return undo
 
 
+FORM_FILL = 0.3   # the set's own lamps in the form pass, against the camera-placed comic key
+
+
 def swap_clay(materials, grey=0.8):
     """Point each material's output at a plain grey diffuse (same undo as swap_emission): the scene's
     light on the bare form, whatever colour the surface is."""
@@ -363,6 +366,23 @@ def write_png(path, arr):
     img.file_format = "PNG"
     img.save()
     bpy.data.images.remove(img)
+
+
+def key_side(placed, shot, target, cam_loc, i):
+    """Which side of the camera the comic key goes: the side the target character faces toward, so
+    the face and the front of the body are in the light (in a 3/4 view a key on the far side would
+    leave the whole visible figure in shadow). Straight-on shots alternate from shot to shot."""
+    k = shot.get("target", 0)
+    p = placed[k] if isinstance(k, int) and 0 <= k < len(placed) else (placed[0] if placed else None)
+    if p is not None and p.get("rig") is not None:
+        f = p["rig"].matrix_world.to_3x3() @ Vector((0, -1, 0))      # the rig's forward
+        to_cam = Vector((cam_loc.x - target.x, cam_loc.y - target.y, 0))
+        if f.length > 1e-6 and to_cam.length > 1e-6:
+            f.z = 0
+            c = to_cam.normalized().cross(f.normalized()).z
+            if abs(c) > 0.2:
+                return 1.0 if c > 0 else -1.0
+    return 1.0 if i % 2 else -1.0
 
 
 def comic_key_light(scene, target, cam_loc, side=1.0):
@@ -431,8 +451,15 @@ def render_passes(scene, base, char_objs, placed=None):
         # cut into contour bands.
         # Written as float EXR: daylight is far brighter than 1.0 and an 8-bit file clips every lit
         # surface to white, which flattens the form. stylize() turns it into the normalised -form.png.
+        # The comic key (placed from the camera) decides the drawn shadows; the set's own lamps
+        # (a world-fixed sun) become fill, so a figure turned away from the sun is not drawn as one
+        # flat shadow shape.
         undo = swap_clay(cast)
         fmt = (scene.render.image_settings.file_format, scene.render.image_settings.color_depth)
+        fill = [(o.data, o.data.energy) for o in scene.objects
+                if o.type == "LIGHT" and not o.name.startswith("BT_Comic") and bpy.data.objects.get("BT_ComicKey")]
+        for light, e in fill:
+            light.energy = e * FORM_FILL
         try:
             scene.cycles.samples, scene.cycles.use_denoising = 32, True   # the accents read fine detail
             scene.render.image_settings.file_format = "OPEN_EXR"
@@ -442,6 +469,8 @@ def render_passes(scene, base, char_objs, placed=None):
         finally:
             restore_materials(undo)
             scene.cycles.samples, scene.cycles.use_denoising = 8, False
+            for light, e in fill:
+                light.energy = e
             scene.render.image_settings.file_format = fmt[0]
             if fmt[0] == "PNG":
                 scene.render.image_settings.color_depth = fmt[1]
@@ -1217,7 +1246,7 @@ def main():
                     return (1 - fwd.dot(d.normalized())) if d.length > 0.5 else 9.0
                 stage_crowd(shot, pools, sorted(spots, key=seen), crowd_cache, report, i)
             if style and placed and not on_place:
-                comic_key_light(scene, target, cam.location, 1.0 if i % 2 else -1.0)
+                comic_key_light(scene, target, cam.location, key_side(placed, shot, target, cam.location, i))
             path = out / f"shot-{i:02d}.png"
             entry = {"file": str(path), "shot": kind, "target": shot.get("target", 0),
                      "heads": head_positions(scene, cam, present), "vanishing": vanishing_points(scene, cam)}

@@ -801,8 +801,14 @@ def build(spec: dict, output_dir: str, options: dict | None = None) -> dict:
     if imported is not None:
         with Stage(report, "base_fit") as st:
             import base_fit
+            parts = dict(base.get("parts") or {})
+            keys = basemesh.data.shape_keys
+            if keys is not None and keys.key_blocks.get("BT_ManhwaProportions") is not None:
+                # the neck and traps were set to the body type's proportions: the import must not
+                # pull them back to its own (often a thick realistic neck); the user's parts go first
+                parts = {"neck": 0.0, "clavicle": 0.25, **parts}
             st["details"] = base_fit.wrap(basemesh, imported, limit_share=float(base.get("limit", 0.06)),
-                                          overrides=base.get("parts"))
+                                          overrides=parts or None)
 
     gender = spec.get("gender", "unspecified")
     added_assets = []

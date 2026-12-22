@@ -75,3 +75,13 @@ class NeckShapeTest(unittest.TestCase):
         self.assertLess(np.abs(P[upper, 0]).max(), 0.12)
         self.assertLess(P[-1, 2], V[-1, 2])
         self.assertGreater(info["traps_lowered_cm"], 0)
+
+
+class JawSpanTest(unittest.TestCase):
+    def test_only_the_face_in_front_of_the_ears(self):
+        H, chin = 0.25, 1.75
+        z = chin + 0.2 * H
+        V = np.array([(-0.06, -0.05, z), (0.06, -0.05, z), (-0.2, 0.05, z), (0.2, 0.05, z)])
+        sel = np.ones(4, bool)
+        self.assertAlmostEqual(PL.jaw_span(V, sel, chin, H, front_y=0.0), 0.12)
+        self.assertAlmostEqual(PL.jaw_span(V, sel, chin, H), 0.4)

@@ -12,11 +12,11 @@ import numpy as np
 # ideal male is about 2, a heroic build about 2.3 to 2.5
 TARGETS = {
     "balanced": {"heads_tall": (8.0, 8.5), "eye_line": (0.48, 0.52), "face_below_eyes": (0.48, 0.52),
-                 "neck_over_head": (0.55, 0.68), "shoulders_heads": (2.0, 2.3), "crotch_share": (0.0, 0.5)},
+                 "neck_over_jaw": (0.62, 0.76), "shoulders_heads": (2.0, 2.3), "crotch_share": (0.0, 0.5)},
     "lean": {"heads_tall": (8.0, 8.5), "eye_line": (0.48, 0.52), "face_below_eyes": (0.48, 0.52),
-             "neck_over_head": (0.5, 0.62), "shoulders_heads": (1.9, 2.1), "crotch_share": (0.0, 0.5)},
+             "neck_over_jaw": (0.56, 0.7), "shoulders_heads": (1.9, 2.1), "crotch_share": (0.0, 0.5)},
     "big": {"heads_tall": (7.75, 8.0), "eye_line": (0.48, 0.52), "face_below_eyes": (0.48, 0.52),
-            "neck_over_head": (0.75, 0.92), "shoulders_heads": (2.4, 2.8), "crotch_share": (0.0, 0.5)},
+            "neck_over_jaw": (0.7, 0.84), "shoulders_heads": (2.4, 2.8), "crotch_share": (0.0, 0.5)},
 }
 # where inside each range the fit aims
 AIM = {"lean": {"heads_tall": 8.35}, "balanced": {"heads_tall": 8.2}, "big": {"heads_tall": 7.9}}
@@ -67,11 +67,21 @@ def shoulder_span(V, body, shoulder_z, H):
 
 
 NECK_PROBE = 0.12  # where the neck is measured: this share of a head below the chin (just under the jaw)
-# the neck column's width per body type (share of the head's width) and how far below the chin the
-# traps start their slope to the shoulders (share of a head): a lean neck is long and slim, a big
-# man's thick with the traps rising higher
-AIM_NECK = {"lean": (0.6, 0.5), "balanced": (0.64, 0.45), "big": (0.84, 0.3)}
+JAW_PROBE = 0.2    # where the jaw is measured: this share of a head above the chin (the jaw corners)
+# per body type: the neck column's width (share of the JAW's width: the neck always sits inside the
+# jaw line, so the jaw reads in front and side views), its depth front to back (share of its width),
+# and how far below the chin the traps start their slope to the shoulders (share of a head)
+AIM_NECK = {"lean": (0.62, 1.05, 0.32), "balanced": (0.68, 1.05, 0.3), "big": (0.76, 1.0, 0.27)}
 AIM_SHOULDERS = {"lean": 2.0, "balanced": 2.15, "big": 2.6}
+
+
+def jaw_span(V, head_sel, chin_z, H, front_y=None):
+    """Width across the jaw corners: the head's x-span (no ears) a fifth of a head above the chin,
+    only in front of `front_y` (the ears' depth: the face, not the skull and nape behind it)."""
+    band = head_sel & (np.abs(V[:, 2] - (chin_z + JAW_PROBE * H)) < 0.03 * H)
+    if front_y is not None:
+        band &= V[:, 1] < front_y
+    return _span_x(V, band)
 
 
 def measure(V, groups, eye_z, chin_z, shoulder_z=None):
@@ -91,12 +101,17 @@ def measure(V, groups, eye_z, chin_z, shoulder_z=None):
     band = head_sel & (np.abs(V[:, 2] - (eye_z + 0.25 * (crown - eye_z))) < 0.04 * H)
     head_w = _span_x(V, band)
     out["head_width"] = head_w / H
-    # neck: its width just under the jaw (a fifth of a head below the chin), where a drawn neck is read;
-    # traps that climb up to the jaw make it wide here, as they make the drawing read wide
-    if head_w > 0:
-        sl = body & (np.abs(V[:, 2] - (chin_z - NECK_PROBE * H)) < 0.012 * H)
-        if sl.any():
-            out["neck_over_head"] = _span_x(V, sl) / head_w
+    # neck: its width just under the jaw, against the jaw's width (and the head's, for reference)
+    ears = _w(groups, "ears")
+    front_y = float(V[ears > 0.5, 1].mean()) if ears is not None and (ears > 0.5).any() else None
+    jaw_w = jaw_span(V, body & (V[:, 2] > chin_z) & ((ears < 0.5) if ears is not None else True), chin_z, H,
+                     front_y)
+    out["jaw_width"] = jaw_w / H
+    sl = body & (np.abs(V[:, 2] - (chin_z - NECK_PROBE * H)) < 0.012 * H)
+    if sl.any() and head_w > 0 and jaw_w > 0:
+        out["neck_over_head"] = _span_x(V, sl) / head_w
+        out["neck_over_jaw"] = _span_x(V, sl) / jaw_w
+        out["neck_depth"] = float(np.ptp(V[sl, 1])) / _span_x(V, sl)
     # shoulders: across the deltoids, at the shoulder joints' height
     if shoulder_z is not None:
         out["shoulders_heads"] = shoulder_span(V, body, shoulder_z, H) / H
@@ -147,10 +162,11 @@ def head_fit(V, head_w, pivot, eye_z, chin_z, crown_z, height, heads=8.2, eye_li
 
 
 def neck_shape(V, head_half, chin_z, H, shoulder_z, shoulder_half, neck_ratio=0.6, trap_top=0.45,
-               lower=0.3, centre_x=0.0, centre_y=None):
+               lower=0.3, centre_x=0.0, centre_y=None, depth=None):
     """Offsets (N x 3) that give the neck the body type's proportions (TECH_GOALS.md goal 1):
-      the column from the chin down to the top of the traps is narrowed to `neck_ratio` of the head's
-      width (sideways fully, front to back by 0.6 of that), and the traps above a straight slope from
+      the column from the chin down to the top of the traps is narrowed to `neck_ratio` of `head_half`
+      (pass the jaw's half-width) sideways, and front to back to `depth` times its new width (or by
+      0.6 of the sideways change), and the traps above a straight slope from
       the neck (`trap_top` heads below the chin) out to the shoulder point are lowered onto it (keeping
       `lower` of their height above it). The face above the chin is not touched.
     Returns (offsets, info)."""
@@ -169,20 +185,37 @@ def neck_shape(V, head_half, chin_z, H, shoulder_z, shoulder_half, neck_ratio=0.
     zone = (z < chin_z) & (z > shoulder_z - 0.05 * H)
     bins = np.linspace(shoulder_z - 0.05 * H, chin_z, 25)
     scale = np.ones(len(bins) - 1)
+    dscale = np.ones(len(bins) - 1)
+    yc = np.full(len(bins) - 1, centre_y)
     for i in range(len(bins) - 1):
         b = zone & (z >= bins[i]) & (z < bins[i + 1]) & (ax < max(want * 3.0, head_half * 1.2))
         if b.sum() < 4:
             continue
         half = float(np.percentile(ax[b], 97))
         scale[i] = min(1.0, want / max(half, 1e-6))
+        if depth is not None:
+            # the column's own front-to-back extent near the centre line (not the traps beside it)
+            inner = b & (ax < want * 1.2)
+            if inner.sum() >= 4:
+                lo, hi = np.percentile(V[inner, 1], [3, 97])
+                yc[i] = (lo + hi) / 2
+                dscale[i] = min(1.0, depth * 2 * want / max(hi - lo, 1e-6))
     mids = (bins[:-1] + bins[1:]) / 2
-    scale = np.convolve(np.pad(scale, 2, mode="edge"), np.ones(5) / 5, mode="valid")
+
+    def sm(a):
+        return np.convolve(np.pad(a, 2, mode="edge"), np.ones(5) / 5, mode="valid")
+    scale = sm(scale)
     sv = np.interp(z, mids, scale)
     # the column ends where the traps begin: below z_t only the inner part (the neck) narrows
     col = zone * fade_top * np.where(z >= z_t, 1.0, np.clip(1 - (z_t - z) / (0.15 * H), 0, 1))
     k = 1 - (1 - sv) * col
     D[:, 0] = x * (k - 1)
-    D[:, 1] = (V[:, 1] - centre_y) * ((1 - (1 - sv) * 0.6 * col) - 1)
+    if depth is None:
+        D[:, 1] = (V[:, 1] - centre_y) * ((1 - (1 - sv) * 0.6 * col) - 1)
+    else:
+        dv = np.interp(z, mids, sm(dscale))
+        yv = np.interp(z, mids, sm(yc))
+        D[:, 1] = (V[:, 1] - yv) * (-(1 - dv) * col)
     # 2. the traps: the slope from the neck's side at z_t to the top of the shoulder (the body's own
     # surface over the deltoid, so the shoulders keep their height and don't droop)
     end_x = 0.8 * shoulder_half
@@ -197,4 +230,5 @@ def neck_shape(V, head_half, chin_z, H, shoulder_z, shoulder_half, neck_ratio=0.
     dz = np.where(above, (slope - z) * (1 - lower) * side_fade, 0.0)
     D[:, 2] = dz
     return D, {"neck_ratio": neck_ratio, "column_min_scale": round(float(scale.min()), 3),
+               "depth_min_scale": round(float(dscale.min()), 3),
                "traps_lowered_cm": round(float(-dz.min()) * 100, 1)}

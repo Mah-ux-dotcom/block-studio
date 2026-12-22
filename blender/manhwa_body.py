@@ -160,17 +160,18 @@ def apply(basemesh, spec, mp=None):
         chin2 = float(P[ci, 2])
         crown2 = float(P[head_sel, 2].max())
         H2 = crown2 - chin2
-        temple = head_sel & (np.abs(P[:, 2] - (crown2 - 0.375 * H2)) < 0.04 * H2)
-        head_half = float(np.ptp(P[temple, 0])) / 2 if temple.any() else 0.33 * H2
+        front_y = float(P[g["ears"] > 0.5, 1].mean()) if (g["ears"] > 0.5).any() else None
+        jaw_half = PL.jaw_span(P, body & (P[:, 2] > chin2) & (g["ears"] < 0.5), chin2, H2, front_y) / 2 \
+            or 0.25 * H2
         shz = float((c["joint-l-shoulder"][2] + c["joint-r-shoulder"][2]) / 2)
         sh_half = PL.shoulder_span(P, body, shz, H2) / 2
-        ratio, trap_top = PL.AIM_NECK[kind]
+        ratio, depth, trap_top = PL.AIM_NECK[kind]
         if ((spec or {}).get("face") or {}).get("neck") == "thick":
-            ratio += 0.06
+            ratio += 0.05
         elif ((spec or {}).get("face") or {}).get("neck") == "long":
             trap_top += 0.08
-        Dn, ninfo = PL.neck_shape(P, head_half, chin2, H2, shz, sh_half, neck_ratio=ratio, trap_top=trap_top,
-                                  centre_x=float(fr.eyes[0]))
+        Dn, ninfo = PL.neck_shape(P, jaw_half, chin2, H2, shz, sh_half, neck_ratio=ratio, trap_top=trap_top,
+                                  centre_x=float(fr.eyes[0]), depth=depth)
         E = np.empty(len(basemesh.data.edges) * 2, dtype=np.int64)
         basemesh.data.edges.foreach_get("vertices", E)
         E = E.reshape(-1, 2)
@@ -179,6 +180,11 @@ def apply(basemesh, spec, mp=None):
         for ax_ in range(3):   # one smooth surface: no steps between slices or at the trap line
             Dn[:, ax_] = FL.smooth_field(Dn[:, ax_], E, near, iterations=15)
         D = D + Dn
+        Q = V + D
+        sl = body & (np.abs(Q[:, 2] - (chin2 - PL.NECK_PROBE * H2)) < 0.012 * H2)
+        if sl.any():
+            ninfo["neck_over_jaw"] = round(float(np.ptp(Q[sl, 0])) / (2 * jaw_half), 3)
+            ninfo["neck_depth"] = round(float(np.ptp(Q[sl, 1]) / np.ptp(Q[sl, 0])), 3)
         report["neck"] = ninfo
     # the character's height: the bigger head raised the crown and the long-leg targets added to the
     # height fit, so the whole figure is scaled to its height about the floor (proportions unchanged)
@@ -190,6 +196,8 @@ def apply(basemesh, spec, mp=None):
         origin = np.array([0.0, 0.0, bottom])
         P = origin + (P - origin) * cs
         info["height_kept"] = round(cs, 4)
+        if "neck" in report:
+            report["neck"]["chin_z"] = round(float(bottom + (chin2 - bottom) * cs), 3)
     D = P - V
     keys = basemesh.data.shape_keys
     if keys is None:

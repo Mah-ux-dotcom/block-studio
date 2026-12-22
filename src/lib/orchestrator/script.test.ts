@@ -58,7 +58,7 @@ test("'Wide shot:' is a direction, not a speaker", () => {
 });
 
 test("the director plans a whole script: one shoot per scene, every panel, no establishing shot added", () => {
- const r = direct({ prompt: SCRIPT, mode: "manhwa", allowed: ALL, saved: [], built: new Set(), redraw: true });
+ const r = direct({ prompt: SCRIPT, mode: "manhwa", allowed: ALL, saved: [], built: new Set() });
  assert.deepEqual(r.scenes.map(s => [s.preset, s.timeOfDay]), [["prison_exterior", "day"], ["office", "night"]]);
  const shoots = r.steps.filter(s => s.action === "scene.render");
  assert.equal(shoots.length, 2);

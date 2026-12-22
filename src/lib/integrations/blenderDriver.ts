@@ -7,6 +7,7 @@ import { dataRoot, ensureDir, exists, readJson, writeJson } from "../jobs/worksp
 import type { DriverContext } from "../jobs/worker";
 import { listSets, setSlug, setsDir } from "../sets/library";
 import { fetchSource, parseSource } from "../sets/sources";
+import { libraryFolders, listLibrary } from "../characters/library";
 import { estimateTimeline, sliceTimeline, type ClipInfo, type Cue } from "./animationPlan";
 
 export const script=(name:string)=>path.resolve(process.cwd(),"blender",name);
@@ -40,8 +41,8 @@ async function probe(context:DriverContext){
 
 interface StageReport{status?:string;stages?:{name:string;status:string;missing?:string[];error?:string}[];outputs?:{renders?:Record<string,string>;exports?:Record<string,string>};error?:string}
 
-/** The bases library: downloaded bodies to shape characters onto (any .blend/.glb/.gltf/.fbx/.obj/.usd/.dae,
- * a .zip of one, or a folder), in <data>/characters/bases. */
+/** The bases folder of the character library: ready-made characters used as they are (any
+ * .blend/.glb/.gltf/.fbx/.obj/.usd/.dae, a .zip of one, or a folder), in <data>/characters/bases. */
 export const basesDir=()=>path.join(charactersDir(),"bases");
 const MODEL_EXT=/\.(blend|glb|gltf|fbx|obj|usd|usda|usdc|usdz|dae|zip)$/i;
 export function baseKey(text:string){return text.toLowerCase().replace(/\.[a-z0-9]+$/,"").replace(/[^a-z0-9]+/g,"");}
@@ -58,8 +59,14 @@ async function resolveBase(raw:string,context:DriverContext):Promise<string>{
  const entries=await fs.readdir(dir,{withFileTypes:true});
  const pick=entries.find(e=>baseKey(e.name)===want&&(e.isDirectory()||MODEL_EXT.test(e.name)))
   ||entries.find(e=>baseKey(e.name).includes(want)&&(e.isDirectory()||MODEL_EXT.test(e.name)));
- if(!pick)throw new Error("no model named like that in "+dir+" (put the downloaded file or folder there).");
- return path.join(dir,pick.name);
+ if(pick)return path.join(dir,pick.name);
+ // the Blender asset library folders from the settings
+ const settings=await readIntegrationSettings();
+ const libs=libraryFolders(String(settings.blender.options?.assetLibraries||""));
+ const all=await listLibrary(libs.map(d=>({dir:d,label:d})));
+ const hit=all.find(c=>baseKey(c.name)===want)||all.find(c=>baseKey(c.name).includes(want));
+ if(hit)return hit.file;
+ throw new Error("no character named like that in "+dir+(libs.length?" or the character libraries":"")+" (put the file or folder there, or add its library folder in the Blender settings).");
 }
 
 async function buildCharacter(context:DriverContext){
@@ -77,16 +84,18 @@ async function buildCharacter(context:DriverContext){
  const spec=await readJson<Record<string,unknown>>(specPath);
  const mode=context.job.plan.mode;
  const sculpt=p.sculpt!==undefined?String(p.sculpt):(spec.sculpt!==undefined?String(spec.sculpt):(mode==="manga"||mode==="manhwa"?mode:"none"));
- // an imported body to shape the character onto (base_fit.py): found in the bases library, on disk, or downloaded
+ // a ready-made character from the library (character_import.py), used as it is: found in the bases folder,
+ // a Blender asset library, on disk ("file.blend#Asset" picks one asset), or downloaded
  let baseFile:string|null=null;
  const baseRaw=String(p.base??spec.base??"").trim();
  if(baseRaw){
-  try{baseFile=await resolveBase(baseRaw,context);await context.log("Base model: "+path.basename(baseFile)+"; the character is shaped onto it.");}
-  catch(e){await context.log("Base model '"+baseRaw+"' not used: "+(e instanceof Error?e.message:String(e))+" The character is built from its description alone.","warn");}
+  const [file,asset]=baseRaw.split(/#(?=[^\\/#]*$)/);
+  try{baseFile=await resolveBase(file,context);if(asset)baseFile+="#"+asset;await context.log("Library character: "+path.basename(baseFile)+", used as it is (only placed, sized and given a skeleton if it has none).");}
+  catch(e){throw new Error("Library character '"+baseRaw+"' not found: "+(e instanceof Error?e.message:String(e)));}
  }
  await writeJson(path.join(out,"spec.json"),{...spec,sculpt:sculpt==="none"?null:sculpt,base:baseFile?{file:baseFile,...(typeof p.baseOptions==="object"&&p.baseOptions?p.baseOptions:{})}:null});
  await writeJson(optionsPath,options);
- await context.log("Building character in Blender (quality "+options.quality+", pose "+options.pose+", rig "+options.rig+(sculpt!=="none"?", "+sculpt+" sculpt":"")+").");
+ await context.log(baseFile?"Importing the library character in Blender.":"Building the character with MPFB2 in Blender (quality "+options.quality+", pose "+options.pose+", rig "+options.rig+").");
  await runBlender(context,["--python",script("character_engine.py"),"--","build",path.join(out,"spec.json"),out,optionsPath],"character build",90*60*1000);
  const reportPath=path.join(out,"character-stage-report.json");
  const report=await readJson<StageReport>(reportPath);
@@ -148,12 +157,11 @@ export interface PanelEntry{index:number;lines:string|null;tone:string;flat:stri
  caption?:string;sfx?:string;motion?:boolean;
  /** Blender's character mask and one mask per character (manga/manhwa shots) */
  mask?:string;masks?:{name:string;file:string;skin?:string;hair?:string;coverage?:number}[];
- /** the flat-colour (albedo) render and the full line art, set included (manhwa) */
- albedo?:string;linesFull?:string;hairLines?:string;muscleLines?:string;strokes?:string;vanishing?:{axis:string;x:number;y:number}[];
+ /** the flat-colour (albedo) render; the line art split into characters and set; the sketch layer (blue pencil and figure construction) */
+ albedo?:string;linesCharacters?:string;linesBackground?:string;sketch?:string;hairLines?:string;muscleLines?:string;strokes?:string;vanishing?:{axis:string;x:number;y:number}[];
  location?:string;timeOfDay?:string;interior?:boolean;
- /** krita.redraw: the redrawn art (used by pages.compose instead of tone) and the Blender originals. */
- redraw?:string;redrawKeepLines?:boolean;blender?:{tone:string;lines:string|null}}
-type ShotOut={file:string;tone?:string;lines?:string|null;flat?:string;shot?:string;heads?:PanelHead[];line?:{speaker:string;text:string;kind?:string};caption?:string;sfx?:string;motion?:boolean;style?:string;render?:string;mood?:string;mask?:string;masks?:{name:string;file:string;skin?:string;hair?:string;coverage?:number}[];albedo?:string;linesFull?:string;hairLines?:string;muscleLines?:string;strokes?:string;vanishing?:{axis:string;x:number;y:number}[]};
+ }
+type ShotOut={file:string;tone?:string;lines?:string|null;flat?:string;shot?:string;heads?:PanelHead[];line?:{speaker:string;text:string;kind?:string};caption?:string;sfx?:string;motion?:boolean;style?:string;render?:string;mood?:string;mask?:string;masks?:{name:string;file:string;skin?:string;hair?:string;coverage?:number}[];albedo?:string;linesCharacters?:string;linesBackground?:string;sketch?:string;hairLines?:string;muscleLines?:string;strokes?:string;vanishing?:{axis:string;x:number;y:number}[]};
 async function appendPanels(context:DriverContext,shots:ShotOut[],where:{location?:string;timeOfDay?:string;interior?:boolean}={}){
  const dir=await ensureDir(path.join(context.workspace,"panels"));
  const manifest=path.join(dir,"panels.json");
@@ -165,7 +173,7 @@ async function appendPanels(context:DriverContext,shots:ShotOut[],where:{locatio
  const fresh:PanelEntry[]=[];
  for(const s of shots)fresh.push({index:0,lines:s.lines??null,tone:s.tone||s.file,flat:s.flat||s.file,scene,
   ...(s.shot?{shot:s.shot}:{}),...(s.heads?{heads:s.heads}:{}),...(s.line?{line:s.line}:{}),
-  ...(s.style?{style:s.style}:{}),...(s.render?{render:s.render}:{}),...(s.mood?{mood:s.mood}:{}),...(s.mask?{mask:s.mask}:{}),...(s.masks?{masks:s.masks}:{}),...(s.albedo?{albedo:s.albedo}:{}),...(s.linesFull?{linesFull:s.linesFull}:{}),...(s.hairLines?{hairLines:s.hairLines}:{}),...(s.muscleLines?{muscleLines:s.muscleLines}:{}),...(s.strokes?{strokes:s.strokes}:{}),...(s.vanishing?.length?{vanishing:s.vanishing}:{}),
+  ...(s.style?{style:s.style}:{}),...(s.render?{render:s.render}:{}),...(s.mood?{mood:s.mood}:{}),...(s.mask?{mask:s.mask}:{}),...(s.masks?{masks:s.masks}:{}),...(s.albedo?{albedo:s.albedo}:{}),...(s.linesCharacters?{linesCharacters:s.linesCharacters}:{}),...(s.linesBackground?{linesBackground:s.linesBackground}:{}),...(s.sketch?{sketch:s.sketch}:{}),...(s.hairLines?{hairLines:s.hairLines}:{}),...(s.muscleLines?{muscleLines:s.muscleLines}:{}),...(s.strokes?{strokes:s.strokes}:{}),...(s.vanishing?.length?{vanishing:s.vanishing}:{}),
   ...(s.caption?{caption:s.caption}:{}),...(s.sfx?{sfx:s.sfx}:{}),...(s.motion?{motion:true}:{}),...where});
  const insertAt=at<0?kept.length:at; // every panel before the first old one belongs to another step
  cur.panels=[...kept.slice(0,insertAt),...fresh,...kept.slice(insertAt)];

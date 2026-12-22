@@ -41,7 +41,7 @@ npm run dev         # open http://127.0.0.1:3000
 11. **The three productions.** Production desk, built-in director, quality draft, the Mara and Kai prompt, once per mode:
     - **Roblox**: plan = voices, dialogue track, one Blender animation per scene, the finished cut, one Studio cutscene per scene. Check `final/blender/animation.mp4` (vertical 9:16, warm golden light, cuts about every 2 s, big word-by-word captions, smiles on happy lines; avatars walk in, you hear the Piper voices, not a tone; heads stay level; mouths move with the voices, subtitles in sync, a cut per line) and that `final/roblox/Scene1_hallway.luau` runs in Studio: folder `BlockTales_Scene1_hallway` with the set and two rigs, `BlockTalesActors_…` in ServerScriptService and `BlockTalesCamera_…` in StarterPlayerScripts. Press Play: they walk in, bubbles appear, the camera cuts. Record it if you want the Roblox-rendered cut.
     - **Manga**: plan ends with pages.compose, krita.compose and handoff.prepare. Check `final/blender/page-01.png` (right-to-left; black ink outlines from Line Art on characters and set; black hair and clothes solid black, hatched shadows, dot tone, focus lines behind close-ups; balloons pointing at the speakers), open `final/krita/page-01.kra` in Krita (balloons and lettering editable), open `final/clip-studio/page-01.psd` in Clip Studio (five layers).
-    - Characters in manga/manhwa jobs are built with the comic sculpt: check the V jaw, long neck, dense hair in locks with a fringe, strand eyebrows and lashes in the portrait render.
+    - Characters in manga/manhwa jobs: a library character is used as it is; an MPFB character gets MPFB's own comic targets and manhwa proportions (about 8 heads tall). Check the model sheet in the build's `renders/` folder. Each panel folder has the `sketch` layer (blue pencil and figure construction) and the set's and the characters' lines as separate layers.
     - **Manhwa**: the same with a colour vertical strip: cel-shaded characters (flat colour, warm red-brown shadow, bold outlines) over a soft-focus room.
     - Krita: in `final/krita/page-01.kra` you should see the finishing layers (Glow, Light, Colour grade, Warm balance, Sharpen) between Colour and Lines; toggle them to compare. Roblox: `final/krita/cover.png` / `cover.kra`.
     - Clip Studio automation: record an Auto Action once (IMPORT_GUIDE.md, "Automatic finishing"), give it a shortcut, set *Open pages = yes* and the shortcut in Studios & integrations → Clip Studio Paint, run a manga job, and check that the pages open and the action runs on each.
@@ -49,20 +49,6 @@ npm run dev         # open http://127.0.0.1:3000
     - Note render times on your PC: the animation uses EEVEE on your iGPU; if the log says it fell back to Cycles, report that.
 12. Optional: Production desk with Ollama running, planner = Ollama: “Render a street at dusk from two angles” → plan uses `scene.render`.
 
-## 3b. AI redraw in Krita (optional, the step that redraws the panels)
-1. Krita → Settings → Manage Resources → Open Resource Folder; install the **Krita AI Diffusion** plugin from its releases page (github.com/Acly/krita-ai-diffusion), restart Krita.
-2. Open its docker (Settings → Dockers → AI Image Generation) → Configure → Connection → *Local managed server* → install. Pick the backend its installer offers for your graphics (DirectML for AMD/Intel graphics, or CPU), the **SD 1.5** workload, and in the optional models tick the **Line art** control model. It downloads several GB.
-3. Optional but recommended for the comic look: put an anime/comic SD 1.5 checkpoint (.safetensors) into the server's `models/checkpoints` folder.
-4. Start the server from the plugin and note its URL (usually http://127.0.0.1:8188).
-5. BlockTales → Studios & integrations → Krita: AI redraw = on, AI engine URL = that URL (model fields can stay empty: an anime model and a line-art ControlNet are picked by name).
-6. Run a manhwa job (draft). The plan shows "Redraw the panels in Krita's AI engine" before the pages. Check the log for seconds per panel, open `final/krita/panels/panel-01.kra` (three layers) and the finished strip. If it is too far from the render, lower Redraw strength (e.g. 0.45); if it still looks 3D, raise it (0.7).
-7. Panels with two characters say "regional prompts for … and …" in the log: each character's hair and clothes are prompted only inside their own outline. Check that hair colours stay on the right person. If your machine is slow, set *Prompt each character in their own area* = off (faster, but colours can swap again).
-8. Skin: characters default to the reference tan (`medium`). Write "fair skin", "olive skin", "dark skin" or "deep skin" in a character's description for another tone. The finishing pass paints each tone with the hard reddish-brown cel shadow. Rebuild characters made before this change (Characters → Build) so their 3D skin matches too.
-9. Download `vae-ft-mse-840000-ema-pruned.safetensors` (Hugging Face, stabilityai/sd-vae-ft-mse-original) into the server's `models/vae` folder. The log line "Redrawing … + vae-ft-mse…" confirms it is used; without it white clothes can get lime-green blotches.
-10. Wide shots log "N small face(s) … redrawn close up". If a job stops (app closed, PC restarted), open Production queue: the job says *Interrupted*; press **Resume from step N**.
-11. Wide shots stay sharp: the set's arches, tiles and trim keep their lines in the finished panel (not a blurred photo). Standing characters' hands hang relaxed, fingers together, thumb along the index finger. Resuming from step 1 still gives the story's panel count (no duplicates).
-12. Characters built in manhwa/manga mode are about 8 heads tall with long legs (rebuild older characters to get this). In a wide shot each figure keeps a firm outline and its arm/torso/leg lines; faces far away stay simple. Black clothing shows its folds and shadow shapes instead of a flat black.
-13. Close-ups show inked hair strand lines; backgrounds keep the set's clean lines (arches, columns, furniture edges). Run the same job again from the redraw step: the log says "unchanged since an earlier redraw, reused at once" for every panel and the run takes a couple of minutes.
 
 ## 3c. Imported backgrounds (sets)
 1. Download a scene: a furnished room or building from **Sketchfab** (filter "Downloadable"; many are CC-BY, credit the author), **BlenderKit** (save the scene as a .blend), **Poly Haven** (free CC0 models), CGTrader, or anywhere else. Formats: .blend, .glb/.gltf, .fbx, .obj, .usd, .dae, or a .zip of one.
@@ -73,7 +59,7 @@ npm run dev         # open http://127.0.0.1:3000
 ## 3d. Writing prompts the director follows
 - Shots: "Wide shot of them both.", "Close-up of Mara.", "Medium shot on Kai." A sentence with a shot word and no speech becomes its own panel, in that place in the story.
 - Angles: "from above" / "high angle" / "bird's-eye", "from below" / "low angle".
-- Faces: "Kai says angrily", "Mara smiles", "she blushes", "in tears", "shocked", "nervously". The mood goes to the AI redraw as expression tags.
+- Faces: "Kai says angrily", "Mara smiles", "she blushes", "in tears", "shocked", "nervously". The mood is kept on the panel (in the panel list and the layer folders) as a note for drawing the expression.
 - Dialogue: `Mara: "..."`, `Kai says "..."`, `Kai says quietly "..."`, `"..." asks Kai`; also mutters, sighs, snaps, laughs, calls.
 - Places: a built-in location word (cafe, classroom, street...) or the name of an imported set. "That evening / at night / at dusk" sets the time.
 The plan lists every direction it read; check it before approving.
@@ -111,30 +97,31 @@ A worked example, The Crew chapter 1 panels 1-10, is in `examples/the-crew-ch1-p
 
 Then, in the Job queue, **Approve all and run**: the job runs to the end without stopping (destructive steps still ask), which suits an overnight episode. The log ends with the working time per step.
 
-## 3f. Characters shaped onto a downloaded body (base models)
+## 3f. Ready-made characters from a library
 
-When MPFB's sliders can't reach a design (a hulking giant, a very lean fighter), download a body that looks close
-(Sketchfab, CGTrader, BlenderKit, TurboSquid, your own sculpt: .blend, .glb, .gltf, .fbx, .obj, .usd, .dae, a .zip of
-one, or a folder) and name it in the character's description:
+A character that already exists (an artist's model, a Blender asset library, the Human Base Meshes
+bundle, a Mixamo or VRoid export, your own sculpt: .blend, .glb, .gltf, .fbx, .obj, .usd, .dae, a .zip
+of one, or a folder) is used **as it is**. Pick it on the Characters page ("Ready-made character from
+the library") or name it in the description:
 
 ```
 CAST: The Giant - 7 ft 6 in, hulking, dark skin, bald, shirtless, grey pants, base model: brute-bodybuilder
-CAST: Jake - 6 ft 7 in, lean, black t-shirt, base body: C:\Models\lean-fighter.fbx
-CAST: Mara - body from https://sketchfab.com/3d-models/<name>-<id>
+CAST: Jake - 6 ft 7 in, lean, black t-shirt, base model: C:\Models\lean-fighter.fbx
+CAST: Mara - base model: "D:\Cast\cast.blend#Mara"      (one asset inside a .blend)
+CAST: Ren - body from https://sketchfab.com/3d-models/<name>-<id>
 ```
 
-A plain name is looked up in `<data>/characters/bases/` (drop downloads there; the name matches the file or folder
-name, ignoring case, spaces and dashes). A Sketchfab link uses your Sketchfab API token, as for backgrounds.
+A plain name is looked up in `<data>/characters/bases/` and in the folders set as **Character
+libraries** in Studios & integrations → Blender (separate several with `;`). A Sketchfab link uses your
+Sketchfab API token, as for backgrounds.
 
-What Blender does with it (`blender/base_fit.py`): stands the model up, turns it to face the camera, scales it to the
-character's height, picks MPFB's muscle and weight that best match its torso and limb sections (the muscle stays near what the description says: sections alone can't tell muscle from fat), then moves our body's
-surface onto the download's (torso, shoulders, arms and legs; within a limit and only where the surfaces face the
-same way, smoothed so no lumps or tears appear). The face, hands and feet stay MPFB's, so expressions, fingers, eyes,
-clothes fitting, poses and the comic masks all keep working. The build report's `base_fit` stage says how much of the
-body was fitted and how close it got.
-Best results: a bare or tightly dressed body (clothes on the download count as body), standing in an A- or T-pose
-(arms held out are skipped, the torso and legs still fit). The download is used only as a shape; check its licence
-allows that for your comic.
+What Blender does with it (`blender/character_import.py`): keeps the character (the skeleton and the
+meshes it moves; stray lights, floors and props are dropped), stands it on the floor facing the
+camera at the character's height, names its bones by what they are (so shot poses, the sketch layer's
+construction and the anatomy lines work on any skeleton), makes a skeleton with automatic skin weights
+for a model that has none, lowers T-pose arms and renders a line-art model sheet. The mesh, materials
+and skeleton are not reshaped. The build report's `skeleton` stage says how many bones were recognised.
+Check the model's licence allows use in your comic.
 
 ## 4. Send back
 - Any failed stage text from the job logs or `character-stage-report.json`.

@@ -102,7 +102,7 @@ def manhwa_colour(lit, albedo, mask, threshold=0.5, shot="medium"):
     lit_part = smoothstep(threshold - 0.04, threshold + 0.04, s)[..., None]
     # black and near-black materials (clothes, hair, leather) are painted as a dark cool grey in the
     # light with a hard, much darker shadow step, as manhwa colourists do: a flat black hides the form,
-    # and the redraw then draws a featureless blob
+    # and the artist then has a featureless blob to draw over
     dark = smoothstep(0.25, 0.05, luminance(albedo))[..., None]
     base = np.clip(albedo * 1.04 + DARK_LIT * dark, 0, 1)
     mul = SHADOW_TINT * (1 - dark) + DARK_SHADOW * dark
@@ -244,3 +244,106 @@ def keep_detail_stroke(x, y, width, height, min_frac=0.018):
         return False
     length = float(np.hypot(np.diff(x), np.diff(y)).sum())
     return length >= min_frac * max(width, height)
+
+
+# ---------------------------------------------------------------- the sketch layer
+# What an artist draws first, before inking: the figure's construction (a head circle, the spine's
+# line of action, the shoulder and hip lines, the limbs as lines with joint dots) and loose, light
+# pencil lines over the 3D line art. It goes under the ink as its own layer, so characters and fights
+# are drawn over it in Krita or Clip Studio and the 3D lines can be switched off.
+
+SKETCH_COLOUR = (0.27, 0.45, 0.8)   # the blue pencil artists sketch in (it drops out when inking)
+
+# the figure's construction from MPFB-named bones (rig_logic gives imports the same names): chains of
+# joints, drawn as one line each
+FIGURE_CHAINS = (
+    ("root", "spine05", "spine04", "spine03", "spine02", "spine01", "neck01", "head"),   # line of action
+    ("clavicle.L", "upperarm01.L", "lowerarm01.L", "wrist.L"),
+    ("clavicle.R", "upperarm01.R", "lowerarm01.R", "wrist.R"),
+    ("upperleg01.L", "lowerleg01.L", "foot.L"),
+    ("upperleg01.R", "lowerleg01.R", "foot.R"),
+)
+FIGURE_BARS = (("upperarm01.L", "upperarm01.R"), ("upperleg01.L", "upperleg01.R"))   # shoulder, hip lines
+
+
+def _warp(cov, amp, scale, seed):
+    """The coverage moved by a smooth random field (a hand's wobble), in pixels."""
+    h, w = cov.shape
+    rng = np.random.default_rng(seed)
+    gh, gw = max(2, int(h / scale) + 2), max(2, int(w / scale) + 2)
+    fields = []
+    for _ in range(2):
+        g = rng.normal(0, amp, (gh, gw)).astype(np.float32)
+        yy = np.linspace(0, gh - 1.001, h)
+        xx = np.linspace(0, gw - 1.001, w)
+        y0, x0 = yy.astype(int), xx.astype(int)
+        fy, fx = (yy - y0)[:, None], (xx - x0)[None, :]
+        f = (g[y0][:, x0] * (1 - fy) * (1 - fx) + g[y0 + 1][:, x0] * fy * (1 - fx) +
+             g[y0][:, x0 + 1] * (1 - fy) * fx + g[y0 + 1][:, x0 + 1] * fy * fx)
+        fields.append(f)
+    yy, xx = np.mgrid[0:h, 0:w]
+    sy = np.clip(np.round(yy + fields[0]).astype(int), 0, h - 1)
+    sx = np.clip(np.round(xx + fields[1]).astype(int), 0, w - 1)
+    return cov[sy, sx]
+
+
+def pencil(lines_cov, seed=7, k=1.0):
+    """Loose pencil lines from the ink coverage: two light passes, each wobbled a little differently,
+    so they read as searched-for lines rather than a copy of the ink. Returns coverage 0..1."""
+    cov = np.asarray(lines_cov, np.float32)
+    thin = blur(cov, 0.6 * k) * 0.9
+    a = _warp(thin, 1.4 * k, 90 * k, seed)
+    b = _warp(thin, 1.8 * k, 60 * k, seed + 1)
+    return np.clip(np.maximum(a * 0.7, b * 0.5), 0, 1)
+
+
+def construction(figures, h, w, k=1.0):
+    """The figures' construction lines. figures: [{"joints": {bone: (x, y)} in pixels, "head": (x, y,
+    radius) or None}]. Returns coverage 0..1."""
+    strokes = []
+    r = 1.1 * k
+    for fig in figures:
+        J = fig.get("joints") or {}
+        for chain in FIGURE_CHAINS:
+            pts = [J[n] for n in chain if n in J]
+            if len(pts) >= 2:
+                strokes.append((np.array(pts, np.float32), np.full(len(pts), r, np.float32)))
+        for a, b in FIGURE_BARS:
+            if a in J and b in J:
+                strokes.append((np.array([J[a], J[b]], np.float32), np.full(2, r, np.float32)))
+        for n in ("upperarm01.L", "upperarm01.R", "lowerarm01.L", "lowerarm01.R", "lowerleg01.L", "lowerleg01.R",
+                  "upperleg01.L", "upperleg01.R"):
+            if n in J:   # joint dots: shoulders, elbows, hips, knees
+                x, y = J[n]
+                strokes.append((np.array([[x, y], [x + 0.01, y]], np.float32), np.full(2, 3.0 * k, np.float32)))
+        hd = fig.get("head")
+        if hd:
+            cx, cy, rad = hd
+            t = np.linspace(0, 2 * np.pi, 48)
+            circle = np.c_[cx + rad * np.cos(t), cy + rad * 1.15 * np.sin(t)]
+            strokes.append((circle.astype(np.float32), np.full(len(circle), r, np.float32)))
+            # the face's centre line and eye line
+            strokes.append((np.array([[cx, cy - rad * 1.15], [cx, cy + rad * 1.15]], np.float32), np.full(2, 0.7 * k, np.float32)))
+            strokes.append((np.array([[cx - rad, cy], [cx + rad, cy]], np.float32), np.full(2, 0.7 * k, np.float32)))
+    return draw_strokes(h, w, strokes) if strokes else np.zeros((h, w), np.float32)
+
+
+def sketch_layer(lines_cov, figures, seed=7, k=1.0):
+    """RGBA sketch: blue pencil over the 3D lines plus the figures' construction (stronger)."""
+    h, w = np.asarray(lines_cov).shape
+    cov = np.maximum(pencil(lines_cov, seed, k) * 0.55, construction(figures, h, w, k) * 0.85)
+    out = np.zeros((h, w, 4), np.float32)
+    out[..., :3] = SKETCH_COLOUR
+    out[..., 3] = cov
+    return out
+
+
+def split_lines(lines_rgba, mask, grow_px):
+    """(character lines, background lines) from the full line art and the characters' mask."""
+    lines_rgba = np.asarray(lines_rgba, np.float32)
+    near = line_mask(mask, grow_px)
+    ch = lines_rgba.copy()
+    bg = lines_rgba.copy()
+    ch[..., 3] *= near
+    bg[..., 3] *= 1 - near
+    return ch, bg

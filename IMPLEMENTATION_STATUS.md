@@ -2,6 +2,20 @@
 
 Updated: 2026-12-17. "Run" means the code was executed; anything else is labelled.
 
+
+## Rebuild 2026-12-22 (read this first)
+
+Removed: the AI redraw (`krita.redraw`, ComfyUI, finishing of redraws, redraw cache, Krita redraw
+runner), the vertex sculpt passes (`comic_face`, head outline design, neck tendons, muscle forms) and
+`base_fit` (shaping MPFB onto a downloaded body). Rows below that describe them are history only.
+
+Added and run: library characters used as they are (`character_import.py`, `rig_logic.py`), tried on
+two rigged glTF figures with unusual bone names and on an unrigged sculpted body (skeleton made,
+automatic weights); every bone role and the facing came out right. Panel layers now include
+`lines-background`, `lines-characters` and `sketch` (figure construction from the skeleton); a
+three-shot manhwa street scene with an MPFB character and a library character rendered all of them.
+Tests: 68 TypeScript, Python suite green. Not yet run on Windows, in Krita or in Clip Studio.
+
 ## How it was tested
 
 In a Linux container: **Blender 5.3.1** (the official `bpy` Python module) with **MPFB2 installed as

@@ -27,16 +27,17 @@ rerun on the panels until goal 1 is signed off.
 from it, so the face shape is part of the 3D model and stays identical in every panel and from
 every angle.
 
-**How.**
-- It stays on MPFB's base mesh topology, so the rig, clothes, hair, eyes and teeth, the muscle
-  lines and every existing tool keep working.
-- The manhwa shape is stored once as our own MPFB target files (`bt-manhwa/...`). They are made
-  by code from the neutral base mesh and saved in the repository, not re-sculpted per character.
-- Sliders are made the same way, each its own target:
-  - jaw shape: sharp, square, long, round
-  - face width
-  - body type: lean, balanced, big
-  - muscle size
+**How (rebuilt 2026-12-22).**
+- **Ready-made characters first.** A character that already exists (an artist's model, a Blender
+  asset library, the Human Base Meshes bundle, a Mixamo/VRoid export) is imported as it is
+  (`blender/character_import.py`): placed, sized, its bones named by what they are
+  (`blender/rig_logic.py`), never reshaped.
+- **MPFB2 characters** use only MPFB's own artist-made targets plus a head-size and height fit
+  (`blender/manhwa_body.py`). Code that pushed mesh vertices around (face sculpt, designed head
+  outline, neck tendons, muscle bulges, fitting to another body) was removed: it made meshes lumpy.
+- The drawn manhwa look (the sharp jaw, the long neck, the muscle shapes) is the artist's, drawn over
+  the panel's sketch layer, not forced into the 3D mesh. The table below stays as the measures
+  `measure_character.py` reports; only height, head size, eye line and shoulders are fitted.
 
 **Proportions (male, balanced; the others shift as noted).**
 
@@ -50,11 +51,11 @@ every angle.
 | Eyes | long and narrow, brows low and close to the eyes |
 | Nose and mouth | nose long and narrow, mouth small |
 | Neck, lean or balanced | measured just under the jaw against the width across the jaw corners (in front of the ears), so it sits inside the jaw line but never reads as a stalk: lean 0.66 to 0.78, balanced 0.7 to 0.82; about as deep as it is wide; the two neck tendons and (men) an Adam's apple are modelled so they shade and ink; the traps start about a third of a head below the chin and fall to the top of the shoulder (at least 1 in 3, never flat) |
-| Neck, big | thick but still inside the jaw: 0.74 to 0.88 of the jaw corners' width, the traps starting about a quarter of a head below the chin. The neck is shaped after any fit to an imported base model, so the import cannot pull it back to its own |
+| Neck, big | thick but still inside the jaw: 0.74 to 0.88 of the jaw corners' width, the traps starting about a quarter of a head below the chin. |
 | Shoulders, balanced | 2.3 to 2.6 head heights wide (lean 2.2 to 2.4; big 2.6 to 3.0): drawn manhwa men have broad, square shoulders even when slim |
 | Legs | crotch at or below half the height |
 | Women | the same face rules, softer jaw, slimmer neck and shoulders |
-| Face outline (designed once) | front half-widths by height, in head heights from the chin: chin 0.07, jaw corner 0.29 at about a quarter head up (under the ear), cheek 0.33, eye line 0.34, times the face width (default 0.93). Only the outer part of each slice moves, so the eyes, nose and mouth keep their places (`blender/head_design.py`) |
+| Face outline | a high, sharp jaw corner under the ear and a straight line to a narrow chin, flat cheeks: drawn by the artist over the sketch layer (the 3D outline-design pass was removed with the other vertex sculpting) |
 | Eyes and brows | narrow almond eyes with the outer corner up; low, straight, bold brows close to the eye; in ink only the upper lash line and a dark iris |
 
 **Done when.**
@@ -132,8 +133,8 @@ it never decides shapes, faces or lines.
 
 | Goal | Status |
 |---|---|
-| 1. Manhwa base model | **In progress**: head size, eye line, height, legs, neck sized against the jaw corners (with tendons and Adam's apple), broad shoulders, big = muscle not fat, and the designed face outline (flat cheeks, high sharp jaw corner, straight line to a narrow chin; jaw styles sharp / square / long / round and a face-width slider) done; boxy square skull for big builds (straight sides, flatter top) and muscle forms sculpted into the body by its bones (`blender/muscle_form.py`: pecs, deltoids, traps, lats, arms, separations; depth by muscle) with the anatomy lines inked on the sheet; judged as line art with `blender/ink_sheet.py` (full body, head and torso front, 3/4 and back). Next: a relaxed sheet pose, the shirt collar (cloth simulation), stronger back and arm forms |
-| 2. Line art from 3D | Started (muscle lines and Blender inking in the code) |
-| 3. Model sheets | Not started |
-| 4. Drawing guide layer | Not started (perspective rulers already done) |
+| 1. Manhwa base model | **Rebuilt 2026-12-22**: library characters used as they are (any skeleton recognised, a skeleton made for bare meshes), MPFB characters from MPFB targets only, with manhwa head size, eye line, height and shoulders; vertex sculpting removed. Next: eyes for bare library models, better automatic skin weights at the shoulders, the shirt collar (cloth simulation) |
+| 2. Line art from 3D | In progress: every panel has the full line art, plus the set's and the characters' lines as separate layers (background lines are no longer masked out), and editable vector strokes |
+| 3. Model sheets | Started: `blender/ink_sheet.py` (front, ¾, side, head, torso, back in line art) runs for every library character |
+| 4. Drawing guide layer | Started: every panel has a `sketch` layer (blue pencil over the 3D lines and each figure's construction from its skeleton); perspective rulers done |
 | 5. LoRA on your own art | Later, optional |

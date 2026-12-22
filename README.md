@@ -1,5 +1,8 @@
 # BlockTales Studio
 
+**Start with [ARCHITECTURE.md](ARCHITECTURE.md):** what BlockStudio is, the pipeline stage by stage, the code
+behind each stage and what was removed in the 2026-12-22 rebuild.
+
 BlockTales Studio is a private, local-first prompt-to-automation creative production system. It is **not** an AI media generator. A local model interprets instructions and proposes production plans; real local creative applications perform the work through supported adapters.
 
 Target machine: Windows 11, 16 GB RAM, integrated graphics. No paid APIs, subscriptions, or cloud dependency. Ollama is optional for local instruction understanding.
@@ -23,7 +26,7 @@ The current implementation is being rebuilt around the supplied project brief. T
 - Mode filtering so incompatible or disabled studios are excluded from planning.
 - Local Ollama prompt-to-plan adapter with strict validation against enabled integrations.
 - Persistent JSON production-plan records, an approval step, cancel/retry controls, progress/log display, and a cross-process lock that permits one heavy job at a time.
-- Blender driver: MPFB2 probe, MPFB2 character build, manga/manhwa panel layers and background blockouts.
+- Blender driver: ready-made characters imported from a library as they are (any skeleton, or one made for bare meshes), MPFB2 character builds, manga/manhwa panel layers (tone, flats, set lines, sketch, character lines, mask) and background blockouts.
 - Drivers for FFmpeg, Piper, Clip Studio Paint handoff, Krita (companion plugin) and Roblox Studio MCP.
 - CharacterSpec parser and local character-spec persistence.
 - MPFB2 Blender probe script that inspects the installed Blender/MPFB2 environment and scans MakeHuman asset folders without assuming unknown operator signatures.

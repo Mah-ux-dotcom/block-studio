@@ -288,7 +288,7 @@ def tuck_thumb(rig, side, share=0.65, limit=40):
 def relax_hands(rig, side):
     """A natural, relaxed hand for any MPFB/MakeHuman rig: the palm turned toward the body (thumb forward,
     knuckles front to back), fingers gently curled, more toward the little finger. The rest pose has flat,
-    spread hands with palms forward, which the AI redraw turns into stiff, splayed hands. Directions are
+    spread hands with palms forward, which read as stiff, splayed hands in a drawn panel. Directions are
     measured on the rig, not assumed. Returns what was done, or None if the hand bones are missing."""
     wrist = rig.pose.bones.get(f"wrist.{side}")
     index, pinky = rig.pose.bones.get(f"finger2-1.{side}"), rig.pose.bones.get(f"finger5-1.{side}")
@@ -718,41 +718,6 @@ def build(spec: dict, output_dir: str, options: dict | None = None) -> dict:
         elif abs(final - target) > 0.03:
             st["missing"].append(f"Height {target} m is outside what MPFB's height slider reaches for this body; got {final:.2f} m.")
 
-    # an imported body (any humanoid model) as the clay: MPFB's build is matched to it, then the body is
-    # shaped onto it after rigging (see base_fit_logic)
-    imported = None
-    base = spec.get("base")
-    if isinstance(base, str):
-        base = {"file": base}
-    if base and base.get("file"):
-        with Stage(report, "base_model") as st:
-            import base_fit
-            imported = base_fit.ImportedBody(base["file"], turn=base.get("turn"))
-            m, w, err = base_fit.fit_macros(mp, basemesh, imported, muscle=macros["muscle"])
-            if spec.get("sculpt") in ("manhwa", "manga", "comic"):
-                # the imported base's bulk is kept as muscle: no fat past the body type's cap
-                import proportion_logic as PL
-                cap = BL.BODY_WEIGHT_CAP[PL.body_type(spec)]
-                if w > cap:
-                    m = min(1.0, m + (w - cap) * 0.5)
-                    w = cap
-                    mp.HOP.set_value("muscle", float(m), entity_reference=basemesh)
-                    mp.HOP.set_value("weight", float(w), entity_reference=basemesh)
-                    mp.TargetService.reapply_macro_details(basemesh)
-            # the height changes MPFB's proportions: fit at the target height, then put the height back
-            lo, hi = 0.0, 1.0
-            for _ in range(9):
-                value = (lo + hi) / 2
-                mp.HOP.set_value("height", value, entity_reference=basemesh)
-                mp.TargetService.reapply_macro_details(basemesh)
-                if body_height(basemesh) < target / beyond:
-                    lo = value
-                else:
-                    hi = value
-            st["details"] = {"file": os.path.basename(base["file"]), **imported.info, "muscle": round(m, 3),
-                             "weight": round(w, 3), "section_error": round(err, 3),
-                             "sections": {k: [round(a, 3), round(b, 3)] for k, (a, b) in imported.sections.items()}}
-
     with Stage(report, "detail_targets") as st:
         root = mp.LocationService.get_mpfb_data("targets")
         applied = []
@@ -782,48 +747,9 @@ def build(spec: dict, output_dir: str, options: dict | None = None) -> dict:
         if rig is None:
             raise RuntimeError(f"Built-in rig '{rig_name}' was not found.")
         # how much anatomy the drawn line art shows (muscle_lines.py reads these in the scene)
-        rig["bt_muscle"] = float(macros["muscle"] if not (base and base.get("file")) else m)
+        rig["bt_muscle"] = float(macros["muscle"])
         rig["bt_gender"] = "female" if spec.get("gender") == "female" else "male"
         st["details"] = {"rig": rig.name, "bones": len(rig.data.bones), "note": "Rig added before mesh assets."}
-
-    with Stage(report, "comic_face") as st:
-        # the drawn face's planes: smooth face, flat cheeks, a sharp jaw edge over a tucked neck
-        # (after the rig: its skin weights mark the head and jaw; the assets are fitted after this)
-        if spec.get("sculpt") in ("manhwa", "manga", "comic") and options.get("comicFace", True) is not False:
-            import face_sculpt
-            st["details"] = face_sculpt.apply(basemesh, jaw=(spec.get("face") or {}).get("jaw"),
-                                              strength=float(spec.get("faceSculpt", 1.0)),
-                                              neck=(spec.get("face") or {}).get("neck"),
-                                              female=spec.get("gender") == "female")
-        else:
-            st["status"] = "skipped"
-
-    if imported is not None:
-        with Stage(report, "base_fit") as st:
-            import base_fit
-            parts = dict(base.get("parts") or {})
-            keys = basemesh.data.shape_keys
-            if keys is not None and keys.key_blocks.get("BT_ManhwaProportions") is not None:
-                # the neck and traps were set to the body type's proportions: the import must not
-                # pull them back to its own (often a thick realistic neck); the user's parts go first
-                parts = {"neck": 0.0, "clavicle": 0.25, **parts}
-            st["details"] = base_fit.wrap(basemesh, imported, limit_share=float(base.get("limit", 0.06)),
-                                          overrides=parts or None)
-
-    if spec.get("sculpt") in ("manhwa", "manga", "comic") and options.get("manhwaProportions", True) is not False:
-        with Stage(report, "manhwa_neck") as st:
-            # the neck and traps by body type, after the fit to an imported base (which would pull
-            # them back to the import's own) and before the clothes are fitted over them
-            import manhwa_body
-            st["details"] = manhwa_body.neck_pass(basemesh, spec)
-        with Stage(report, "muscle_form") as st:
-            # the anatomy's masses and separations carved into the body, by its bones and muscle
-            if rig is not None and options.get("muscleForm", True) is not False:
-                import muscle_form
-                st["details"] = muscle_form.apply(basemesh, rig, float(rig.get("bt_muscle", 0.5)),
-                                                  gender=rig.get("bt_gender", "male"))
-            else:
-                st["status"] = "skipped"
 
     gender = spec.get("gender", "unspecified")
     added_assets = []

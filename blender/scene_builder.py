@@ -379,7 +379,7 @@ ID_COLOURS = [(1, 0, 0, 1), (0, 1, 0, 1), (0, 0, 1, 1), (1, 1, 0, 1), (1, 0, 1, 
 def render_passes(scene, base, char_objs, placed=None):
     """Albedo (each material's own colour, unlit) and character-mask renders for comic styles; with
     `placed`, also one mask per character (an ID render: each character's materials in its own colour),
-    so the AI redraw can prompt each character inside their own area."""
+    so each character has a selection of their own in Krita and Clip Studio."""
     mats = {s.material for o in bpy.data.objects if o.type in {"MESH", "CURVES", "CURVE"}
             for s in o.material_slots if s.material}
     cast = {s.material for o in char_objs for s in o.material_slots if s.material}
@@ -590,8 +590,9 @@ def unblock_camera(scene, target, pos, is_cast, also=()):
     return pos
 
 
-def stylize(layers, passes, style, shot_kind, heads, seed):
-    """Replace the shot's tone layer with the comic look; mask manhwa lines to the cast."""
+def stylize(layers, passes, style, shot_kind, heads, seed, figures=None):
+    """Replace the shot's tone layer with the comic look; write the line layers (all, characters, set)
+    and the sketch layer."""
     import shutil
     tone = Path(layers["tone"])
     plain = tone.with_name(tone.name.replace("-tone.png", "-render.png"))
@@ -608,22 +609,26 @@ def stylize(layers, passes, style, shot_kind, heads, seed):
         art = N.manga_levels(lit, albedo, mask, shot_kind, focus, seed)
     write_png(tone, art)
     lines = read_png(layers["lines"]) if layers.get("lines") else None
-    full = None
-    if lines is not None and style == "manhwa":
-        # the whole set's line art too: the redraw's finishing pass inks backgrounds from these clean
-        # 3D lines instead of tracing the painted texture
-        full = str(layers["lines"]).replace("-lines.png", "-lines-full.png")
-        write_png(full, lines.copy())
-    if lines is not None and (style == "manhwa" or shot_kind == "close"):
-        lines[..., 3] *= N.line_mask(mask, 3.0 * max(h, w) / 1280)  # backgrounds stay soft / clean
-        write_png(layers["lines"], lines)
+    extra = {}
+    if lines is not None:
+        # the full line art (characters and set) stays the Lines layer; the same lines split for the
+        # artist: the characters (drawn over in Krita / Clip Studio) and the set (kept as inked)
+        k = max(h, w) / 1280
+        ch, bg = N.split_lines(lines, mask, 3.0 * k)
+        base = str(layers["lines"])[: -len("-lines.png")]
+        extra["linesCharacters"], extra["linesBackground"] = base + "-lines-characters.png", base + "-lines-background.png"
+        write_png(extra["linesCharacters"], ch)
+        write_png(extra["linesBackground"], bg)
+        # the sketch layer: blue pencil over the 3D lines and each figure's construction
+        extra["sketch"] = base + "-sketch.png"
+        write_png(extra["sketch"], N.sketch_layer(lines[..., 3], figures or [], seed=seed, k=k))
     if lines is not None:  # preview: lines over the styled art
         rgb = art if art.ndim == 3 else N.np.dstack([art] * 3)
         a = lines[..., 3:4]
         write_png(layers["flat"], rgb * (1 - a) + lines[..., :3] * a)
     else:
         write_png(layers["flat"], art)
-    return {"render": str(plain), **passes, **({"linesFull": full} if full else {})}
+    return {"render": str(plain), **passes, **extra}
 
 
 def room_bounds():
@@ -634,6 +639,41 @@ def room_bounds():
     xs = [(floor.matrix_world @ Vector(c)).x for c in floor.bound_box]
     ys = [(floor.matrix_world @ Vector(c)).y for c in floor.bound_box]
     return min(xs) + 0.35, max(xs) - 0.35, min(ys) + 0.35, max(ys) - 0.35
+
+
+def figure_points(scene, cam, placed):
+    """Each character's joints in the frame, in pixels (for the sketch layer's construction lines):
+    {"joints": {bone: (x, y)}, "head": (x, y, radius)}. Bones are MPFB-named (imports are renamed)."""
+    from bpy_extras.object_utils import world_to_camera_view  # type: ignore
+    W, H = scene.render.resolution_x, scene.render.resolution_y
+    scene.view_layers[0].update()
+    names = {n for chain in N.FIGURE_CHAINS for n in chain}
+    out = []
+
+    def px(p):
+        v = world_to_camera_view(scene, cam, p)
+        return (float(v.x * W), float((1 - v.y) * H)) if v.z > 0 else None
+    for p in placed:
+        rig = p["rig"]
+        mw = rig.matrix_world
+        joints = {}
+        for n in names:
+            pb = rig.pose.bones.get(n)
+            if pb is None:
+                continue
+            q = px(mw @ pb.head)
+            if q is not None:
+                joints[n] = q
+        hb = rig.pose.bones.get("head")
+        head = None
+        if hb is not None:
+            a, b = mw @ hb.head, mw @ hb.tail
+            c = a + (b - a) * 0.55
+            pc, pt = px(c), px(b)
+            if pc and pt:
+                head = (pc[0], pc[1], max(4.0, ((pc[0] - pt[0]) ** 2 + (pc[1] - pt[1]) ** 2) ** 0.5))
+        out.append({"joints": joints, "head": head})
+    return out
 
 
 def head_positions(scene, cam, placed):
@@ -763,7 +803,7 @@ def make_extras(src, count, coll_name, seed):
 
 def set_shown(o, on):
     """Show or hide an object everywhere a shot looks: the render, the viewport (strand-hair ink reads
-    it) and Line Art (which draws hidden objects otherwise, and the AI redraw then paints a ghost)."""
+    it) and Line Art (which draws hidden objects otherwise, leaving ghost lines)."""
     o.hide_render = not on
     o.hide_viewport = not on
     try:
@@ -926,7 +966,7 @@ def main():
         scene = bpy.context.scene
         scene.render.engine = "CYCLES"
         scene.cycles.device = "CPU"
-        # the colour render is redrawn and cel-shaded afterwards, so draft/standard need few samples once
+        # the colour render is cel-shaded afterwards, so draft/standard need few samples once
         # denoised (12 vs 24 measured identical to the eye, half the time); high/maximum keep more
         scene.cycles.samples = {"draft": 12, "standard": 32, "high": 160, "maximum": 300}.get(cfg.get("quality"), 32)
         scene.cycles.use_denoising = True
@@ -1103,7 +1143,7 @@ def main():
                     try:
                         passes = {"albedo": layers.pop("albedo"), "mask": layers.pop("mask")}
                         entry.update(stylize(layers, passes, style, kind, entry["heads"],
-                                             int(cfg.get("seed", 7)) + i))
+                                             int(cfg.get("seed", 7)) + i, figures=figure_points(scene, cam, present)))
                         entry["style"] = style
                     except Exception as exc:  # keep the plain layers rather than lose the shot
                         report["warnings"].append(f"Shot {i}: {style} styling failed ({exc}); kept the plain render.")

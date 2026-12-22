@@ -58,8 +58,7 @@ for o in sc.objects:
         for sl in o.material_slots: sl.link = 'DATA'
 sun = bpy.data.objects.new('Sun', bpy.data.lights.new('Sun', 'SUN')); sc.collection.objects.link(sun)
 sun.data.energy = 3; sun.rotation_euler = (math.radians(50), 0, math.radians(-35))
-if sc.world is None: sc.world = bpy.data.worlds.new('W')
-sc.world.use_nodes = True; bg = sc.world.node_tree.nodes.get('Background'); bg.inputs[0].default_value = (1, 1, 1, 1); bg.inputs[1].default_value = 0.0
+sc.world = sc.world or bpy.data.worlds.new('World'); sc.world.use_nodes = True; bg = sc.world.node_tree.nodes.get('Background'); bg.inputs[0].default_value = (1, 1, 1, 1); bg.inputs[1].default_value = 0.0
 sc.render.film_transparent = True
 sc.render.use_freestyle = True; sc.render.line_thickness_mode = 'ABSOLUTE'; sc.render.line_thickness = 1.6
 vl = sc.view_layers[0]; vl.use_freestyle = True
@@ -68,7 +67,7 @@ ls = fs.linesets[0] if fs.linesets else fs.linesets.new('L')
 ls.select_by_visibility = True
 for f in ('select_silhouette', 'select_border', 'select_crease', 'select_contour', 'select_external_contour'):
     setattr(ls, f, True)
-ls.linestyle.color = (0.05, 0.05, 0.07); ls.linestyle.thickness = 1.6
+ls.linestyle = ls.linestyle or bpy.data.linestyles.new('Ink'); ls.linestyle.color = (0.05, 0.05, 0.07); ls.linestyle.thickness = 1.6
 cam = bpy.data.objects.new('C', bpy.data.cameras.new('C')); sc.collection.objects.link(cam); sc.camera = cam
 cam.data.type = 'ORTHO'; sc.render.resolution_y = 1400; sc.view_settings.view_transform = 'Standard'
 def _muscle_lines(path):

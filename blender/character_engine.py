@@ -192,7 +192,8 @@ def probe_mpfb():
     }
 
 def run_pipeline(spec: dict, output_dir: str, probe_only: bool = False, options: dict | None = None):
-    """probe: discovery only. build: full MPFB2 character build (blender/mpfb_build.py)."""
+    """probe: discovery only. build: a library character imported as it is when the spec names one
+    (spec.base, blender/character_import.py), else an MPFB2 character built from the description."""
     if probe_only:
         report = {"version": REPORT_VERSION, "character_id": spec.get("id"), "stages": [], "status": "probed"}
         probe = probe_mpfb()
@@ -201,6 +202,11 @@ def run_pipeline(spec: dict, output_dir: str, probe_only: bool = False, options:
     here = str(Path(__file__).resolve().parent)
     if here not in sys.path:
         sys.path.insert(0, here)
+    base = spec.get("base")
+    if (isinstance(base, dict) and base.get("file")) or (isinstance(base, str) and base):
+        # a ready-made character from the library, used as it is (character_import.py)
+        import character_import  # noqa: E402
+        return character_import.build(spec, output_dir, options or {})
     import mpfb_build  # noqa: E402  (needs bpy; only imported inside Blender)
     return mpfb_build.build(spec, output_dir, options or {})
 

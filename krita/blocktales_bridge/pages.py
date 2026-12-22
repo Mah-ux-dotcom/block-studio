@@ -184,11 +184,7 @@ def finish_page(doc, root, nodes, page, dpi):
     mode = page.get("mode", "manga")
     base, lines = nodes.get("colour"), nodes.get("lines")
     top = base
-    # panels already redrawn and finished (krita.redraw) are coloured art: a light touch, or the grade
-    # stacks on the finishing and blows out whites and colours. The layers stay, to turn up by hand.
-    panels = page.get("panels") or []
-    drawn = bool(panels) and all(p.get("drawn") for p in panels)
-    k = {"glow": 0.18, "light": 0.22, "sat": 3, "sharpen": False} if drawn else {"glow": 0.45, "light": 0.55, "sat": 14, "sharpen": True}
+    k = {"glow": 0.45, "light": 0.55, "sat": 14, "sharpen": True}
     if mode == "manhwa" and base is not None:
         if lines is not None:
             # manhwa line colour: very dark warm brown instead of flat black
@@ -228,10 +224,6 @@ def finish_page(doc, root, nodes, page, dpi):
             top = layer
     doc.waitForDone()
     steps = list(FINISH_STEPS.get(mode, []))
-    if drawn and mode == "manhwa":
-        steps = [st.replace("Screen 45%", "Screen 18%").replace("Overlay 55%", "Overlay 22%").replace("saturation +14", "saturation +3")
-                 .replace("Sharpen filter layer (unsharp mask)", "Sharpen filter layer (hidden)") for st in steps]
-        steps.append("light touch: the panels are redrawn and finished art")
     return top, steps
 
 

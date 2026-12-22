@@ -57,26 +57,6 @@ if __name__ == "__main__":
     unittest.main()
 
 
-class NeckShapeTest(unittest.TestCase):
-    def test_wide_neck_narrowed_and_traps_lowered(self):
-        H = 0.25
-        chin = 1.75
-        pts = []
-        for z in np.linspace(chin - 0.7 * H, chin - 0.02, 30):
-            # a column twice too wide, with trap-like points high up beside it
-            for x in (-0.12, -0.08, 0.08, 0.12):
-                pts.append((x, 0.0, z))
-        pts.append((0.2, 0.0, chin - 0.2 * H))   # trap point well above the slope
-        V = np.array(pts)
-        D, info = PL.neck_shape(V, head_half=0.09, chin_z=chin, H=H, shoulder_z=chin - 0.7 * H,
-                                shoulder_half=0.3, neck_ratio=0.6, trap_top=0.45)
-        P = V + D
-        upper = (V[:, 2] > chin - 0.3 * H) & (np.abs(V[:, 0]) <= 0.12)
-        self.assertLess(np.abs(P[upper, 0]).max(), 0.12)
-        self.assertLess(P[-1, 2], V[-1, 2])
-        self.assertGreater(info["traps_lowered_cm"], 0)
-
-
 class JawSpanTest(unittest.TestCase):
     def test_only_the_face_in_front_of_the_ears(self):
         H, chin = 0.25, 1.75

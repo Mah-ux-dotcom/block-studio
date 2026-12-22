@@ -36,9 +36,8 @@ if(body.planner==="ollama"){const plan=await createProductionPlan({prompt,mode,q
 const allowed=allowedIntegrations(enabled,mode);if(!allowed.length)return NextResponse.json({error:"Enable at least one studio allowed in this workspace mode (Integrations tab)."},{status:400});
 const saved=await savedCharacters();const built=new Set<string>();
 for(const c of saved)if(await latestCharacterBlend(c.id))built.add(c.id);
-const redraw=settings.krita?.enabled===true&&settings.krita.options?.redraw==="on";
 const sets=(await listSets()).map(x=>({id:x.id,name:x.name,aliases:x.aliases,interior:x.interior}));
-const result=direct({prompt,mode,allowed,saved,built,redraw,sets});
+const result=direct({prompt,mode,allowed,saved,built,sets});
 if(!result.steps.length)return NextResponse.json({error:"The director found nothing to make. "+result.notes.join(" ")},{status:400});
 const steps=validateSteps(result.steps,allowed);
 for(const spec of result.newCharacters)await saveCharacter(spec);

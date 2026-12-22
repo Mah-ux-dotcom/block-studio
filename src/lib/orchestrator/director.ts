@@ -8,7 +8,6 @@
  * The rules are deliberately simple and predictable; everything it decided is listed in
  * `notes`, so the plan can be checked before anything runs.
  */
-import { characterTags } from "../integrations/comfyPlan";
 import { parseCharacterSpec, type CharacterSpec } from "../characters/characterSpec";
 import type { IntegrationId, WorkspaceMode } from "../types";
 import type { StepInput } from "./planner";
@@ -143,7 +142,7 @@ function locationOf(sentence:string,sets:SetRef[]=[]):string|null{
  return builtin?.id??null;
 }
 
-export function direct(input:{prompt:string;mode:WorkspaceMode;allowed:IntegrationId[];saved:CharacterSpec[];built:Set<string>;redraw?:boolean;sets?:SetRef[]}):DirectorResult{
+export function direct(input:{prompt:string;mode:WorkspaceMode;allowed:IntegrationId[];saved:CharacterSpec[];built:Set<string>;sets?:SetRef[]}):DirectorResult{
  const sets=input.sets||[];
  const {prompt,mode,allowed}=input;
  const notes:string[]=[];
@@ -313,7 +312,7 @@ function readScript(input:{prompt:string;saved:CharacterSpec[];sets?:SetRef[]},n
  return {crowd:crowdNames,characters,newCharacters,lines:scenes.flatMap(s=>s.lines).filter(l=>!crowdNames.has(l.speaker)),scenes};
 }
 
-function planSteps(input:{prompt:string;mode:WorkspaceMode;allowed:IntegrationId[];saved:CharacterSpec[];built:Set<string>;redraw?:boolean;sets?:SetRef[]},
+function planSteps(input:{prompt:string;mode:WorkspaceMode;allowed:IntegrationId[];saved:CharacterSpec[];built:Set<string>;sets?:SetRef[]},
  read:Read,notes:string[]):DirectorResult{
  const {mode,allowed}=input;
  const has=(id:IntegrationId)=>allowed.includes(id);
@@ -371,14 +370,6 @@ function planSteps(input:{prompt:string;mode:WorkspaceMode;allowed:IntegrationId
   });
  }
  if(comic&&scenes.length){
-  if(input.redraw&&has("krita")&&has("blender")){
-   const specs=[...newCharacters,...input.saved]; // a cast list that updates a saved character wins over the saved copy
-   const tagsOf=(id:string)=>{const sp=specs.find(x=>x.id===id);return sp?characterTags(sp):"";};
-   const skinOf=(id:string)=>specs.find(x=>x.id===id)?.skinTone||"medium";
-   const hairLookOf=(id:string)=>specs.find(x=>x.id===id)?.hair?.look||null;
-   steps.push({action:"krita.redraw",title:"Redraw the panels in Krita's AI engine (guided by Blender's line art)",
-    params:{layout:mode,characters:characters.map(c=>({name:c.name,tags:tagsOf(c.id),skin:skinOf(c.id),hairLook:hairLookOf(c.id)}))}});
-  }
   if(has("blender"))steps.push({action:"pages.compose",title:mode==="manhwa"?"Compose the manhwa strip in Blender (balloons + lettering)":"Compose manga pages in Blender (screentone, balloons, lettering)",params:{layout:mode}});
   else if(has("ffmpeg"))steps.push({action:"pages.assemble",title:mode==="manhwa"?"Assemble vertical strip":"Assemble manga pages",params:{layout:mode}});
   if(has("krita"))steps.push({action:"krita.compose",title:"Finish the pages in Krita (glow, light, grade; editable balloons and lettering)",params:{}});

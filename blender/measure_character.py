@@ -17,7 +17,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import bpy  # type: ignore
 import numpy as np
 
-import face_logic as FL  # noqa: E402
+import landmarks as FL  # noqa: E402
 import proportion_logic as PL  # noqa: E402
 
 GROUPS = ["body", "head", "jaw", "neck01", "neck02", "neck03", "ears", "scalp", "genitals",

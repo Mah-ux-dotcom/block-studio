@@ -44,7 +44,7 @@ Status: ✅ done · 🟡 partly · ⬜ not started
 | F1 | **Episode scripts:** a structured script (scenes, panels, dialogue, captions) becomes a whole episode plan, with no cap on panels per scene. One format is used for manhwa and Roblox. | ✅ round 12 (tested: 2 scenes, 5 panels) |
 | F2 | **Unattended runs:** approve a job once and it runs to the end overnight. A failed panel doesn't stop the rest, and you get a morning report of what to check. | 🟡 round 12: approve once, waits for the AI server; one failed panel still stops the step |
 | F3 | **Step timings** in the job log, measured on the creator's own PC. | ✅ round 11 |
-| F4 | **Redo one panel or shot** without redoing the episode (redraw cache, per-panel rerun). | 🟡 cache done; per-panel rerun not started |
+| F4 | **Redo one panel or shot** without redoing the episode (per-panel rerun). | ⬜ not started (the redraw cache went with the AI redraw) |
 | F5 | **First run on the creator's Windows PC** (Blender, MPFB, Krita AI server, Piper, FFmpeg), with timings recorded. | ⬜ needs the creator |
 
 ### Manhwa

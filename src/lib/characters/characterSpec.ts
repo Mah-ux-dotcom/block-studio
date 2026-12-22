@@ -5,7 +5,7 @@ export interface CharacterSpec {
  age:number; muscle:number; weight:number; height:number; race:string; proportions:{shoulderWidth:number;hipWidth:number;legLength:number};
  skinTone:string; hair:{length:HairLength;style:string;color:string;look?:string}; facialHair:string;
  clothing:string[]; details:string[]; revision:number; updatedAt:string;
- /** an imported body the character is shaped onto: a name in the bases library, a file or folder, or a link */
+ /** a ready-made character from the library, used as it is: a name in the bases folder or a character library, a file or folder ("file.blend#Asset" for one asset), or a link */
  base?:string|null;
  /** face design traits (manhwa face shapes): each picks a face shape in Blender and the drawn look */
  face?:FaceDesign;

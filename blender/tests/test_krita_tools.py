@@ -12,7 +12,6 @@ import numpy as np
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "blender"))
-import finish_logic as F  # noqa: E402
 import page_logic as P  # noqa: E402
 
 _spec = importlib.util.spec_from_file_location("bt_assistants", ROOT / "krita" / "blocktales_bridge" / "assistants.py")
@@ -75,31 +74,6 @@ class AssistantsTest(unittest.TestCase):
                 self.assertIn('<assistant type="vanishing point" filename="vanishing point0.assistant"/>', main)
                 self.assertLess(main.index("<assistants>"), main.index("</IMAGE>"))
             self.assertEqual(A.add_to_kra(str(kra), [{"rect": [0, 0, 5, 5]}]), 0)
-
-
-class FlatSeedsTest(unittest.TestCase):
-    def test_a_seed_inside_each_colour_and_background_outside(self):
-        h, w = 80, 120
-        albedo = np.zeros((h, w, 3), np.float32)
-        albedo[:, :60] = (0.8, 0.6, 0.5)   # skin
-        albedo[:, 60:] = (0.1, 0.1, 0.1)   # shirt
-        cast = np.zeros((h, w), np.float32)
-        cast[10:70, 10:110] = 1
-        lines = np.zeros((h, w), np.float32)
-        lines[:, 60] = 1                    # the line between them
-        seed, colours = F.flat_seeds(albedo, cast, lines)
-        self.assertEqual(len(colours), 2)
-        values = {int(v) for v in np.unique(seed)}
-        self.assertEqual(values, {0, F.SEED_STEP, 2 * F.SEED_STEP, F.SEED_BACKGROUND})
-        skin = colours.index([204, 153, 128]) + 1
-        self.assertEqual(seed[40, 30], skin * F.SEED_STEP)          # deep inside the skin
-        self.assertEqual(seed[40, 60], 0)                             # never on the line
-        self.assertEqual(seed[11, 30], 0)                             # inset from the edge
-        self.assertEqual(seed[5, 5], F.SEED_BACKGROUND)              # outside the characters
-
-    def test_nothing_to_seed_without_characters(self):
-        seed, colours = F.flat_seeds(np.zeros((20, 20, 3)), np.zeros((20, 20)), np.zeros((20, 20)))
-        self.assertEqual(colours, [])
 
 
 if __name__ == "__main__":

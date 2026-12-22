@@ -288,6 +288,67 @@ def rename_bones(rig, meshes, roles):
     return renamed
 
 
+def smooth_weights(m, iterations=6, keep=0.5):
+    """Even out automatic skin weights: Blender's automatic weights on a dense sculpt change abruptly
+    between neighbouring vertices (the armpit tears, the shoulder dents when an arm goes up). Each
+    pass mixes every vertex's weights with its neighbours', then each vertex's weights sum to 1."""
+    import numpy as np
+    me = m.data
+    n, G = len(me.vertices), len(m.vertex_groups)
+    if not n or not G:
+        return 0
+    W = np.zeros((n, G), np.float32)
+    for v in me.vertices:
+        for g in v.groups:
+            W[v.index, g.group] = g.weight
+    E = np.zeros(len(me.edges) * 2, np.int64)
+    me.edges.foreach_get("vertices", E)
+    E = E.reshape(-1, 2)
+    deg = np.bincount(E.ravel(), minlength=n).astype(np.float32)
+    deg[deg == 0] = 1
+    for _ in range(iterations):
+        S = np.zeros_like(W)
+        np.add.at(S, E[:, 0], W[E[:, 1]])
+        np.add.at(S, E[:, 1], W[E[:, 0]])
+        W = keep * W + (1 - keep) * S / deg[:, None]
+    tot = W.sum(1, keepdims=True)
+    W = np.where(tot > 1e-6, W / np.maximum(tot, 1e-6), W)
+    for gi, vg in enumerate(m.vertex_groups):
+        col = W[:, gi]
+        on = np.nonzero(col > 0.002)[0]
+        off = np.nonzero(col <= 0.002)[0]
+        if len(off):
+            vg.remove(off.tolist())
+        for vi in on.tolist():
+            vg.add([vi], float(col[vi]), "REPLACE")
+    return iterations
+
+
+def limit_arm_weights(m, rig):
+    """Arms never move the middle of the body: automatic weights on a broad chest often hand the
+    pecs, traps and neck to the arms, and raising an arm then lifts half the chest like a lid.
+    Arm weights are taken off vertices nearer the middle than 3/4 of the shoulder joint's reach."""
+    inv = m.matrix_world.inverted() @ rig.matrix_world
+    sh = {s: (inv @ rig.data.bones["upperarm01" + s].head_local).x for s in (".L", ".R")
+          if "upperarm01" + s in rig.data.bones}
+    arm_keys = ("clavicle", "upperarm", "lowerarm", "wrist")
+    groups = {vg.index: vg for vg in m.vertex_groups if vg.name.startswith(arm_keys)}
+    cut = 0
+    for v in m.data.vertices:
+        for g in v.groups:
+            vg = groups.get(g.group)
+            if vg is None:
+                continue
+            side = ".L" if vg.name.endswith(".L") else ".R"
+            limit = 0.75 * abs(sh.get(side, 0.0))
+            if vg.name.startswith("clavicle"):
+                limit *= 0.4
+            if abs(v.co.x) < limit:
+                vg.remove([v.index])
+                cut += 1
+    return cut
+
+
 def auto_rig(meshes, name):
     """A skeleton for a mesh with none (template joints, automatic weights)."""
     P = mesh_points(meshes)
@@ -319,6 +380,8 @@ def auto_rig(meshes, name):
                 m.vertex_groups.remove(vg)
             _select([m, rig], rig)
             bpy.ops.object.parent_set(type="ARMATURE_ENVELOPE")
+        limit_arm_weights(m, rig)
+        smooth_weights(m)
     return rig, {"joints": {k: [round(float(c), 3) for c in v] for k, v in J.items() if not k.startswith("_")},
                  "weights": weights}
 

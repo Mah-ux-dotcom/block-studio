@@ -227,25 +227,47 @@ def template_joints(V):
     z0 = float(V[:, 2].min())
     V = V - np.array([0, 0, z0])
     band = 0.01 * h
-    yc = float(np.median(_slice(V, 0.6 * h, band)[:, 1])) if len(_slice(V, 0.6 * h, band)) else 0.0
-    # the neck: the narrowest middle slice between the shoulders and the head
-    best, neck_z = None, 0.84 * h
-    for z in np.linspace(0.78 * h, 0.9 * h, 13):
-        s = _slice(V, z, band)
-        if len(s) < 8:
+
+    def centre_y(z, half_w=0.09):
+        """Middle of the body front to back at height z (the hands and arms left out)."""
+        sl = _slice(V, z, band)
+        sl = sl[np.abs(sl[:, 0]) < half_w * h] if len(sl) else sl
+        if len(sl) < 8:
+            return None
+        return float((np.percentile(sl[:, 1], 3) + np.percentile(sl[:, 1], 97)) / 2)
+
+    def width(z):
+        sl = _slice(V, z, band)
+        return float(np.ptp(sl[:, 0])) if len(sl) >= 8 else None
+
+    # the head's width near the crown, then down to where slices stop being head-width: the chin
+    # (a slim neck narrows below it, a giant's traps widen below it)
+    hw = [w for w in (width(f * h) for f in (0.93, 0.945, 0.96)) if w]
+    head_w = float(np.median(hw)) if hw else 0.08 * h
+    chin = 0.87 * h
+    for z in np.arange(0.93 * h, 0.8 * h, -0.005 * h):
+        w = width(z)
+        if w is None:
             continue
-        w = _torso_edge(s[:, 0], 0.02 * h)
-        if w is not None and (best is None or w < best):
-            best, neck_z = w, z
-    # shoulders: the torso's edge a little below the neck
-    s = _slice(V, neck_z - 0.06 * h, band)
+        if w < 0.85 * head_w or w > 1.5 * head_w:
+            chin = float(z)
+            break
+    neck_z = chin - 0.02 * h
+    yc = centre_y(0.62 * h) or 0.0
+    y_chest = centre_y(chin - 0.12 * h) or yc
+    y_head = centre_y(chin + 0.05 * h, 0.06) or y_chest
+    # shoulders: the joint sits inside the deltoid, a set drop below the chin
+    sh_z = chin - 0.065 * h
+    s = _slice(V, chin - 0.085 * h, band)          # across the deltoids, below the slope of the traps
     edge = _torso_edge(s[s[:, 0] > 0, 0], 0.012 * h) if len(s) else None
-    sh_x = min(edge if edge else 0.11 * h, 0.13 * h) * 0.82
-    shoulder = np.array([sh_x, yc, neck_z - 0.045 * h])
+    sh_x = float(np.clip((edge if edge else 0.11 * h) * 0.8, 0.08 * h, 0.15 * h))
+    shoulder = np.array([sh_x, y_chest, sh_z])
     # the hand: the farthest point out on the +x side above the knees
-    side = V[(V[:, 0] > 0) & (V[:, 2] > 0.3 * h)]
-    tip = side[np.argmax(side[:, 0] ** 2 + (side[:, 2] - shoulder[2]) ** 2 * (side[:, 0] > sh_x * 1.5))] \
-        if len(side) else shoulder + [0.3 * h, 0, -0.3 * h]
+    # (out past the torso, above the thighs; reaching out counts double reaching down, so a hand held
+    # out sideways and a hand hanging by the hip are both found, and a stray thigh point is not)
+    side = V[(V[:, 0] > sh_x * 1.5) & (V[:, 2] > 0.4 * h)]
+    score = (side[:, 0] - sh_x) + 0.5 * np.maximum(0.0, shoulder[2] - side[:, 2]) if len(side) else None
+    tip = side[np.argmax(score)] if len(side) else shoulder + [0.3 * h, 0, -0.3 * h]
     arm = tip - shoulder
     L = float(np.linalg.norm(arm)) or 0.3 * h
     wrist = shoulder + arm * max(0.0, (L - 0.1 * h)) / L
@@ -255,9 +277,9 @@ def template_joints(V):
     lx = float(np.median(s[s[:, 0] > 0, 0])) if (s[:, 0] > 0).any() else 0.06 * h
     ly = float(np.median(s[s[:, 0] > 0, 1])) if (s[:, 0] > 0).any() else yc
     return {
-        "hips": (0.0, yc, 0.53 * h), "spine_base": (0.0, yc, 0.56 * h), "chest": (0.0, yc, 0.72 * h),
-        "neck": (0.0, yc, neck_z - 0.03 * h), "head": (0.0, yc, neck_z + 0.03 * h), "top": (0.0, yc, h),
-        "clavicle": (0.02 * h, yc, shoulder[2] + 0.01 * h), "shoulder": tuple(shoulder), "elbow": tuple(elbow),
+        "hips": (0.0, yc, 0.53 * h), "spine_base": (0.0, yc, 0.56 * h), "chest": (0.0, y_chest, 0.72 * h),
+        "neck": (0.0, y_chest, neck_z - 0.04 * h), "head": (0.0, y_head, neck_z + 0.01 * h), "top": (0.0, y_head, h),
+        "clavicle": (0.02 * h, y_chest, shoulder[2] + 0.01 * h), "shoulder": tuple(shoulder), "elbow": tuple(elbow),
         "wrist": tuple(wrist), "hand": tuple(tip),
         "hip": (lx, ly, 0.5 * h), "knee": (lx, ly - 0.01 * h, 0.28 * h), "ankle": (lx, ly + 0.01 * h, 0.045 * h),
         "toe": (lx, ly - 0.09 * h, 0.01 * h), "_height": h, "_floor": z0,
@@ -272,7 +294,8 @@ def template_bones(J):
     zs = np.linspace(J["spine_base"][2], J["neck"][2], 6)
     prev = "root"
     for i, name in enumerate(SPINE):
-        out.append((name, (0.0, J["hips"][1], zs[i]), (0.0, J["hips"][1], zs[i + 1]), prev))
+        ys = np.linspace(J["spine_base"][1], J["neck"][1], 6)
+        out.append((name, (0.0, float(ys[i]), zs[i]), (0.0, float(ys[i + 1]), zs[i + 1]), prev))
         prev = name
     out.append(("neck01", J["neck"], J["head"], "spine01"))
     out.append(("head", J["head"], J["top"], "neck01"))
@@ -313,3 +336,91 @@ def relaxed_arm(side, spread=0.33):
     """The direction an upper arm hangs in a relaxed stance (down, a little out): .L is +x."""
     v = np.array([spread * (1 if side == ".L" else -1), 0.04, -1.0])
     return v / np.linalg.norm(v)
+
+
+# --- keeping posed arms out of the body -------------------------------------------------------
+# Body parts are capsules (a segment and a radius) measured from the character's own mesh, so a
+# broad giant and a slim fighter get their own clearances. Pure maths here; poses.py does the posing.
+
+def _sub(a, b):
+    return (a[0] - b[0], a[1] - b[1], a[2] - b[2])
+
+
+def _dot(a, b):
+    return a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
+
+
+def _cross(a, b):
+    return (a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0])
+
+
+def _len(a):
+    return _dot(a, a) ** 0.5
+
+
+def _clamp01(t):
+    return 0.0 if t < 0 else 1.0 if t > 1 else t
+
+
+def point_segment(p, a, b):
+    """The point of segment a-b closest to p, and its parameter t."""
+    ab = _sub(b, a)
+    L = _dot(ab, ab)
+    t = 0.0 if L < 1e-12 else _clamp01(_dot(_sub(p, a), ab) / L)
+    return (a[0] + ab[0] * t, a[1] + ab[1] * t, a[2] + ab[2] * t), t
+
+
+def segment_closest(a0, a1, b0, b1):
+    """Closest points of two segments: (point on a, point on b, distance)."""
+    d1, d2, r = _sub(a1, a0), _sub(b1, b0), _sub(a0, b0)
+    a, e, f = _dot(d1, d1), _dot(d2, d2), _dot(d2, r)
+    if a < 1e-12 and e < 1e-12:
+        s = t = 0.0
+    elif a < 1e-12:
+        s, t = 0.0, _clamp01(f / e)
+    else:
+        c = _dot(d1, r)
+        if e < 1e-12:
+            t, s = 0.0, _clamp01(-c / a)
+        else:
+            b = _dot(d1, d2)
+            den = a * e - b * b
+            s = _clamp01((b * f - c * e) / den) if den > 1e-12 else 0.0
+            t = (b * s + f) / e
+            if t < 0:
+                t, s = 0.0, _clamp01(-c / a)
+            elif t > 1:
+                t, s = 1.0, _clamp01((b - c) / a)
+    pa = (a0[0] + d1[0] * s, a0[1] + d1[1] * s, a0[2] + d1[2] * s)
+    pb = (b0[0] + d2[0] * t, b0[1] + d2[1] * t, b0[2] + d2[2] * t)
+    return pa, pb, _len(_sub(pa, pb))
+
+
+def penetration(cap_a, cap_b, slack=0.0):
+    """How deep two capsules (a0, a1, r) overlap (<= 0: clear), with the closest points."""
+    pa, pb, d = segment_closest(cap_a[0], cap_a[1], cap_b[0], cap_b[1])
+    return cap_a[2] + cap_b[2] - slack - d, pa, pb
+
+
+def clearing_turn(pivot, pa, pb, depth, fallback=(0.0, -1.0, 0.0), margin=1.15, cap_deg=15.0):
+    """The turn about `pivot` (axis, degrees) that moves point pa (on the arm) away from pb (on the
+    body) by `depth`. When pa is right on pb's line the push goes along `fallback` (in front)."""
+    import math
+    n = _sub(pa, pb)
+    if _len(n) < 1e-6:
+        n = fallback
+    ln = _len(n)
+    n = (n[0] / ln, n[1] / ln, n[2] / ln)
+    lever = _sub(pa, pivot)
+    arm = _len(lever)
+    if arm < 1e-6:
+        return None, 0.0
+    axis = _cross(lever, n)
+    if _len(axis) < 1e-6:                      # pushing straight along the arm: swing forward instead
+        axis = _cross(lever, fallback)
+        if _len(axis) < 1e-6:
+            return None, 0.0
+    la = _len(axis)
+    axis = (axis[0] / la, axis[1] / la, axis[2] / la)
+    deg = min(cap_deg, math.degrees(depth * margin / arm))
+    return axis, deg

@@ -16,6 +16,15 @@ automatic weights); every bone role and the facing came out right. Panel layers 
 three-shot manhwa street scene with an MPFB character and a library character rendered all of them.
 Tests: 68 TypeScript, Python suite green. Not yet run on Windows, in Krita or in Clip Studio.
 
+Poses without glitches (same day, run on both test characters, `pose_sheet.py` renders every shot
+pose front and 3/4): every skin and clothing mesh bends with volume kept (dual quaternions) and a
+corrective smooth bound at rest, so elbows and shoulders no longer pinch or twist; after each shot
+pose the arms are swung clear of the head, neck and torso, using body sizes measured from the
+character's own mesh; a skeleton made for a bare model now follows the body (spine through the
+torso's middle, chin found where slices stop being head-width, shoulders inside the deltoids) and
+its arm weights never reach the middle of the chest, so raising an arm no longer lifts the chest.
+Before/after: `docs/goal1/poses-before-after.jpg`.
+
 ## How it was tested
 
 In a Linux container: **Blender 5.3.1** (the official `bpy` Python module) with **MPFB2 installed as

@@ -8,6 +8,8 @@ BlockTales' own small pose set, the same for every character.
 """
 from __future__ import annotations
 
+import math
+
 # name -> list of (bone, (x, y, z)) in the character's frame; ".L" entries are mirrored to ".R"
 SHOT_POSES = {
     "standing": [],
@@ -65,15 +67,221 @@ def restore_pose(rig, saved):
             pb.matrix_basis = m
 
 
+SKIP_SMOOTH = ("hair", "brow", "lash", "eye", "teeth", "tongue")
+
+
+def deform_meshes(rig):
+    import bpy  # type: ignore
+    out = []
+    for o in bpy.data.objects:
+        if o.type != "MESH":
+            continue
+        if any(m.type == "ARMATURE" and m.object == rig for m in o.modifiers):
+            out.append(o)
+    return out
+
+
+def clean_deform(rig):
+    """Bend joints the way a figure drawing would: no pinched elbows, no wrung-towel forearms, no
+    collapsing shoulders. On every skin and clothing mesh the skeleton moves:
+    - the skeleton keeps volume at the joints (dual quaternions);
+    - a corrective smooth, bound in the rest pose, irons out the dents and lumps bending leaves,
+      without blurring the character's own shape (it only smooths what the pose changed).
+    Done once per character; any shot pose then uses it."""
+    import bpy  # type: ignore
+    if rig.get("bt_clean_deform"):
+        return 0
+    meshes = deform_meshes(rig)
+    keep = rig.data.pose_position
+    rig.data.pose_position = "REST"
+    bpy.context.view_layer.update()
+    done = 0
+    for o in meshes:
+        arm = next(m for m in o.modifiers if m.type == "ARMATURE" and m.object == rig)
+        arm.use_deform_preserve_volume = True
+        if any(k in o.name.lower() for k in SKIP_SMOOTH) or len(o.data.vertices) < 200:
+            continue
+        cs = o.modifiers.get("BT_CleanBend") or o.modifiers.new("BT_CleanBend", "CORRECTIVE_SMOOTH")
+        cs.smooth_type = "LENGTH_WEIGHTED"
+        cs.iterations = 10
+        cs.factor = 0.5
+        cs.rest_source = "BIND"
+        cs.use_pin_boundary = True
+        # straight after the skeleton, before subdivision or anything else
+        idx = list(o.modifiers).index(arm) + 1
+        with bpy.context.temp_override(object=o, active_object=o):
+            bpy.ops.object.modifier_move_to_index(modifier=cs.name, index=idx)
+            if cs.is_bind:
+                bpy.ops.object.correctivesmooth_bind(modifier=cs.name)   # unbind
+            bpy.ops.object.correctivesmooth_bind(modifier=cs.name)
+        done += 1
+    rig.data.pose_position = keep
+    rig["bt_clean_deform"] = 1
+    bpy.context.view_layer.update()
+    return done
+
+
+# body parts as capsules: name -> (vertex groups, bone whose head starts it, bone whose head ends it)
+def _part_groups(name, side=""):
+    n = name.lower()
+    if n.startswith("head") or n.startswith("jaw") or n.startswith("eye") or n.startswith("special"):
+        return "head"
+    if n.startswith("neck"):
+        return "neck"
+    if n.startswith("spine") or n.startswith("breast") or n.startswith("pectoral"):
+        return "torso"
+    for part, keys in (("upper", ("upperarm",)), ("fore", ("lowerarm",)),
+                       ("hand", ("wrist", "finger", "metacarpal", "thumb"))):
+        if any(n.startswith(k) for k in keys):
+            return part + (".L" if n.endswith(".l") else ".R" if n.endswith(".r") else "")
+    return None
+
+
+def _bone_head(rig, name, rest):
+    b = rig.data.bones.get(name) if rest else rig.pose.bones.get(name)
+    if b is None:
+        return None
+    return (b.head_local if rest else b.head).copy()
+
+
+def _segments(rig, rest, hand_reach):
+    """Armature-space segments of the body parts, at rest or as posed."""
+    from mathutils import Vector  # type: ignore
+    H = lambda n: _bone_head(rig, n, rest)  # noqa: E731
+    spines = sorted([b.name for b in rig.data.bones if b.name.startswith("spine")])
+    seg = {}
+    if "head" in rig.data.bones:
+        b = rig.data.bones["head"] if rest else rig.pose.bones["head"]
+        t = (b.tail_local if rest else b.tail).copy()
+        seg["head"] = (H("head"), t)
+    if spines and H("neck01") is not None:
+        seg["torso"] = (H(spines[-1]), H("neck01"))
+        if H("head") is not None:
+            seg["neck"] = (H("neck01"), H("head"))
+    for s in (".L", ".R"):
+        sh, el, wr = H("upperarm01" + s), H("lowerarm01" + s), H("wrist" + s)
+        if sh is None or el is None or wr is None:
+            continue
+        seg["upper" + s] = (sh, el)
+        seg["fore" + s] = (el, wr)
+        reach = hand_reach.get(s, 0.0)
+        rb = rig.data.bones["wrist" + s]
+        d = (rb.head_local - rig.data.bones["lowerarm01" + s].head_local).normalized()   # rest forearm line
+        if not rest:   # carried by the wrist's pose
+            d = (rig.pose.bones["wrist" + s].matrix.to_3x3() @ rb.matrix_local.to_3x3().inverted() @ d).normalized()
+        seg["hand" + s] = (wr, wr + d * reach)
+    return seg
+
+
+def body_capsules(rig):
+    """Radius of each body part, measured from the character's own rest mesh (cached on the rig)."""
+    import json
+    from mathutils import Vector  # type: ignore
+    import rig_logic as RL
+    if rig.get("bt_capsules"):
+        return json.loads(rig["bt_capsules"])
+    inv = rig.matrix_world.inverted()
+    pts = {}
+    for o in deform_meshes(rig):
+        if any(k in o.name.lower() for k in SKIP_SMOOTH[:3]):
+            continue
+        names = {vg.index: _part_groups(vg.name) for vg in o.vertex_groups}
+        M = inv @ o.matrix_world
+        for v in o.data.vertices:
+            if not v.groups:
+                continue
+            g = max(v.groups, key=lambda x: x.weight)
+            part = names.get(g.group)
+            if part and g.weight > 0.5:
+                pts.setdefault(part, []).append(M @ v.co)
+    # how far the hand reaches past the wrist
+    reach = {}
+    for s in (".L", ".R"):
+        el, wr = _bone_head(rig, "lowerarm01" + s, True), _bone_head(rig, "wrist" + s, True)
+        if el is None or wr is None or not pts.get("hand" + s):
+            continue
+        d = (wr - el).normalized()
+        reach[s] = max(0.0, max((p - wr).dot(d) for p in pts["hand" + s]))
+    seg = _segments(rig, True, reach)
+    radii = {}
+    for part, (a, b) in seg.items():
+        P = pts.get(part)
+        if not P or len(P) < 8:
+            continue
+        ds = sorted((p - Vector(RL.point_segment(tuple(p), tuple(a), tuple(b))[0])).length for p in P)
+        radii[part] = ds[len(ds) // 2]
+    out = {"radii": radii, "reach": reach}
+    rig["bt_capsules"] = json.dumps(out)
+    return out
+
+
+ARM_VS_BODY = (("fore", "head"), ("hand", "head"), ("upper", "head"), ("fore", "neck"), ("hand", "neck"),
+               ("fore", "torso"), ("hand", "torso"))
+
+
+def clear_arms(rig, shrink=0.9, steps=24):
+    """Swing each arm about its shoulder until its forearm and hand stay out of the head, neck and
+    torso (and the upper arm out of the head). Overlap already there in the rest pose (a big arm
+    resting on a big chest) is allowed. Returns the degrees turned per side."""
+    import bpy  # type: ignore
+    from mathutils import Matrix, Vector  # type: ignore
+    import rig_logic as RL
+    caps = body_capsules(rig)
+    R, reach = caps["radii"], {k: v for k, v in caps["reach"].items()}
+    rest = _segments(rig, True, reach)
+    fwd = tuple(rig.matrix_world.inverted().to_3x3() @ (rig.matrix_world.to_3x3() @ Vector((0, -1, 0))))
+    turned = {}
+    for s in (".L", ".R"):
+        pb = rig.pose.bones.get("upperarm01" + s)
+        if pb is None:
+            continue
+        pairs = [(a + s, b) for a, b in ARM_VS_BODY if a + s in R and b in R and a + s in rest and b in rest]
+        base = {}
+        for a, b in pairs:
+            base[(a, b)] = max(0.0, RL.penetration((tuple(rest[a][0]), tuple(rest[a][1]), R[a] * shrink),
+                                                   (tuple(rest[b][0]), tuple(rest[b][1]), R[b] * shrink))[0])
+        total = 0.0
+        for _ in range(steps):
+            bpy.context.view_layer.update()
+            seg = _segments(rig, False, reach)
+            worst = None
+            for a, b in pairs:
+                d, pa, pc = RL.penetration((tuple(seg[a][0]), tuple(seg[a][1]), R[a] * shrink),
+                                           (tuple(seg[b][0]), tuple(seg[b][1]), R[b] * shrink))
+                d -= base[(a, b)]
+                if d > 0.004 and (worst is None or d > worst[0]):
+                    worst = (d, pa, pc)
+            if worst is None:
+                break
+            axis, deg = RL.clearing_turn(tuple(pb.head), worst[1], worst[2], worst[0], fallback=fwd)
+            if axis is None or deg < 0.05:
+                break
+            h = pb.head.copy()
+            rot = Matrix.Rotation(math.radians(deg), 4, Vector(axis))
+            pb.matrix = Matrix.Translation(h) @ rot @ Matrix.Translation(-h) @ pb.matrix
+            total += deg
+        if total:
+            turned[s] = round(total, 1)
+    bpy.context.view_layer.update()
+    return turned
+
+
 def apply_pose(rig, name):
-    """Put a shot pose on a rig standing anywhere, turned any way. Returns bones moved."""
+    """Put a shot pose on a rig standing anywhere, turned any way. Returns bones moved.
+    The body bends cleanly (clean_deform) and the arms are kept out of the head and body (clear_arms)."""
     import mpfb_build as MB  # bpy-only helpers (aim_bone works in world directions)
     import bpy  # type: ignore
     from mathutils import Vector  # type: ignore
+    clean_deform(rig)
     bpy.context.view_layer.update()  # a rig just moved or turned has a stale matrix_world until the update
     turn = rig.matrix_world.to_3x3().normalized()
     done = 0
     for bone, d in moves(name):
         if MB.aim_bone(rig, bone, tuple(turn @ Vector(d))) is not None:
             done += 1
+    if done:
+        try:
+            rig["bt_last_clearance"] = str(clear_arms(rig))
+        except Exception as e:  # never lose a shot over the check
+            print("arm clearance skipped:", e)
     return done

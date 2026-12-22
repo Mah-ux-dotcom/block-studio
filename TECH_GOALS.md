@@ -49,11 +49,13 @@ every angle.
 | Cheeks | flat planes from cheekbone to jaw corner, no fleshy folds |
 | Eyes | long and narrow, brows low and close to the eyes |
 | Nose and mouth | nose long and narrow, mouth small |
-| Neck, lean or balanced | measured just under the jaw, against the jaw's width (in front of the ears), so it always sits inside the jaw line: lean 0.56 to 0.7, balanced 0.62 to 0.76; about as deep as it is wide; the traps start about a third of a head below the chin and slope down to the top of the shoulder |
-| Neck, big | thick but still inside the jaw: 0.7 to 0.84 of the jaw's width, the traps starting a little higher (about a quarter of a head below the chin). Fitting to an imported base model must not pull the neck back to that model's own |
-| Shoulders, balanced | 2.0 to 2.3 head heights wide (lean 1.9 to 2.1; big 2.4 to 2.8). The classic ideal man is about 2, a heroic build 2.3 to 2.5 |
+| Neck, lean or balanced | measured just under the jaw against the width across the jaw corners (in front of the ears), so it sits inside the jaw line but never reads as a stalk: lean 0.66 to 0.78, balanced 0.7 to 0.82; about as deep as it is wide; the two neck tendons and (men) an Adam's apple are modelled so they shade and ink; the traps start about a third of a head below the chin and fall to the top of the shoulder (at least 1 in 3, never flat) |
+| Neck, big | thick but still inside the jaw: 0.74 to 0.88 of the jaw corners' width, the traps starting about a quarter of a head below the chin. The neck is shaped after any fit to an imported base model, so the import cannot pull it back to its own |
+| Shoulders, balanced | 2.3 to 2.6 head heights wide (lean 2.2 to 2.4; big 2.6 to 3.0): drawn manhwa men have broad, square shoulders even when slim |
 | Legs | crotch at or below half the height |
 | Women | the same face rules, softer jaw, slimmer neck and shoulders |
+| Face outline (designed once) | front half-widths by height, in head heights from the chin: chin 0.07, jaw corner 0.29 at about a quarter head up (under the ear), cheek 0.33, eye line 0.34, times the face width (default 0.93). Only the outer part of each slice moves, so the eyes, nose and mouth keep their places (`blender/head_design.py`) |
+| Eyes and brows | narrow almond eyes with the outer corner up; low, straight, bold brows close to the eye; in ink only the upper lash line and a dark iris |
 
 **Done when.**
 1. The measuring script reports every proportion inside its range for lean, balanced and big,
@@ -130,7 +132,7 @@ it never decides shapes, faces or lines.
 
 | Goal | Status |
 |---|---|
-| 1. Manhwa base model | **In progress**: head size, eye line, height, legs, lean neck and shoulders, big = muscle not fat, face preset (no jowls, flat cheeks, brow ridge, narrow nose, thin lips) done; next: the Giant's neck base, a less realistic face design, jaw and body sliders |
+| 1. Manhwa base model | **In progress**: head size, eye line, height, legs, neck sized against the jaw corners (with tendons and Adam's apple), broad shoulders, big = muscle not fat, and the designed face outline (flat cheeks, high sharp jaw corner, straight line to a narrow chin; jaw styles sharp / square / long / round and a face-width slider) done; judged as line art with `blender/ink_sheet.py`. Next: the big build's rounder skull and face, real muscle shapes on big builds, a relaxed sheet pose, the shirt collar (cloth simulation) |
 | 2. Line art from 3D | Started (muscle lines and Blender inking in the code) |
 | 3. Model sheets | Not started |
 | 4. Drawing guide layer | Not started (perspective rulers already done) |

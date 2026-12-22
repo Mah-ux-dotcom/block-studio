@@ -137,17 +137,19 @@ _SHARP_FACE = [("head/head-fat-decr", 1.0), ("neck/neck-double-decr", 1.0), ("he
                ("mouth/mouth-upperlip-volume-decr", 0.4),
                ("eyebrows/eyebrows-trans-forward", 0.4)] \
     + _lr("cheek/X-cheek-bones-incr", 0.5) + _lr("cheek/X-cheek-volume-decr", 0.55) \
-    + _lr("cheek/X-cheek-inner-decr", 0.25) + _lr("eyes/X-eye-corner2-up", 0.35) \
-    + _lr("eyes/X-eye-bag-decr", 1.0) + _lr("eyes/X-eye-push1-in", 0.3)
+    + _lr("cheek/X-cheek-inner-decr", 0.25) + _lr("eyes/X-eye-corner2-up", 0.55) \
+    + _lr("eyes/X-eye-eyefold-angle-up", 0.3) \
+    + _lr("eyes/X-eye-bag-decr", 1.0) + _lr("eyes/X-eye-push1-in", 0.3) \
+    + _lr("eyes/X-eye-height1-decr", 0.3) + _lr("eyes/X-eye-height3-decr", 0.3)
 # Manhwa figures are about 8-8.5 heads tall with long legs (a real adult is ~7.3): a smaller head and
 # longer upper and lower legs. The height fit runs before these, so they also make the figure taller.
 # (the head's size is not set here: manhwa_body.py sizes it exactly to the heads-tall target)
 _TALL_FIGURE = [("legs/l-upperleg-scale-vert-incr", 1.0), ("legs/r-upperleg-scale-vert-incr", 1.0),
                 ("legs/l-lowerleg-scale-vert-incr", 1.0), ("legs/r-lowerleg-scale-vert-incr", 1.0)]
 COMIC_SCULPT = {
-    "male": _SHARP_FACE + _TALL_FIGURE + [("eyes/l-eye-height2-decr", 0.45), ("eyes/r-eye-height2-decr", 0.45),
-                           ("eyes/l-eye-eyefold-down", 0.3), ("eyes/r-eye-eyefold-down", 0.3),
-                           ("eyebrows/eyebrows-angle-down", 0.4), ("eyebrows/eyebrows-trans-down", 0.5),
+    "male": _SHARP_FACE + _TALL_FIGURE + [("eyes/l-eye-height2-decr", 0.7), ("eyes/r-eye-height2-decr", 0.7),
+                           ("eyes/l-eye-eyefold-down", 0.45), ("eyes/r-eye-eyefold-down", 0.45),
+                           ("eyebrows/eyebrows-angle-down", 0.5), ("eyebrows/eyebrows-trans-down", 0.9),
                            ("torso/torso-vshape-incr", 0.6),
                            ],
     "female": _SHARP_FACE + _TALL_FIGURE + [("eyes/l-eye-scale-incr", 0.35), ("eyes/r-eye-scale-incr", 0.35),

@@ -80,7 +80,7 @@ class NeckShapeTest(unittest.TestCase):
 class JawSpanTest(unittest.TestCase):
     def test_only_the_face_in_front_of_the_ears(self):
         H, chin = 0.25, 1.75
-        z = chin + 0.2 * H
+        z = chin + PL.JAW_PROBE * H
         V = np.array([(-0.06, -0.05, z), (0.06, -0.05, z), (-0.2, 0.05, z), (0.2, 0.05, z)])
         sel = np.ones(4, bool)
         self.assertAlmostEqual(PL.jaw_span(V, sel, chin, H, front_y=0.0), 0.12)

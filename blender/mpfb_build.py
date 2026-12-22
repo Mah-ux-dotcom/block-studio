@@ -810,6 +810,13 @@ def build(spec: dict, output_dir: str, options: dict | None = None) -> dict:
             st["details"] = base_fit.wrap(basemesh, imported, limit_share=float(base.get("limit", 0.06)),
                                           overrides=parts or None)
 
+    if spec.get("sculpt") in ("manhwa", "manga", "comic") and options.get("manhwaProportions", True) is not False:
+        with Stage(report, "manhwa_neck") as st:
+            # the neck and traps by body type, after the fit to an imported base (which would pull
+            # them back to the import's own) and before the clothes are fitted over them
+            import manhwa_body
+            st["details"] = manhwa_body.neck_pass(basemesh, spec)
+
     gender = spec.get("gender", "unspecified")
     added_assets = []
 

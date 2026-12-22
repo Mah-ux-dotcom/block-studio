@@ -816,6 +816,14 @@ def build(spec: dict, output_dir: str, options: dict | None = None) -> dict:
             # them back to the import's own) and before the clothes are fitted over them
             import manhwa_body
             st["details"] = manhwa_body.neck_pass(basemesh, spec)
+        with Stage(report, "muscle_form") as st:
+            # the anatomy's masses and separations carved into the body, by its bones and muscle
+            if rig is not None and options.get("muscleForm", True) is not False:
+                import muscle_form
+                st["details"] = muscle_form.apply(basemesh, rig, float(rig.get("bt_muscle", 0.5)),
+                                                  gender=rig.get("bt_gender", "male"))
+            else:
+                st["status"] = "skipped"
 
     gender = spec.get("gender", "unspecified")
     added_assets = []

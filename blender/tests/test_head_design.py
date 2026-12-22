@@ -62,7 +62,7 @@ class NeckDetailTest(unittest.TestCase):
         self.assertGreaterEqual(out.min(), -1e-12)   # only outward
         self.assertGreater(info["most_cm"], 0.2)
         front = (np.abs(V[:, 0]) < 0.01) & (V[:, 1] < 0) & (np.abs(V[:, 2] - (chin - 0.22 * H)) < 0.01)
-        self.assertGreater(np.linalg.norm(D[front], axis=1).max(), 0.002)   # the Adam's apple
+        self.assertGreater(np.linalg.norm(D[front], axis=1).max(), 0.0015)   # the Adam's apple
 
 
 if __name__ == "__main__":

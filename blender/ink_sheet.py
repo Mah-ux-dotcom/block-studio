@@ -14,9 +14,9 @@ top, bot = max(zs), min(zs); H = top - bot
 # toon material: diffuse -> 2 tones (white / cool grey), emitted flat
 m = bpy.data.materials.new('Toon'); m.use_nodes = True; nt = m.node_tree; nt.nodes.clear()
 geo = nt.nodes.new('ShaderNodeNewGeometry'); dot = nt.nodes.new('ShaderNodeVectorMath'); dot.operation = 'DOT_PRODUCT'
-LD = Vector((-0.45, -0.6, 0.66)).normalized(); dot.inputs[1].default_value = LD
+LD = Vector((-0.72, -0.5, 0.48)).normalized(); dot.inputs[1].default_value = LD   # a strong side light, as manhwa lights muscle
 ramp = nt.nodes.new('ShaderNodeValToRGB'); ramp.color_ramp.interpolation = 'CONSTANT'
-ramp.color_ramp.elements[0].color = (0.62, 0.63, 0.68, 1); ramp.color_ramp.elements[1].position = 0.18
+ramp.color_ramp.elements[0].color = (0.62, 0.63, 0.68, 1); ramp.color_ramp.elements[1].position = 0.25
 ramp.color_ramp.elements[1].color = (1, 1, 1, 1)
 nt.links.new(geo.outputs['Normal'], dot.inputs[0]); nt.links.new(dot.outputs['Value'], ramp.inputs[0])
 em = nt.nodes.new('ShaderNodeEmission'); o_ = nt.nodes.new('ShaderNodeOutputMaterial')
@@ -71,13 +71,40 @@ for f in ('select_silhouette', 'select_border', 'select_crease', 'select_contour
 ls.linestyle.color = (0.05, 0.05, 0.07); ls.linestyle.thickness = 1.6
 cam = bpy.data.objects.new('C', bpy.data.cameras.new('C')); sc.collection.objects.link(cam); sc.camera = cam
 cam.data.type = 'ORTHO'; sc.render.resolution_y = 1400; sc.view_settings.view_transform = 'Standard'
+def _muscle_lines(path):
+    """The drawn anatomy lines (muscle_lines.py, the same as in panels) inked over the render."""
+    try:
+        import numpy as np
+        sys.path.insert(0, __import__('os').path.dirname(__import__('os').path.abspath(__file__)))
+        import muscle_lines as MU
+        cov, _sh, n = MU.draw(sc, cam)
+    except Exception as e:  # noqa: BLE001 - the sheet still has its contours without them
+        print("muscle lines skipped:", e)
+        return
+    if not n:
+        return
+    img = bpy.data.images.load(path)
+    W_, H_ = img.size
+    px = np.array(img.pixels[:], dtype=np.float32).reshape(H_, W_, 4)
+    c = np.clip(np.flipud(cov), 0, 1)[..., None]
+    px[..., :3] = px[..., :3] * (1 - c) + np.array([0.05, 0.05, 0.07]) * c
+    px[..., 3:] = np.maximum(px[..., 3:], c)
+    img.pixels = px.ravel().tolist()
+    img.save()
+    bpy.data.images.remove(img)
+
+
 def shot(name, yaw, focus, scale, w, pitch=0):
     sc.render.resolution_x = w; cam.data.ortho_scale = scale
     a = math.radians(yaw); p = math.radians(pitch)
     dv = Vector((math.sin(a) * math.cos(p), -math.cos(a) * math.cos(p), math.sin(p)))
     cam.location = focus + dv * 8; cam.rotation_euler = (-dv).to_track_quat('-Z', 'Y').to_euler()
-    sc.render.filepath = out + '-' + name + '.png'; bpy.ops.render.render(write_still=True)
+    path = out + '-' + name + '.png'
+    sc.render.filepath = path; bpy.ops.render.render(write_still=True)
+    _muscle_lines(path)
 mid = Vector((0, 0, bot + H / 2))
 for n, y in (('ifront', 0), ('iq', 35)): shot(n, y, mid, H * 1.05, 800)
 head = Vector((0, 0, top - H / 13))
 for n, y in (('ihfront', 0), ('ihq', 30), ('ihside', 90)): shot(n, y, head, H / 4.2, 1000)
+chest = Vector((0, 0, top - H * 0.27))
+for n, y in (('itorso', 0), ('itorsoq', 35), ('iback', 180)): shot(n, y, chest, H * 0.42, 1000)

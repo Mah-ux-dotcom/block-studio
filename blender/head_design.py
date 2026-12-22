@@ -36,6 +36,12 @@ JAWS = {
 }
 FACE_WIDTH = 0.93    # the default face width on the design (the drawn face is narrower than a real one)
 OUTLINE_TOP = 0.66   # the design fades out between 0.6 and this height (the temples keep the skull)
+# the skull above the face, per jaw style (all round the head, not only the face): a big man's skull
+# is boxy, its sides running straight up and its top flatter, not a dome. Styles not listed keep
+# their own skull.
+SKULLS = {
+    "square": ((0.75, 0.33), (0.85, 0.315), (0.92, 0.265), (0.97, 0.18), (1.0, 0.06)),
+}
 KEEP_INNER = 0.55    # the inner share of each slice that does not move (eyes, nose, mouth)
 
 
@@ -92,13 +98,7 @@ def head_outline(V, sel, chin_z, H, centre_x, ear_y, style="sharp", face_width=1
     # smooth the measured outline a little (single stray vertices are not the outline)
     cur_s = np.interp(mids, mids[ok], cur[ok])
     cur_s = np.convolve(np.pad(cur_s, 1, mode="edge"), np.ones(3) / 3, mode="valid")
-    c = np.interp(h, mids, cur_s) * H             # the current outer half-width at each vertex height
-    t = np.interp(h, hs, ws) * H                  # the designed one
-    # remap |x| per slice: the inner part stays, the outer part goes to the design
-    r0 = np.minimum(KEEP_INNER, 0.8 * t / np.maximum(c, 1e-9))
-    inner = r0 * c
-    r = ax / np.maximum(c, 1e-9)
-    new = np.where(r <= r0, ax, inner + (ax - inner) * (t - inner) / np.maximum(c - inner, 1e-9))
+    new = _remap(ax, h, H, mids, cur_s, hs, ws)
     # where it applies: the face (in front of the ears, fading out behind them), from under the chin
     # to the top of the design (fading out above the cheekbones)
     depth_w = np.clip((ear_y + 0.08 * H - V[:, 1]) / (0.12 * H), 0, 1)
@@ -107,12 +107,37 @@ def head_outline(V, sel, chin_z, H, centre_x, ear_y, style="sharp", face_width=1
     w = (sel if apply is None else apply) * depth_w * up_w * down_w * float(keep)
     D = np.zeros_like(V)
     D[:, 0] = np.sign(x) * (new - ax) * w
+    # the skull above, all round the head, for the styles that design it
+    if style in SKULLS:
+        top = (sel if apply is None else apply)
+        sk = np.array(((0.6, float(np.interp(0.6, hs, ws))),) + SKULLS[style], float)
+        e2 = np.linspace(0.56, 1.0, 23)
+        cur2 = _slice_half_width(ax / H, h, sel, e2)
+        m2 = (e2[:-1] + e2[1:]) / 2
+        ok2 = ~np.isnan(cur2)
+        if ok2.sum() >= 3:
+            c2 = np.interp(m2, m2[ok2], cur2[ok2])
+            c2 = np.convolve(np.pad(c2, 1, mode="edge"), np.ones(3) / 3, mode="valid")
+            new2 = _remap(ax, h, H, m2, c2, sk[:, 0], sk[:, 1])
+            w2 = top * np.clip((h - 0.6) / (OUTLINE_TOP - 0.6), 0, 1) * (h < 1.02) * float(keep)
+            D[:, 0] += np.sign(x) * (new2 - ax) * w2
     # (the underside of the jaw is in the same slices, so it follows the new edge)
     info = {"style": style, "face_width": face_width,
             "jaw_corner_half_width": round(float(np.interp(0.27, hs, ws)), 3),
             "chin_half_width": round(float(ws[0]), 3),
             "most_moved_cm": round(float(np.abs(D[:, 0]).max()) * 100, 2)}
     return D, info
+
+
+def _remap(ax, h, H, mids, cur, hs, ws):
+    """New |x| per vertex: each slice's outer part moved so its edge lands on the design (hs, ws), its
+    inner part (the features) kept."""
+    c = np.interp(h, mids, cur) * H               # the current outer half-width at each vertex height
+    t = np.interp(h, hs, ws) * H                  # the designed one
+    r0 = np.minimum(KEEP_INNER, 0.8 * t / np.maximum(c, 1e-9))
+    inner = r0 * c
+    r = ax / np.maximum(c, 1e-9)
+    return np.where(r <= r0, ax, inner + (ax - inner) * (t - inner) / np.maximum(c - inner, 1e-9))
 
 
 def _seg_dist(P, a, b):
@@ -146,7 +171,7 @@ def neck_detail(V, sel, chin_z, H, centre_x, centre_y, ear_y, neck_half, notch_z
     if male:
         apple = np.array([centre_x, centre_y - neck_half * 1.02, chin_z - 0.22 * H])
         d = np.linalg.norm((V - apple) * np.array([1.0, 1.0, 0.7]), axis=1)
-        bump = np.maximum(bump, 0.012 * H * np.exp(-(d / (0.04 * H)) ** 2))
+        bump = np.maximum(bump, 0.008 * H * np.exp(-(d / (0.04 * H)) ** 2))
     bump *= sel * float(strength)
     D[:, :2] = out2 * bump[:, None]
     return D, {"tendons": tendons, "adams_apple": bool(male), "most_cm": round(float(bump.max()) * 100, 2)}

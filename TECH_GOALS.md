@@ -132,7 +132,7 @@ it never decides shapes, faces or lines.
 
 | Goal | Status |
 |---|---|
-| 1. Manhwa base model | **In progress**: head size, eye line, height, legs, neck sized against the jaw corners (with tendons and Adam's apple), broad shoulders, big = muscle not fat, and the designed face outline (flat cheeks, high sharp jaw corner, straight line to a narrow chin; jaw styles sharp / square / long / round and a face-width slider) done; judged as line art with `blender/ink_sheet.py`. Next: the big build's rounder skull and face, real muscle shapes on big builds, a relaxed sheet pose, the shirt collar (cloth simulation) |
+| 1. Manhwa base model | **In progress**: head size, eye line, height, legs, neck sized against the jaw corners (with tendons and Adam's apple), broad shoulders, big = muscle not fat, and the designed face outline (flat cheeks, high sharp jaw corner, straight line to a narrow chin; jaw styles sharp / square / long / round and a face-width slider) done; boxy square skull for big builds (straight sides, flatter top) and muscle forms sculpted into the body by its bones (`blender/muscle_form.py`: pecs, deltoids, traps, lats, arms, separations; depth by muscle) with the anatomy lines inked on the sheet; judged as line art with `blender/ink_sheet.py` (full body, head and torso front, 3/4 and back). Next: a relaxed sheet pose, the shirt collar (cloth simulation), stronger back and arm forms |
 | 2. Line art from 3D | Started (muscle lines and Blender inking in the code) |
 | 3. Model sheets | Not started |
 | 4. Drawing guide layer | Not started (perspective rulers already done) |

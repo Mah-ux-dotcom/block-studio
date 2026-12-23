@@ -1,12 +1,13 @@
 // Fake ComfyUI for tests: enough of the HTTP API to upload, queue, poll and download.
 // The "redraw" is the uploaded colour image returned unchanged.
 import http from "node:http";
-export function startFakeComfy({ checkpoints = ["animeModel_v1.safetensors"], controlnets = ["control_v11p_sd15_lineart.pth"], failPrompt = false, port = 0 } = {}) {
+export function startFakeComfy({ checkpoints = ["animeModel_v1.safetensors"], controlnets = ["control_v11p_sd15_lineart.pth"], failPrompt = false, port = 0, api = true } = {}) {
  const uploads = new Map(); const prompts = new Map(); const seen = [];
  const server = http.createServer(async (req, res) => {
   const chunks = []; for await (const c of req) chunks.push(c); const body = Buffer.concat(chunks);
   const url = new URL(req.url, "http://x"); const json = (o, code = 200) => { res.writeHead(code, { "content-type": "application/json" }); res.end(JSON.stringify(o)); };
   seen.push(req.method + " " + url.pathname);
+  if (api && url.pathname.startsWith("/api/")) url.pathname = url.pathname.slice(4); // newer servers: both forms
   if (url.pathname === "/system_stats") return json({ system: { os: "fake" } });
   if (url.pathname === "/object_info/CheckpointLoaderSimple") return json({ CheckpointLoaderSimple: { input: { required: { ckpt_name: [checkpoints] } } } });
   if (url.pathname === "/object_info/ControlNetLoader") return json({ ControlNetLoader: { input: { required: { control_net_name: ["COMBO", { options: controlnets }] } } } });

@@ -41,6 +41,7 @@ import set_locations as L  # noqa: E402
 SUN = {"day": (55, 3.5, (1.0, 0.97, 0.92)), "dusk": (6, 2.0, (1.0, 0.55, 0.3)), "night": (-10, 0.0, (0.4, 0.5, 1.0))}
 SHOT_DISTANCE = {"wide": 4.2, "medium": 2.0, "close": 0.95}
 SHOT_LENS = {"wide": 24, "medium": 35, "close": 50}
+COMIC_WIDE_LENS = 34  # comics: people, not the room, carry a wide panel
 ANGLE_HEIGHT = {"eye": 0.0, "low": -0.6, "high": 0.9}
 
 
@@ -395,6 +396,33 @@ def render_passes(scene, base, char_objs):
     return files
 
 
+def cast_masks(scene, base, placed):
+    """One mask per character (white where that character is visible) and its box in the frame
+    (x0, y0, x1, y1, 0..1 from the top-left), so krita.redraw can draw each one on their own."""
+    mats = {s.material for o in bpy.data.objects if o.type in {"MESH", "CURVES", "CURVE"}
+            for s in o.material_slots if s.material}
+    saved = (scene.cycles.samples, scene.cycles.use_denoising, scene.world, scene.view_settings.view_transform)
+    out = []
+    try:
+        scene.cycles.samples, scene.cycles.use_denoising, scene.world = 8, False, None
+        scene.view_settings.view_transform = "Standard"
+        for k, p in enumerate(placed):
+            own = {s.material for o in p["objs"] for s in o.material_slots if s.material}
+            path = f"{base}-cast-{k + 1}.png"
+            undo = swap_emission(mats, lambda m: (1, 1, 1, 1) if m in own else (0, 0, 0, 1))
+            try:
+                scene.render.filepath = path
+                bpy.ops.render.render(write_still=True)
+            finally:
+                restore_materials(undo)
+            box = N.mask_box(N.luminance(read_png(path)[..., :3]))
+            if box:
+                out.append({"name": p["name"], "mask": path, "box": box})
+    finally:
+        scene.cycles.samples, scene.cycles.use_denoising, scene.world, scene.view_settings.view_transform = saved
+    return out
+
+
 def comic_layers(scene, cam, base, placed, report, i):
     """Colour render, albedo and mask passes, and Line Art ink for one comic shot."""
     files = {}
@@ -653,7 +681,7 @@ def main():
             yaw = math.radians(base_dir + float(shot.get("yaw", 15)))
             dist = SHOT_DISTANCE[kind]
             front = Vector((math.sin(yaw), -math.cos(yaw), 0))
-            cam.location = clamp(target + front * dist + Vector((0, 0, ANGLE_HEIGHT.get(shot.get("angle", "eye"), 0.0))))
+            cam.location = clamp(target + front * dist + Vector((0, 0, ANGLE_HEIGHT.get(shot.get("angle", "eye"), 0.0) * min(1.0, dist / 2.0))))
             if placed:
                 # poles, trees and walls must not hide the faces: swing the camera until they are clear
                 cast_names = {o.name for p in placed for o in p["objs"]} | {p["rig"].name for p in placed}
@@ -662,7 +690,7 @@ def main():
                 if (moved - cam.location).length > 1e-4:
                     cam.location = clamp(moved)
                     report.setdefault("warnings", []).append(f"shot {i}: camera moved for a clear view")
-            cam.data.lens = SHOT_LENS[kind]
+            cam.data.lens = COMIC_WIDE_LENS if style and placed and kind == "wide" else SHOT_LENS[kind]
             aim(cam, target)
             if style and placed:
                 comic_key_light(scene, target, cam.location, 1.0 if i % 2 else -1.0)
@@ -682,6 +710,7 @@ def main():
                         entry.update(stylize(layers, passes, style, kind, entry["heads"],
                                              int(cfg.get("seed", 7)) + i))
                         entry["style"] = style
+                        entry["cast"] = cast_masks(scene, out / f"shot-{i:02d}", placed)
                     except Exception as exc:  # keep the plain layers rather than lose the shot
                         report["warnings"].append(f"Shot {i}: {style} styling failed ({exc}); kept the plain render.")
                 entry.update(layers)

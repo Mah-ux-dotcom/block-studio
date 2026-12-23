@@ -1,7 +1,8 @@
 /**
  * Minimal client for a local ComfyUI server (the one the Krita AI Diffusion plugin runs).
  * HTTP API: /system_stats, /object_info/<node>, /upload/image, /prompt, /history/<id>, /view.
- * Tested against a fake server; NOT yet run against a real ComfyUI with models.
+ * Run against a real ComfyUI 0.50 with SD 1.5 models. New servers serve the routes under /api and will
+ * drop the bare ones; old servers only have the bare ones, so ping() finds out which to use.
  */
 import fs from "node:fs/promises";
 import path from "node:path";
@@ -11,12 +12,13 @@ export interface ComfyImage { filename: string; subfolder: string; type: string 
 
 export class ComfyClient {
  readonly base: string;
+ private prefix = "";
  constructor(base: string, private readonly timeoutMs = 30000) { this.base = base.replace(/\/+$/, ""); }
 
  private async call(p: string, init?: RequestInit) {
   const ctl = new AbortController(); const t = setTimeout(() => ctl.abort(), this.timeoutMs);
   try {
-   const r = await fetch(this.base + p, { ...init, signal: ctl.signal });
+   const r = await fetch(this.base + this.prefix + p, { ...init, signal: ctl.signal });
    if (!r.ok) throw new Error(`ComfyUI ${init?.method || "GET"} ${p} answered ${r.status}: ${(await r.text()).slice(0, 400)}`);
    return r;
   } catch (e) {
@@ -25,7 +27,11 @@ export class ComfyClient {
   } finally { clearTimeout(t); }
  }
 
- async ping() { return (await this.call("/system_stats")).json() as Promise<Record<string, unknown>>; }
+ async ping() {
+  this.prefix = "/api";
+  const answer = await this.call("/system_stats").catch((e: Error) => { if (!/answered 40[45]/.test(e.message)) throw e; this.prefix = ""; return this.call("/system_stats"); });
+  return answer.json() as Promise<Record<string, unknown>>;
+ }
 
  /** Options of a node's combo input, e.g. ("CheckpointLoaderSimple", "ckpt_name"). */
  async options(node: string, input: string): Promise<string[]> {

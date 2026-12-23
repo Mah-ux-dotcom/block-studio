@@ -69,6 +69,6 @@ test("with AI redraw on, panels are redrawn in Krita before the pages, with each
  const r=direct({prompt:PROMPT,mode:"manhwa",allowed:["blender","ffmpeg","krita","clipStudioPaint"],saved:[],built:new Set(),redraw:true});
  assert.deepEqual(r.steps.map(s=>s.action),["character.build","character.build","scene.render","scene.render","krita.redraw","pages.compose","krita.compose","handoff.prepare"]);
  const chars=(r.steps[4].params as {characters:{name:string;tags:string}[]}).characters;
- assert.match(chars.find(c=>c.name==="Mara")!.tags,/1girl, red long hair/);
+ assert.match(chars.find(c=>c.name==="Mara")!.tags,/1girl, \(red hair:1\.25\), long hair/);
  assert.equal(direct({prompt:PROMPT,mode:"manhwa",allowed:["blender","ffmpeg","clipStudioPaint"],saved:[],built:new Set(),redraw:true}).steps.some(s=>s.action==="krita.redraw"),false);
 });

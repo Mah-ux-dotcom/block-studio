@@ -82,6 +82,51 @@ class NprTests(unittest.TestCase):
         self.assertLess(edge[30, 30], 0.05)      # not inside the figure
         self.assertLess(edge[5, 5], 0.05)        # not far away
 
+    def test_mask_box(self):
+        mask = np.zeros((100, 200), dtype=np.float32)
+        self.assertIsNone(N.mask_box(mask))
+        mask[20:60, 50:100] = 1
+        self.assertEqual(N.mask_box(mask), [0.25, 0.2, 0.5, 0.6])
+
+    def redrawn(self):
+        """Light skin with a thin pen line, black hair, brown hair; an orange room on the right."""
+        rgb = np.full((120, 200, 3), (0.9, 0.78, 0.7), dtype=np.float32)
+        rgb[60:62, 10:90] = 0.35
+        rgb[:30, :50] = 0.05
+        rgb[:30, 50:100] = (0.22, 0.12, 0.06)
+        rgb[:, 100:] = (0.8, 0.4, 0.2)
+        mask = np.zeros((120, 200), dtype=np.float32)
+        mask[:, :100] = 1
+        return rgb, mask
+
+    def test_manhwa_ink_thickens_lines_and_keeps_colour(self):
+        rgb, mask = self.redrawn()
+        out = N.ink_manhwa(rgb, mask)
+        self.assertLess(out[60, 50].max(), 0.15)                      # the pen line is black now
+        np.testing.assert_allclose(out[100, 50], rgb[100, 50], atol=0.03)   # skin is untouched
+        self.assertLess(out[10, 20].max(), 0.03)                      # black hair is solid
+        self.assertGreater(out[10, 75, 0], out[10, 75, 2] * 2)        # brown hair is still brown
+        self.assertGreater(out[10, 75, 0], 0.15)
+        self.assertLess(np.ptp(out[60, 180]), np.ptp(rgb[60, 180]))   # the room is calmer
+
+    def test_manga_ink_plan_from_a_redraw(self):
+        rgb, mask = self.redrawn()
+        room = np.full(mask.shape, N.TONE, dtype=np.float32)
+        out = N.ink_redraw(rgb, room, mask)
+        self.assertEqual(out[100, 50], N.WHITE)
+        self.assertEqual(out[60, 50], N.BLACK)
+        self.assertEqual(out[10, 20], N.BLACK)
+        self.assertTrue((out[:, 100:] == np.float32(N.TONE)).all())   # the room stays Blender's
+        self.assertTrue(np.isin(out, np.array([N.BLACK, N.HATCH, N.TONE, N.WHITE], dtype=np.float32)).all())
+
+    def test_manga_redraw_has_no_tone_halo(self):
+        rgb, mask = self.redrawn()
+        core = np.zeros_like(mask)
+        core[:, :70] = 1                                             # the 3D outline ends before the grown mask
+        rgb[80:, 70:100] = 0.45                                      # leftover room colour in between
+        out = N.ink_redraw(rgb, np.full(mask.shape, N.WHITE, dtype=np.float32), mask, core)
+        self.assertEqual(out[105, 85], N.WHITE)
+
     def test_melanin_colours(self):
         dark, light = N.melanin_srgb(0.95), N.melanin_srgb(0.1)
         self.assertLess(sum(dark), sum(light))

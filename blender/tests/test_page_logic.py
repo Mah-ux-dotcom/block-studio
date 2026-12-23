@@ -55,6 +55,17 @@ class PageLogicTest(unittest.TestCase):
         x, y = P.image_to_panel(0.5, 0.5, (0.25, 0, 0.75, 1), (100, 200, 400, 600))
         self.assertEqual((x, y), (300, 500))
 
+    def test_close_up_balloon_keeps_off_the_face(self):
+        rect = (48, 860, 704, 680)                       # webtoon close-up: the head fills the middle
+        head, mouth = (400, 1050), (400, 1180)
+        b = P.balloon(rect, "You came after all.", mouth, head, font_px=30, max_chars=20)
+        left, right = b["cx"] - b["rx"], b["cx"] + b["rx"]
+        self.assertTrue(right < head[0] - 100 or left > head[0] + 100)
+        self.assertGreaterEqual(left, rect[0])
+        self.assertLessEqual(right, rect[0] + rect[2])
+        tip = b["tail"][2]
+        self.assertGreater(abs(tip[0] - head[0]), 90)     # the tail stops at the head's edge
+
     def test_balloon_stays_in_panel_and_tail_points_at_mouth(self):
         rect = (100, 100, 600, 500)
         b = P.balloon(rect, "Want to get coffee tomorrow?", mouth=(450, 420), head=(450, 380), font_px=30)

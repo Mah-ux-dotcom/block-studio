@@ -159,6 +159,67 @@ def manga_levels(lit, albedo, mask, shot="medium", focus=None, seed=7):
     return out
 
 
+def mask_box(mask, min_share=0.0015):
+    """Box of a character mask as fractions (x0, y0, x1, y1) from the top-left; None when hardly visible."""
+    m = mask > 0.5
+    if m.mean() < min_share:
+        return None
+    ys, xs = np.where(m.any(axis=1))[0], np.where(m.any(axis=0))[0]
+    h, w = m.shape
+    return [round(float(v), 4) for v in (xs[0] / w, ys[0] / h, (xs[-1] + 1) / w, (ys[-1] + 1) / h)]
+
+
+def pen_lines(y, k):
+    """Drawn lines of a picture as ink coverage: places darker than their surroundings, a little widened."""
+    fine = smoothstep(0.02, 0.08, blur(y, 2.4 * k) - y)
+    broad = smoothstep(0.05, 0.14, blur(y, 5.0 * k) - y)
+    return np.clip(blur(np.maximum(fine, broad), 0.8 * k) * 1.7, 0, 1)
+
+
+def ink_manhwa(rgb, mask, black=0.07, knee=0.26, room_colour=0.62):
+    """Webtoon inks on a redrawn panel. The cast: pen lines thickened to black and near-blacks (hair,
+    dark cloth) made solid, while mid tones keep their hue. The room: calmer colour, so the cast leads."""
+    k = _scale(mask.shape)
+    y = luminance(rgb)
+    t = np.clip((y - black) / (knee - black), 0, 1)
+    target = np.where(y < knee, knee * t * t * (3 - 2 * t), y)
+    gain = np.where(y > 1e-4, target / np.maximum(y, 1e-4), 0)
+    # dark but coloured areas (brown or red hair, navy cloth) keep their hue instead of turning black
+    top = blur(rgb.max(axis=2), 2.0 * k)
+    hue = smoothstep(0.35, 0.65, (top - blur(rgb.min(axis=2), 2.0 * k)) / np.maximum(top, 0.05)) * smoothstep(0.06, 0.14, top) * smoothstep(0.4, 0.25, y)
+    gain = gain + (np.maximum(gain, 1.25) - gain) * hue
+    cast = np.clip(rgb * gain[..., None], 0, 1) * (1 - (0.92 - 0.5 * hue) * pen_lines(y, k))[..., None]
+    grey = y[..., None]
+    room = np.clip(grey + (rgb - grey) * room_colour, 0, 1)
+    m = np.clip(mask, 0, 1)[..., None]
+    return (room * (1 - m) + cast * m).astype(np.float32)
+
+
+def ink_redraw(rgb, room, mask, core=None):
+    """Ink plan (see manga_levels) from a redrawn colour panel. The cast: pen lines and dark areas solid
+    black, deep shadow hatched, mid tones dotted, lit skin and light cloth paper white. Everything
+    outside the cast mask is `room`, Blender's own ink plan of the location. core: the exact 3D outline;
+    between it and the (grown) mask only solid ink counts, so hair can stray without a halo of tone."""
+    k = _scale(mask.shape)
+    y = luminance(rgb)
+    inside = mask > 0.5
+    ref = float(np.percentile(y[inside], 88)) if inside.sum() > 200 else 1.0
+    v = np.clip(y / max(ref, 0.35), 0, 1)
+    flat = blur(v, 2.2 * k)                                   # tone areas without pen lines and noise
+    plan = np.full(v.shape, WHITE, dtype=np.float32)
+    plan[flat < 0.66] = TONE
+    plan[flat < 0.44] = HATCH
+    plan = clean_levels(plan, 1.6 * k)
+    local = blur(v, 5.0 * k)
+    plan[(pen_lines(v, k) > 0.5) & (v < 0.85)] = BLACK         # pen lines: darker than what is around them
+    dark = v < 0.27
+    plan[dark] = BLACK
+    plan[(blur(dark.astype(np.float32), 3.0 * k) > 0.45) & (v - local > 0.05)] = WHITE   # sheen in black hair
+    if core is not None:
+        inside = inside & ((core > 0.5) | (plan == BLACK))
+    return np.where(inside, plan, room).astype(np.float32)
+
+
 def clean_levels(levels, sigma=1.2):
     """Smooth an ink plan and snap it back to the four levels: removes isolated specks."""
     v = np.round(blur(levels, sigma) * 3) / 3

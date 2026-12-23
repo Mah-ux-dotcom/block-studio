@@ -34,6 +34,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import bpy  # type: ignore
 import bmesh  # type: ignore
+import numpy as np  # type: ignore
+import npr_logic as N  # noqa: E402
 import page_logic as P  # noqa: E402
 
 PX = 0.01  # Blender units per pixel
@@ -117,6 +119,46 @@ def image(path):
     img = bpy.data.images.load(str(path), check_existing=True)
     img.alpha_mode = "STRAIGHT"
     return img
+
+
+def pixels(path, size=None):
+    """PNG as H x W x 4 floats (0..1, stored values, top row first), optionally resized to (w, h)."""
+    img = bpy.data.images.load(str(path), check_existing=False)
+    img.colorspace_settings.name = "Non-Color"
+    if size and tuple(img.size) != tuple(size):
+        img.scale(*size)
+    w, h = img.size
+    buf = np.empty(w * h * 4, dtype=np.float32)
+    img.pixels.foreach_get(buf)
+    bpy.data.images.remove(img)
+    return buf.reshape(h, w, 4)[::-1]
+
+
+def finish_redraw(panel, mode, dest, enlarge=2):
+    """Ink pass on an AI-redrawn panel: solid blacks for manhwa; for manga an ink plan whose cast comes
+    from the redraw and whose room is Blender's. Returns the new picture's path."""
+    w, h = bpy.data.images.load(panel["redraw"], check_existing=True).size
+    size = (w * enlarge, h * enlarge) if mode == "manga" else (w, h)
+    art = pixels(panel["redraw"], size)[..., :3]
+    core = N.luminance(pixels(panel["mask"], size)[..., :3])
+    mask = N.blur(core, 5.0 * max(size) / 1280)
+    cast = N.smoothstep(0.02, 0.3, mask)                      # hair and collars may be drawn past the 3D outline
+    if mode == "manga":
+        original = panel.get("blender") or {}
+        room = N.luminance(pixels(original.get("tone") or panel["tone"], size)[..., :3])
+        if original.get("lines"):
+            room = np.where(pixels(original["lines"], size)[..., 3] > 0.5, N.BLACK, room)
+        plan = N.ink_redraw(art, room, cast, core)
+        out = np.dstack([plan] * 3)
+    else:
+        out = N.ink_manhwa(art, cast)
+    img = bpy.data.images.new("Inked", size[0], size[1], alpha=False)
+    img.colorspace_settings.name = "Non-Color"
+    img.pixels.foreach_set(np.dstack([out, np.ones(out.shape[:2], dtype=np.float32)])[::-1].astype(np.float32).ravel())
+    img.filepath_raw, img.file_format = str(dest), "PNG"
+    img.save()
+    bpy.data.images.remove(img)
+    return str(dest)
 
 
 def art_material(name, tone_path, mode, page_w, page_h, cell=7.0, ink=False, drawn=False):
@@ -297,11 +339,14 @@ def compose_page(cfg, page, n, out, font):
         redrawn = bool(panel.get("redraw"))
         if redrawn:  # krita.redraw: the AI-redrawn panel replaces the 3D art
             src = panel["redraw"]
+            if panel.get("mask"):
+                src = finish_redraw(panel, mode, Path(panel["redraw"]).with_name(Path(panel["redraw"]).stem + "-inked.png"))
+        inked = panel.get("style") == "manga" and (not redrawn or bool(panel.get("mask")))
         img = image(src)
         focus = [(hd["x"], hd["y"]) for hd in panel.get("heads") or [] if hd.get("visible")]
         crop = P.cover_crop(img.size[0], img.size[1], w, h, focus)
-        quad(f"Panel{k}", x, y, w, h, 0.01, art_material(f"Art{k}", src, mode, W, H, ink=panel.get("style") == "manga" and not redrawn,
-                                                         drawn=redrawn), art, crop)
+        quad(f"Panel{k}", x, y, w, h, 0.01, art_material(f"Art{k}", src, mode, W, H, ink=inked,
+                                                         drawn=redrawn and not inked), art, crop)
         if panel.get("lines") and (not redrawn or panel.get("redrawKeepLines")):
             quad(f"Lines{k}", x, y, w, h, 0.02, lines_material(f"LinesMat{k}", panel["lines"]), lines_col, crop)
         if border:

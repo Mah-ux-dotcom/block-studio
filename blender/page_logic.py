@@ -137,6 +137,19 @@ def image_to_panel(px, py, crop, rect):
     return x + fx * w, y + (1 - fy) * h
 
 
+def _to_box(px, py, ux, uy, box):
+    """Distance from a point along a direction to a box (0 when it starts inside; inf when it misses)."""
+    near, far = 0.0, math.inf
+    for p, u, lo, hi in ((px, ux, box[0], box[2]), (py, uy, box[1], box[3])):
+        if abs(u) < 1e-9:
+            if not lo <= p <= hi:
+                return math.inf
+            continue
+        a, b = sorted(((lo - p) / u, (hi - p) / u))
+        near, far = max(near, a), min(far, b)
+    return near if near <= far else math.inf
+
+
 def balloon(rect, text, mouth=None, head=None, font_px=34, max_chars=16, upper=False):
     """Ellipse balloon near the top of the panel, above the speaker, with a tail toward the mouth.
 
@@ -145,21 +158,48 @@ def balloon(rect, text, mouth=None, head=None, font_px=34, max_chars=16, upper=F
     """
     x, y, w, h = rect
     body = text.upper() if upper else text
-    lines = wrap(body, max_chars)
-    tw = max(len(s) for s in lines) * font_px * 0.58
-    th = len(lines) * font_px * 1.22
-    rx = min(w * 0.45, tw / 2 * 1.42 + font_px * 0.6)
-    ry = min(h * 0.4, th / 2 * 1.42 + font_px * 0.6)
     pad = max(18, font_px * 0.6)
+    face = None
+    if head and mouth:
+        # measured on the MPFB heads: from the head point to the mouth is d; crown about 0.9 d above
+        d = max(math.hypot(mouth[0] - head[0], mouth[1] - head[1]), 1.0)
+        face = (head[0] - 1.15 * d, head[1] - 0.9 * d, head[0] + 1.15 * d, mouth[1] + 1.2 * d)
+
+    def fit(chars):
+        lines = wrap(body, chars)
+        tw = max(len(s) for s in lines) * font_px * 0.58
+        th = len(lines) * font_px * 1.22
+        return lines, min(w * 0.45, tw / 2 * 1.42 + font_px * 0.6), min(h * 0.4, th / 2 * 1.42 + font_px * 0.6)
+
+    def covered(cx, cy, rx, ry):
+        """How much of the balloon's box lies over the speaker's head (0..1)."""
+        if not face:
+            return 0.0
+        ox = min(cx + rx, face[2]) - max(cx - rx, face[0])
+        oy = min(cy + ry, face[3]) - max(cy - ry, face[1])
+        return max(ox, 0) * max(oy, 0) / (4 * rx * ry)
+
     anchor_x = head[0] if head else x + w * 0.5
-    cx = min(max(anchor_x, x + rx + pad), x + w - rx - pad)
-    cy = y + ry + pad
+    best = None
+    longest = max((len(s) for s in body.split()), default=1)
+    for chars in sorted({max_chars, *(c for c in (16, 14, 12, 11, 10, 9, 8, 7) if longest <= c < max_chars)}, reverse=True):
+        lines, rx, ry = fit(chars)
+        lo, hi = x + rx + pad, x + w - rx - pad
+        top = y + ry + pad
+        spots = [(min(max(anchor_x, lo), hi), top)]                 # above the speaker
+        if face:                                                   # or beside the head, roomier side first
+            sides = [(face[0] - rx, top), (face[2] + rx, top)]
+            sides.sort(key=lambda s: s[0] < head[0] if head[0] < x + w / 2 else s[0] > head[0])
+            spots += [(min(max(sx, lo), hi), sy) for sx, sy in sides]
+        for order, (cx, cy) in enumerate(spots):
+            score = covered(cx, cy, rx, ry)
+            score += 0.05 * any(len(t) == 1 for t in lines) * (len(lines) > 1)  # a lone "I" reads badly
+            if best is None or score < best[0] - 0.02:
+                best = (score, cx, cy, rx, ry, lines)
+        if best[0] <= 0.06:  # brushing a strand of hair is fine; a tall thin balloon is not
+            break
+    _, cx, cy, rx, ry, lines = best
     tail = None
-    if head and head[1] - (cy + ry) < font_px * 0.8:
-        # head too close to the top: put the balloon beside the head, on the roomier side
-        side = 1 if head[0] < x + w / 2 else -1
-        cx = min(max(head[0] + side * (rx + font_px * 3.2), x + rx + pad), x + w - rx - pad)
-        cy = min(max(head[1] - ry * 0.4, y + ry + pad), y + h - ry - pad)
     if mouth:
         dx, dy = mouth[0] - cx, mouth[1] - cy
         dist = math.hypot(dx, dy)
@@ -171,6 +211,8 @@ def balloon(rect, text, mouth=None, head=None, font_px=34, max_chars=16, upper=F
             room = dist - t
             if room > font_px * 0.6:
                 reach = min(room * 0.55, font_px * 4.5)
+                if face:  # stop at the head's edge: a tail over the forehead reads as a mistake
+                    reach = min(reach, max(_to_box(ex, ey, ux, uy, face), font_px * 0.9))
                 tip = (ex + ux * reach, ey + uy * reach)
                 base_half = min(rx, ry) * 0.22
                 px, py = -uy, ux

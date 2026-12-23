@@ -7,7 +7,7 @@ import { dataRoot, ensureDir, exists, readJson, writeJson } from "../jobs/worksp
 import { runProcess, tail } from "./proc";
 import type { DriverContext } from "../jobs/worker";
 import { ComfyClient, pngSize } from "./comfyClient";
-import { panelPrompt, pickModel, redrawQuality, redrawWorkflow, workingSize, type ComicMode } from "./comfyPlan";
+import { castCrop, castRedrawWorkflow, characterPrompt, panelPrompt, pickFastLora, pickModel, redrawQuality, redrawWorkflow, workingSize, type ComicMode } from "./comfyPlan";
 import type { PanelEntry as JobPanel } from "./blenderDriver";
 
 interface PanelEntry{index:number;lines:string|null;tone:string;flat:string;redraw?:string;blender?:{tone:string;lines:string|null}}
@@ -254,7 +254,8 @@ export function compatibleControlNets(controlnets:string[],checkpoint:string){
  * Krita AI Diffusion plugin): img2img from Blender's render, guided by Blender's Line Art through a
  * line-art ControlNet. Each panel also gets a layered .kra (Blender render, Blender lines, Redraw).
  * pages.compose then lays out the redrawn art, so Krita's pages and the Clip Studio PSD carry it.
- * UNTESTED against a real ComfyUI with models (tested with a fake server).
+ * With per-character masks (scene.render) each character is redrawn alone, zoomed in, and the room
+ * stays Blender's; panels without masks are redrawn whole. Run on a real ComfyUI with SD 1.5 models.
  */
 async function kritaRedraw(context:DriverContext){
  const settings=await readIntegrationSettings();const o=settings.krita.options||{};
@@ -267,17 +268,18 @@ async function kritaRedraw(context:DriverContext){
  const client=new ComfyClient(String(p.comfyUrl||o.comfyUrl||"http://127.0.0.1:8188"));
  await client.ping();
  const checkpoint=pickModel(await client.options("CheckpointLoaderSimple","ckpt_name"),String(p.checkpoint||o.redrawCheckpoint||"")||undefined,
-  ["anime","manhwa","manga","webtoon","anything","counterfeit","meina","illustrious","dreamshaper"]);
+  ["meina","anime","manhwa","manga","webtoon","anything","counterfeit","meina","illustrious","dreamshaper"]);
  if(!checkpoint)throw new Error("ComfyUI has no checkpoint installed. In Krita: AI Image Generation docker → Configure → Styles, or put a .safetensors model in ComfyUI/models/checkpoints.");
  const controlnet=pickModel(compatibleControlNets(await client.options("ControlNetLoader","control_net_name"),checkpoint),
   String(o.redrawControlNet||"")||undefined,["lineart","line_art","scribble","canny"]);
  if(!controlnet)await context.log("No line-art ControlNet installed for "+checkpoint+": panels are redrawn from the render only, without following Blender's lines.","warn");
- const q=redrawQuality(context.job.plan.quality);
- const denoise=Math.min(0.9,Math.max(0.2,Number(p.strength||o.redrawStrength)||(mode==="manga"?0.62:0.58)));
+ const fastLora=pickFastLora(await client.options("LoraLoaderModelOnly","lora_name").catch(()=>[]),checkpoint);
+ const q=redrawQuality(context.job.plan.quality,!!fastLora);
+ const denoise=Math.min(0.9,Math.max(0.2,Number(p.strength||o.redrawStrength)||0.72));
  const cast:Record<string,string>={};
  for(const c of (Array.isArray(p.characters)?p.characters:[]) as {name?:string;tags?:string}[])if(c.name&&c.tags)cast[c.name]=c.tags;
  const keepLines=o.redrawKeepLines==="yes";
- await context.log("Redrawing "+doc.panels.length+" panel(s) in Krita's AI engine ("+client.base+"): "+checkpoint+(controlnet?" + "+controlnet:"")+", strength "+denoise+", "+q.steps+" steps at "+q.longSide+" px.");
+ await context.log("Redrawing "+doc.panels.length+" panel(s) in Krita's AI engine ("+client.base+"): "+checkpoint+(controlnet?" + "+controlnet:"")+(fastLora?" + "+fastLora:"")+", strength "+denoise+", "+q.steps+" steps at "+q.longSide+" px.");
  const dir=await ensureDir(path.join(context.workspace,"panels","redraw"));
  const stacks:{index:number;render:string;lines:string|null;redraw:string;kra:string}[]=[];
  const kraDir=await ensureDir(path.join(context.workspace,"final","krita","panels"));
@@ -289,8 +291,19 @@ async function kritaRedraw(context:DriverContext){
   const tag="bt-"+context.job.id.slice(0,8)+"-"+String(panel.index).padStart(2,"0");
   const colourName=await client.upload(colour,tag+"-colour.png");
   const linesName=controlnet&&base.lines&&await exists(base.lines)?await client.upload(base.lines,tag+"-lines.png"):null;
-  const prompt=panelPrompt(mode,panel,cast,String(o.redrawPrompt||""));
-  const wf=redrawWorkflow({checkpoint,controlnet,colourImage:colourName,linesImage:linesName,positive:prompt.positive,negative:prompt.negative,
+  const extra=String(o.redrawPrompt||"");
+  const people=(panel.cast||[]).filter(c=>cast[c.name]);
+  const passes=[];
+  for(const [n,c] of people.entries()){
+   if(!await exists(c.mask))continue;
+   const crop=castCrop(c.box,size.width,size.height);
+   // the seed belongs to the character, not the panel, which helps them keep the same face
+   const seed=1000+[...c.name].reduce((a,ch)=>(a*31+ch.charCodeAt(0))%100000,7);
+   passes.push({mask:await client.upload(c.mask,tag+"-cast"+(n+1)+".png"),crop,...workingSize(crop.width,crop.height,q.longSide),...characterPrompt(mode,panel,c.name,cast[c.name],extra),seed});
+  }
+  const prompt=panelPrompt(mode,panel,cast,extra);
+  const wf=passes.length?castRedrawWorkflow({checkpoint,controlnet,lora:fastLora,colourImage:colourName,linesImage:linesName,outWidth:size.width,outHeight:size.height,
+   steps:q.steps,cfg:fastLora?5:6.5,denoise,lineStrength:0.55,prefix:tag,passes}):redrawWorkflow({checkpoint,controlnet,colourImage:colourName,linesImage:linesName,positive:prompt.positive,negative:prompt.negative,
    width:ws.width,height:ws.height,outWidth:size.width,outHeight:size.height,seed:1000+panel.index,steps:q.steps,cfg:6.5,denoise,
    lineStrength:0.85,prefix:tag});
   const started=Date.now();
@@ -298,7 +311,7 @@ async function kritaRedraw(context:DriverContext){
   const images=await client.wait(id,{timeoutMs:45*60*1000,isCancelled:()=>context.isCancelled()});
   const dest=path.join(dir,"panel-"+String(panel.index).padStart(2,"0")+".png");
   await client.download(images[images.length-1],dest);
-  await context.log("Panel "+(k+1)+"/"+doc.panels.length+" redrawn in "+Math.round((Date.now()-started)/1000)+" s.");
+  await context.log("Panel "+(k+1)+"/"+doc.panels.length+" redrawn in "+Math.round((Date.now()-started)/1000)+" s"+(passes.length?" ("+passes.length+" character(s), each drawn alone; Blender's room kept)":"")+".");
   doc.panels[k]={...panel,blender:base,redraw:dest,redrawKeepLines:keepLines};
   stacks.push({index:panel.index,render:base.tone,lines:base.lines,redraw:dest,kra:path.join(kraDir,"panel-"+String(panel.index).padStart(2,"0")+".kra")});
  }

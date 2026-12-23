@@ -213,7 +213,8 @@ export function direct(input:{prompt:string;mode:WorkspaceMode;allowed:Integrati
    const shots:{shot:string;target:number|null;yaw:number;angle?:string;line?:{speaker:string;text:string}}[]=[];
    if(cast.length)shots.push({shot:"wide",target:null,yaw:0});
    if(sc.lines.length){
-    sc.lines.slice(0,12).forEach((l,k)=>{const t=Math.max(0,cast.findIndex(c=>c.name===l.speaker));shots.push({shot:k%3===2?"medium":"close",target:t,yaw:k%2?-15:15,line:l});});
+    sc.lines.slice(0,12).forEach((l,k)=>{const t=Math.max(0,cast.findIndex(c=>c.name===l.speaker));// comics: three-quarter views and, on every other line, a low angle, instead of passport-photo fronts
+     shots.push({shot:k%3===2?"medium":"close",target:t,yaw:comic?(k%2?-32:32):(k%2?-15:15),...(comic&&k%2?{angle:"low"}:{}),line:l});});
    }else{
     cast.slice(0,3).forEach((_,t)=>shots.push({shot:"medium",target:t,yaw:t%2?-20:20}));
     if(cast.length)shots.push({shot:"close",target:0,yaw:10});

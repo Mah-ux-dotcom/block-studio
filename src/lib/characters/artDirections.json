@@ -1,0 +1,36 @@
+{
+ "note": "Selectable art directions. Each is a craft description (ink, shadow, colour, light), never a named artist or series. ink: read by npr_logic (line = pen line strength, contour = how much the silhouette's own lines swell, inner = weight of lines inside the form, black = where solid black starts, room = colour kept in the background, saturation = colour kept in the cast, warmth = shadow tint). light: read by scene_builder (side = key light angle from the camera in degrees, key/rim = strength factors).",
+ "defaults": { "manhwa": "action_ink", "manga": "seinen_ink" },
+ "directions": {
+  "action_ink": {
+   "label": "Action manhwa: heavy blacks, two-tone cel shadow", "mode": "manhwa",
+   "positive": "manhwa, webtoon, bold black ink lineart, thick outer contour, thin inner lines, flat cel shading, hard-edged two-tone shadow, solid black hair masses with thin white strand highlights, small ink hatching at shadow edges",
+   "negative": "soft gradient, airbrushed, painterly, glossy skin, sparkling eyes, blush, moe",
+   "ink": { "contour": 1.0, "inner": 0.8, "line": 1.0, "black": 0.07, "room": 0.62, "saturation": 0.95, "warmth": 0.0 }, "light": { "side": 70, "key": 1.0, "rim": 1.0 }
+  },
+  "soft_drama": {
+   "label": "Drama manhwa: fine lines, muted colour, loose hair", "mode": "manhwa",
+   "positive": "manhwa, webtoon, drama comic, fine delicate lineart, muted desaturated colours, soft cel shading, loose hair strands falling over the eyes, elegant, lowered eyelids, subtle shadow under the brow",
+   "negative": "thick outlines, oversaturated, glossy, sparkling eyes, blush, moe",
+   "ink": { "contour": 0.35, "inner": 0.7, "line": 0.5, "black": 0.05, "room": 0.45, "saturation": 0.62, "warmth": 0.0 }, "light": { "side": 45, "key": 0.75, "rim": 0.8 }
+  },
+  "noir_wash": {
+   "label": "Noir: near-monochrome wash, light only on the edge", "mode": "manhwa",
+   "positive": "manhwa, noir comic, monochrome grey wash, cold muted palette, deep black shadow covering half the face, strong rim light, sharp ink lineart",
+   "negative": "bright colours, oversaturated, flat lighting, sparkling eyes, blush, moe",
+   "ink": { "contour": 0.8, "inner": 0.8, "line": 0.85, "black": 0.12, "room": 0.2, "saturation": 0.22, "warmth": 0.0 }, "light": { "side": 115, "key": 0.8, "rim": 2.4 }
+  },
+  "seinen_ink": {
+   "label": "Seinen manga: solid blacks, hatching, screentone", "mode": "manga",
+   "positive": "manga, seinen comic, monochrome, greyscale, dip pen lineart, thick outer contour, thin inner lines, solid black shadows, cross-hatching, white strand highlights in black hair, high contrast",
+   "negative": "colour, soft gradient, airbrushed, painterly, sparkling eyes, blush, moe",
+   "ink": { "contour": 1.0, "inner": 0.9, "line": 1.0, "black": 0.27, "tone": 0.66, "hatch": 0.44 }, "light": { "side": 70, "key": 1.0, "rim": 1.0 }
+  },
+  "fine_pen": {
+   "label": "Fine pen: mostly line and white, little tone", "mode": "manga",
+   "positive": "manga, monochrome, greyscale, fine pen lineart, thin clean lines, mostly white, light hatching, delicate hair strands, negative space",
+   "negative": "colour, heavy shading, soft gradient, painterly, sparkling eyes, blush, moe",
+   "ink": { "contour": 0.3, "inner": 0.95, "line": 0.7, "black": 0.2, "tone": 0.42, "hatch": 0.3 }, "light": { "side": 40, "key": 1.2, "rim": 0.8 }
+  }
+ }
+}

@@ -36,14 +36,15 @@ Baseline: `main` at 349a217. Paths are relative to the repository root.
 ### Three finished productions (this round)
 | File | Purpose |
 |---|---|
-| blender/roblox_animation.py | Roblox-style animated scene rendered in Blender: R15-style avatars from the specs, acting, camera cuts, PNG frames |
+| blender/roblox_animation.py, roblox_avatar.py | Roblox-style animated scene rendered in Blender from the story plan; the avatars (drawn faces, hair, clothes, poses) |
 | blender/anim_logic.py | bpy-free: avatar looks, beat/shot plan, talking, mouth, blink |
 | blender/page_composer.py | Manga pages / manhwa strip as layered renders, finished PNG, layered PSD, layout.json |
 | blender/page_logic.py | bpy-free: page grids (right to left), webtoon strip, head-aware crops, balloon and tail placement |
 | blender/psd_writer.py | Layered PSD writer (PackBits) for Clip Studio |
 | blender/tests/test_anim_logic.py, test_page_logic.py, test_psd_writer.py | Tests |
 | src/lib/integrations/animationPlan.ts (+ test) | Timeline slices, edit decision list, FFmpeg mux graph |
-| src/lib/integrations/robloxCutscene.ts (+ test) | Roblox Studio cutscene Luau: set, rigs, actor and camera scripts |
+| src/lib/integrations/robloxCutscene.ts, robloxAvatar.ts, storyPlan.ts (+ tests) | Roblox Studio cutscene Luau; the avatar as data; the shot and acting plan shared with Blender |
+| scripts/roblox-mock/ | Plays generated cutscenes without Roblox: `mock.luau` (API stand-in), `run.ts`, `view.py` (draws the frames in Blender) |
 | src/lib/integrations/luau.ts | Safe Luau string literal (shared) |
 | krita/blocktales_bridge/pages.py | Krita pages with editable vector balloons and lettering |
 | krita/kritarunner_pages.py | Headless entry for kritarunner |
@@ -81,6 +82,8 @@ Baseline: `main` at 349a217. Paths are relative to the repository root.
 - AI redraw round (2026-12-17). New: `src/lib/integrations/comfyPlan.ts` (prompts, tags, workflow), `comfyClient.ts` (ComfyUI HTTP client), `comfy.test.ts`, `testdata/fake-comfy-server.mjs`, `krita/kritarunner_redraw.py` (layered .kra per panel). Modified: `handoffDrivers.ts` (`krita.redraw`, redrawn panels in the Clip Studio handoff), `blender/page_composer.py` (uses redrawn art), `blenderDriver.ts` (panels record place and time), `director.ts` + route (redraw step when enabled), `catalog.ts` (Krita AI options), `actions.ts`, `package.json` (test list), tests (+7), docs.
 
 - Real redraw round (2026-12-23). `scene_builder.py` (mask per character, closer wide shots, gentler low angles for close-ups), `npr_logic.py` (`ink_manhwa`, `ink_redraw`, `mask_box`), `page_composer.py` (ink pass on redrawn panels), `page_logic.py` (balloons keep off the face), `comfyPlan.ts` (per-character workflow, style and eye-colour prompts, 8-step LoRA), `comfyClient.ts` (`/api` routes), `handoffDrivers.ts`, `blenderDriver.ts`, `director.ts` (three-quarter and low angles in comics), tests, docs.
+
+- Art direction round (2026-12-23). New: `src/lib/characters/acting.json` (expressions, poses), `artDirections.json` (style presets), `faceProfile.ts`, `src/lib/orchestrator/acting.ts` (acting read from the story), `blender/acting.py`, `scripts/artbench*.{ts,json}`, `docs/ART_DIRECTION.md`, `docs/ART_BENCHMARK.md`. Modified: `build_logic.py` and `mpfb_build.py` (a face and body per character, clean hems), `scene_builder.py` (acting, new shot types, see-through hair), `npr_logic.py` (`deepen_lines`, `weighted_lines`), `comfyPlan.ts` (style, view and pose prompts, second pass on heads, stricter lines on full figures), `director.ts`, `handoffDrivers.ts`, `blenderDriver.ts`, `catalog.ts`, `actions.ts`.
 
 ## Preserved unchanged
 Job store, settings store, Ollama client, CharacterSpec parser and tests, probe catalogue, the characters/jobs/status

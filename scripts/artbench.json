@@ -1,0 +1,30 @@
+{
+ "note": "Fixed art benchmark: same cast, same scene, same seeds every time. Judge the pictures by eye; there is no score.",
+ "cast": [
+  { "id": "a0000000-0000-4000-8000-000000000001", "name": "Jin", "description": "a 27 year old lean tall man with short black hair, a white shirt and black trousers" },
+  { "id": "a0000000-0000-4000-8000-000000000002", "name": "Hana", "description": "a 25 year old woman with long brown hair, a red jacket and blue jeans" },
+  { "id": "a0000000-0000-4000-8000-000000000003", "name": "Rok", "description": "a 34 year old very muscular tall man with dark skin, short black hair, a buzz cut, a square jaw, broad shoulders, a white tank top and black trousers" }
+ ],
+ "scenes": [
+  { "characters": [{ "name": "Jin" }], "shots": [
+   { "case": "1 front male portrait", "shot": "close", "target": 0, "yaw": 0, "expression": "restrained" },
+   { "case": "2 three-quarter male portrait", "shot": "close", "target": 0, "yaw": 38, "expression": "smirk", "head": [4, 0, 10] },
+   { "case": "3 profile male portrait", "shot": "close", "target": 0, "yaw": 88, "expression": "calm" },
+   { "case": "6 dynamic standing pose", "shot": "full", "target": 0, "yaw": 25, "angle": "low", "pose": "fighting", "expression": "intimidating" },
+   { "case": "7 strong expression", "shot": "close", "target": 0, "yaw": -20, "angle": "low", "expression": "anger" }
+  ] },
+  { "characters": [{ "name": "Hana" }], "shots": [
+   { "case": "4 female close-up", "shot": "close", "target": 0, "yaw": -30, "expression": "sadness", "head": [6, 0, -8] }
+  ] },
+  { "characters": [{ "name": "Rok", "facing": 180 }], "shots": [
+   { "case": "5 muscular back", "shot": "medium", "target": 0, "yaw": 0, "pose": "back_tense" }
+  ] },
+  { "characters": [{ "name": "Rok" }], "shots": [
+   { "case": "2b second man, same angle", "shot": "close", "target": 0, "yaw": 38, "expression": "calm" }
+  ] },
+  { "characters": [{ "name": "Jin" }, { "name": "Hana" }], "shots": [
+   { "case": "8 wide environment", "shot": "wide", "target": null, "yaw": 0 }
+  ] }
+ ],
+ "preset": "cafe", "timeOfDay": "dusk"
+}

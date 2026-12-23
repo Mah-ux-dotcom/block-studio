@@ -51,7 +51,8 @@ JOINTS = {
     "RightFoot": (-0.5, 0, 0.25),
 }
 
-SKIN_SRGB = {"very light": (1.0, 0.86, 0.74), "light": (0.96, 0.78, 0.64), "medium": (0.80, 0.60, 0.44),
+CLASSIC_SKIN = (0.98, 0.80, 0.16)  # the toy-yellow most blocky avatars wear
+SKIN_SRGB = {"fair": (1.0, 0.86, 0.74), "olive": (0.74, 0.58, 0.38), "very light": (1.0, 0.86, 0.74), "light": (0.96, 0.78, 0.64), "medium": (0.80, 0.60, 0.44),
              "tan": (0.72, 0.52, 0.36), "brown": (0.52, 0.35, 0.22), "dark": (0.36, 0.24, 0.15),
              "deep": (0.25, 0.16, 0.10)}
 COLORS = {"red": (0.80, 0.15, 0.15), "blue": (0.15, 0.35, 0.80), "black": (0.08, 0.08, 0.09),
@@ -70,11 +71,17 @@ BOTTOMS = {"trousers", "pants", "jeans", "shorts", "skirt", "suit"}
 def avatar_look(spec: dict) -> dict:
     """Body colours for a blocky avatar from a CharacterSpec (skin, top, bottom, hair, sleeves)."""
     spec = spec or {}
-    look = {"skin": SKIN_SRGB.get(spec.get("skinTone", "medium"), SKIN_SRGB["medium"]),
-            "top": (0.85, 0.85, 0.85), "bottom": (0.20, 0.25, 0.40), "shoes": (0.10, 0.10, 0.10),
+    tone = spec.get("skinTone", "medium")
+    # nobody asked for a skin tone: the classic avatar colour
+    unsaid = tone == "medium" and "skin" not in str(spec.get("description", "")).lower() and spec.get("race", "unspecified") == "unspecified"
+    look = {"skin": CLASSIC_SKIN if unsaid else SKIN_SRGB.get(tone, SKIN_SRGB["medium"]),
+            "top": (0.85, 0.85, 0.85), "bottom": (0.10, 0.17, 0.36), "shoes": (0.94, 0.94, 0.93),
             "hair": HAIR.get((spec.get("hair") or {}).get("color", "black"), HAIR["black"]),
             "hair_length": (spec.get("hair") or {}).get("length", "short"),
-            "sleeves": "long", "legs": "long", "dress": False}
+            "hair_style": "buzz" if any(w in str(spec.get("description", "")).lower() for w in ("buzz cut", "crew cut", "shaved sides"))
+            else (spec.get("hair") or {}).get("style", "straight"),
+            "female": spec.get("gender") == "female", "print": "plain",
+            "scale": body_scale(spec), "sleeves": "long", "legs": "long", "dress": False}
     for item in spec.get("clothing") or []:
         words = str(item).lower().split()
         if not words:
@@ -83,6 +90,7 @@ def avatar_look(spec: dict) -> dict:
         color = COLORS.get(words[0]) if len(words) > 1 else None
         if garment in TOPS:
             look["top"] = color or look["top"]
+            look["print"] = "hoodie" if garment in ("hoodie", "sweater") else "jacket" if garment in ("jacket", "coat", "suit") else "badge"
             if garment in ("t-shirt", "tshirt", "top", "blouse"):
                 look["sleeves"] = "short"
             if garment == "dress":
@@ -95,6 +103,86 @@ def avatar_look(spec: dict) -> dict:
             if garment == "skirt":
                 look["dress"] = True
     return look
+
+
+def body_scale(spec):
+    """Children are visibly smaller than adults; height nudges the rest."""
+    age, height = float(spec.get("age", 25) or 25), float(spec.get("height", 1.7) or 1.7)
+    child = 0.68 + 0.32 * max(0.0, min(1.0, (age - 5) / 11))
+    return round(child * max(0.9, min(1.12, height / 1.7)), 3)
+
+
+# ---------------------------------------------------------------- acting (story plans)
+def swing(t, hz, phase=0.0):
+    return math.sin(t * 2 * math.pi * hz + phase)
+
+
+def body_pose(action, emotion, t, since, phase=0.0):
+    """Blocky body language at time t, `since` seconds into the line. Limbs move as whole blocks, wide and
+    simple, the way avatars do. Returns degrees and studs: la/ra/ll/rl = arms and legs raised forward,
+    las/ras = arms raised sideways, lean = torso forward, nod = head down, turn = head left, up = studs."""
+    p = dict(la=0.0, ra=0.0, ll=0.0, rl=0.0, las=3.0, ras=3.0, lean=0.0, nod=0.0, turn=0.0, up=0.0)
+    breath = swing(t, 0.3, phase)
+    p["la"], p["ra"] = 3 * breath, -3 * breath
+    if action in ("walk", "run"):
+        hz, amp = (1.9, 40) if action == "walk" else (2.9, 66)
+        s = swing(t, hz, phase)
+        p.update(ll=amp * s, rl=-amp * s, la=-amp * 1.05 * s, ra=amp * 1.05 * s, lean=2 if action == "walk" else 11,
+                 up=0.14 * abs(swing(t, hz, phase + math.pi / 2)))
+    elif action == "sit":
+        p.update(ll=90, rl=90, la=16 + 4 * breath, ra=16 - 4 * breath, up=-1.5)
+    elif action == "talk":
+        g = 0.5 + 0.5 * swing(t, 0.8, phase)
+        p.update(ra=20 + 48 * g, la=8 + 22 * (1 - g), nod=3 * swing(t, 1.6, phase))
+    elif action == "wave":
+        p.update(ra=170, ras=16 + 20 * swing(t, 2.2))
+    elif action in ("cheer", "jump"):
+        hop = abs(swing(t, 1.5))
+        p.update(la=165 + 10 * swing(t, 3), ra=165 - 10 * swing(t, 3), las=12, ras=12, up=(0.7 if action == "cheer" else 1.3) * hop)
+    elif action == "point":
+        p.update(ra=88 + 3 * swing(t, 1.2), lean=4)
+    elif action == "hold":
+        p.update(la=64 + 2 * breath, ra=64 + 2 * breath, nod=12)
+    elif action == "look_around":
+        p.update(turn=38 * swing(t, 0.45, phase), la=6, ra=-6)
+    elif action == "cry":
+        p.update(nod=14 + 2 * swing(t, 3.2), lean=8 + 1.5 * swing(t, 3.2), la=22, ra=22)
+    elif action == "startle":
+        k = max(0.0, 1 - since / 0.35)
+        p.update(la=30, ra=30, las=28, ras=28, lean=-7, up=0.9 * math.sin(math.pi * min(1.0, since / 0.35)) if k else 0.0)
+    if emotion == "laugh" and action not in ("walk", "run"):
+        p["nod"], p["up"] = -9 + 4 * swing(t, 3.4), p["up"] + 0.07 * abs(swing(t, 3.4))
+    elif emotion == "sad" and action in ("idle", "talk", "walk"):
+        p["nod"] += 13
+    elif emotion == "scared":
+        p["turn"] += 1.6 * swing(t, 9)
+        p["las"] = p["ras"] = max(p["las"], 9)
+    return p
+
+
+# (eyes, resting mouth, talking mouth, brows, extras) for each feeling
+FACES = {
+    "calm": ("dot", "smile", "talk", None, ()), "happy": ("dot", "grin", "laugh", None, ()),
+    "laugh": ("joy", "laugh", "grin", None, ()), "shock": ("wide", "o", "gasp", "up", ("sweat",)),
+    "scared": ("wide", "wobble", "o", "worried", ("sweat",)), "sad": ("dot", "frown", "talk", "worried", ()),
+    "cry": ("shut", "wail", "wobble", "worried", ("tears",)), "angry": ("dot", "frown", "talk", "angry", ()),
+}
+
+
+def face_parts(emotion, speaking, t, seed=0):
+    """The face decals showing at time t."""
+    eyes, rest, talk, brows, extras = FACES.get(emotion, FACES["calm"])
+    if eyes in ("dot", "wide") and blink(t, seed):
+        eyes = "shut"
+    mouth = (talk if mouth_open(t, seed) > 0.45 else rest) if speaking else rest
+    return {"eyes_" + eyes, "mouth_" + mouth, *(["brows_" + brows] if brows else []), *extras}
+
+
+def beat_at(plan, t):
+    for b in plan:
+        if b["start"] <= t < b["end"]:
+            return b
+    return plan[-1]
 
 
 def plan_beats(lines, cast, intro=INTRO_SECONDS, outro=OUTRO_SECONDS, seed=3, max_shot=None):
@@ -152,6 +240,19 @@ def split_long_beats(beats, cast_size, max_shot=2.6):
             if k:
                 piece["angle"] = -b.get("angle", 10)
             out.append(piece)
+    return out
+
+
+def plan_from_lines(lines, cast, intro=INTRO_SECONDS, outro=OUTRO_SECONDS, max_shot=None):
+    """A story plan (see storyPlan.ts) from the older dialogue beats, for calls that bring no plan."""
+    out = []
+    for k, b in enumerate(plan_beats(lines, cast, intro, outro, max_shot=max_shot)):
+        smile = mood(b["text"])[0] if b["text"] else 0.15
+        feeling = "happy" if smile > 0.4 else "sad" if smile < -0.4 else "calm"
+        still = "walk" if b["shot"] == "establishing" else "idle"
+        out.append({"start": b["start"], "end": b["end"], "shot": b["shot"], "subject": b["subject"] or 0, "speaker": b["speaker"],
+                    "speech": list(b["speech"]) if b.get("speech") else None, "text": b["text"], "side": -1 if k % 2 else 1, "angle": "eye",
+                    "acts": [{"action": "talk" if b["speaker"] == i else still, "emotion": feeling} for i in range(len(cast))]})
     return out
 
 

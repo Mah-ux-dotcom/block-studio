@@ -7,14 +7,13 @@ anim.json:
    "fps": 30, "width": 1920, "height": 1080, "engine": "auto|eevee|cycles", "seed": 7,
    "characters": [{"name": "Mara", "spec": {<CharacterSpec>}}],
    "lines": [{"speaker": "Mara", "text": "...", "start": 0.0, "end": 1.3}],   # dialogue timeline
-   "intro": 3.0, "outro": 2.0, "frameStep": 1}
+   "plan": [<StoryBeat>...],      # storyPlan.ts: shots, acting and cuts; planned from the lines when missing
+   "intro": 3.0, "outro": 2.0, "frameStep": 1, "stills": false}
 
-Builds blocky R15-style avatars (15 rigid parts on a bone rig, coloured from each character's
-spec, procedural face with blinking eyes and a talking mouth), stands them in a generated
-location, animates a walk-in, idle breathing, talking (mouth, head, hand gestures) and
-listening, cuts the camera per line (establishing, close-ups over the listener's shoulder,
-two-shots, closing wide), and renders PNG frames. FFmpeg then muxes the frames with the
-dialogue audio (shifted by the intro) and subtitles. Writes anim-report.json.
+Builds blocky avatars (roblox_avatar.py), stands them in a generated location and plays the plan: every
+beat has a framing and, for each character, an action (walk, run, sit, cheer...) and a feeling (face).
+Renders PNG frames; FFmpeg then muxes them with the dialogue audio (shifted by the intro) and captions.
+Writes anim-report.json. "stills" renders one frame per shot instead, as a proof sheet.
 """
 from __future__ import annotations
 
@@ -28,225 +27,15 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import bpy  # type: ignore
-import bmesh  # type: ignore
-from mathutils import Matrix, Vector  # type: ignore
+from mathutils import Vector  # type: ignore
 
 import anim_logic as A  # noqa: E402
+import roblox_avatar as R  # noqa: E402
 import scene_builder as SB  # noqa: E402
 import set_library as S  # noqa: E402
 import set_locations as L  # noqa: E402
 
 U = A.STUD
-
-
-# ---------------------------------------------------------------- avatar
-def rounded_box(name, size, bevel=0.06):
-    me = bpy.data.meshes.new(name)
-    bm = bmesh.new()
-    bmesh.ops.create_cube(bm, size=1.0)
-    for v in bm.verts:
-        v.co = Vector((v.co.x * size[0], v.co.y * size[1], v.co.z * size[2]))
-    bmesh.ops.bevel(bm, geom=list(bm.edges), offset=min(size) * bevel, segments=3, affect="EDGES", profile=0.5)
-    bm.to_mesh(me)
-    bm.free()
-    for p in me.polygons:
-        p.use_smooth = True
-    return me
-
-
-def plastic(name, srgb, rough=0.45):
-    mat = bpy.data.materials.new(name)
-    mat.use_nodes = True
-    bsdf = next(n for n in mat.node_tree.nodes if n.type == "BSDF_PRINCIPLED")
-    bsdf.inputs["Base Color"].default_value = (*_lin(srgb), 1)
-    bsdf.inputs["Roughness"].default_value = rough
-    return mat
-
-
-def _lin(srgb):
-    return tuple(c / 12.92 if c <= 0.04045 else ((c + 0.055) / 1.055) ** 2.4 for c in srgb)
-
-
-def _ellipse(nt, sep, cx, cz, rx, rz, rz_scale=None):
-    """Node mask: 1 inside the ellipse ((x-cx)/rx)^2 + ((z-cz)/rz)^2 < 1 on the head's front."""
-    def math_node(op, a=None, b=None):
-        n = nt.nodes.new("ShaderNodeMath")
-        n.operation = op
-        for i, v in enumerate((a, b)):
-            if v is None:
-                continue
-            if isinstance(v, (int, float)):
-                n.inputs[i].default_value = v
-            else:
-                nt.links.new(v, n.inputs[i])
-        return n.outputs[0]
-    dx = math_node("DIVIDE", math_node("SUBTRACT", sep.outputs["X"], cx), rx)
-    rz_sock = rz if rz_scale is None else math_node("MULTIPLY", rz, rz_scale)
-    dz = math_node("DIVIDE", math_node("SUBTRACT", sep.outputs["Z"], cz), rz_sock)
-    d = math_node("ADD", math_node("POWER", dx, 2.0), math_node("POWER", dz, 2.0))
-    return math_node("LESS_THAN", d, 1.0)
-
-
-def face_material(name, skin, w, h):
-    """Skin with drawn eyes, brows and a mouth on the -Y face; 'Mouth' and 'Blink' values animate."""
-    mat = bpy.data.materials.new(name)
-    mat.use_nodes = True
-    nt = mat.node_tree
-    bsdf = next(n for n in nt.nodes if n.type == "BSDF_PRINCIPLED")
-    bsdf.inputs["Roughness"].default_value = 0.5
-    coord = nt.nodes.new("ShaderNodeTexCoord")
-    sep = nt.nodes.new("ShaderNodeSeparateXYZ")
-    nt.links.new(coord.outputs["Object"], sep.inputs[0])
-    mouth = nt.nodes.new("ShaderNodeValue")
-    mouth.name = mouth.label = "Mouth"
-    blink = nt.nodes.new("ShaderNodeValue")
-    blink.name = blink.label = "Blink"
-    smile = nt.nodes.new("ShaderNodeValue")  # -1 frown .. 0 flat .. 1 grin
-    smile.name = smile.label = "Smile"
-    brow = nt.nodes.new("ShaderNodeValue")   # -1 knitted .. 1 raised
-    brow.name = brow.label = "Brows"
-
-    def mnode(op, a, b):
-        n = nt.nodes.new("ShaderNodeMath")
-        n.operation = op
-        for i, v in enumerate((a, b)):
-            if isinstance(v, (int, float)):
-                n.inputs[i].default_value = v
-            else:
-                nt.links.new(v, n.inputs[i])
-        return n.outputs[0]
-
-    open_eye = mnode("SUBTRACT", 1.0, mnode("MULTIPLY", blink.outputs[0], 0.85))
-    eyes = mnode("MAXIMUM", _ellipse(nt, sep, 0.2 * w, 0.06 * h, 0.075 * w, 0.11 * h, open_eye),
-                 _ellipse(nt, sep, -0.2 * w, 0.06 * h, 0.075 * w, 0.11 * h, open_eye))
-    shine = mnode("MAXIMUM", _ellipse(nt, sep, 0.18 * w, 0.1 * h, 0.025 * w, 0.035 * h, open_eye),
-                  _ellipse(nt, sep, -0.22 * w, 0.1 * h, 0.025 * w, 0.035 * h, open_eye))
-    brow_z = mnode("ADD", 0.24 * h, mnode("MULTIPLY", brow.outputs[0], 0.05 * h))
-    brows = mnode("MAXIMUM", _ellipse(nt, sep, 0.2 * w, brow_z, 0.1 * w, 0.022 * h),
-                  _ellipse(nt, sep, -0.2 * w, brow_z, 0.1 * w, 0.022 * h))
-    mouth_h = mnode("ADD", 0.025 * h, mnode("MULTIPLY", mouth.outputs[0], 0.08 * h))
-    talk_mask = _ellipse(nt, sep, 0.0, -0.22 * h, 0.15 * w, mouth_h)
-    # smile: a crescent (lower rim of an ellipse); frown: the upper rim, lower on the face
-    grin = mnode("MULTIPLY", _ellipse(nt, sep, 0.0, -0.2 * h, 0.2 * w, 0.1 * h),
-                 mnode("SUBTRACT", 1.0, _ellipse(nt, sep, 0.0, -0.165 * h, 0.22 * w, 0.1 * h)))
-    frown = mnode("MULTIPLY", _ellipse(nt, sep, 0.0, -0.32 * h, 0.17 * w, 0.08 * h),
-                  mnode("SUBTRACT", 1.0, _ellipse(nt, sep, 0.0, -0.35 * h, 0.19 * w, 0.08 * h)))
-    happy = mnode("GREATER_THAN", smile.outputs[0], 0.4)
-    sad = mnode("LESS_THAN", smile.outputs[0], -0.4)
-    flat = mnode("MULTIPLY", mnode("SUBTRACT", 1.0, happy), mnode("SUBTRACT", 1.0, sad))
-    resting = mnode("MAXIMUM", mnode("MAXIMUM", mnode("MULTIPLY", grin, happy), mnode("MULTIPLY", frown, sad)),
-                    mnode("MULTIPLY", _ellipse(nt, sep, 0.0, -0.22 * h, 0.15 * w, 0.025 * h), flat))
-    talking = mnode("GREATER_THAN", mouth.outputs[0], 0.02)
-    mouth_mask = mnode("MAXIMUM", mnode("MULTIPLY", talk_mask, talking),
-                       mnode("MULTIPLY", resting, mnode("SUBTRACT", 1.0, talking)))
-    front = mnode("LESS_THAN", sep.outputs["Y"], -0.2 * w)
-    dark = mnode("MULTIPLY", mnode("MAXIMUM", mnode("MAXIMUM", eyes, brows), mouth_mask), front)
-    white = mnode("MULTIPLY", shine, front)
-    mix1 = nt.nodes.new("ShaderNodeMix")
-    mix1.data_type = "RGBA"
-    mix1.inputs[6].default_value = (*_lin(skin), 1)
-    mix1.inputs[7].default_value = (0.03, 0.025, 0.025, 1)
-    nt.links.new(dark, mix1.inputs["Factor"])
-    mix2 = nt.nodes.new("ShaderNodeMix")
-    mix2.data_type = "RGBA"
-    nt.links.new(mix1.outputs[2], mix2.inputs[6])
-    mix2.inputs[7].default_value = (1, 1, 1, 1)
-    nt.links.new(white, mix2.inputs["Factor"])
-    nt.links.new(mix2.outputs[2], bsdf.inputs["Base Color"])
-    return mat
-
-
-def build_avatar(name, look, index):
-    """Armature with the 15 R15-style parts bone-parented to it. Returns (rig, face_material)."""
-    arm_data = bpy.data.armatures.new(name + "_Rig")
-    rig = bpy.data.objects.new(name, arm_data)
-    bpy.context.scene.collection.objects.link(rig)
-    bpy.context.view_layer.objects.active = rig
-    bpy.ops.object.mode_set(mode="EDIT")
-    for bone, joint in A.JOINTS.items():
-        eb = arm_data.edit_bones.new(bone)
-        head = Vector(joint) * U
-        down = bone not in ("LowerTorso", "UpperTorso", "Head")
-        size = A.PARTS[bone][0]
-        length = max(size[2], 0.3) * U
-        eb.head = head
-        eb.tail = head + Vector((0, 0, -length if down else length))
-        eb.roll = 0.0
-    for bone, (_, parent, _) in A.PARTS.items():
-        if parent:
-            arm_data.edit_bones[bone].parent = arm_data.edit_bones[parent]
-    bpy.ops.object.mode_set(mode="OBJECT")
-    for pb in rig.pose.bones:
-        pb.rotation_mode = "XYZ"
-    skin, top, bottom, shoes = look["skin"], look["top"], look["bottom"], look["shoes"]
-    mats = {"skin": plastic(name + "_Skin", skin), "top": plastic(name + "_Top", top, 0.7),
-            "bottom": plastic(name + "_Bottom", bottom, 0.75), "shoes": plastic(name + "_Shoes", shoes, 0.35),
-            "hair": plastic(name + "_Hair", look["hair"], 0.55)}
-    head_size = A.PARTS["Head"][0]
-    face = face_material(name + "_Face", skin, head_size[0] * U, head_size[2] * U)
-    colour = {
-        "LowerTorso": "bottom", "UpperTorso": "top", "Head": None,
-        "LeftUpperArm": "top", "RightUpperArm": "top",
-        "LeftLowerArm": "top" if look["sleeves"] == "long" else "skin",
-        "RightLowerArm": "top" if look["sleeves"] == "long" else "skin",
-        "LeftHand": "skin", "RightHand": "skin",
-        "LeftUpperLeg": "bottom", "RightUpperLeg": "bottom",
-        "LeftLowerLeg": "bottom" if look["legs"] == "long" else "skin",
-        "RightLowerLeg": "bottom" if look["legs"] == "long" else "skin",
-        "LeftFoot": "shoes", "RightFoot": "shoes",
-    }
-    for bone, (size, _, offset) in A.PARTS.items():
-        world = (Vector(A.JOINTS[bone]) + Vector(offset)) * U
-        dims = Vector(size) * U * (0.98 if bone != "Head" else 1.0)
-        me = rounded_box(name + "_" + bone, dims, 0.12 if bone == "Head" else 0.06)
-        me.materials.append(face if bone == "Head" else mats[colour[bone]])
-        obj = bpy.data.objects.new(name + "_" + bone, me)
-        bpy.context.scene.collection.objects.link(obj)
-        obj.location = world
-        attach(obj, rig, bone)
-    # hair: a cap with a fringe, longer at the back for medium/long hair
-    hl = look["hair_length"]
-    if hl != "bald":
-        hw, hd, hh = head_size[0] * U, head_size[1] * U, head_size[2] * U
-        head_c = (Vector(A.JOINTS["Head"]) + Vector(A.PARTS["Head"][2])) * U
-        pieces = [((hw * 1.08, hd * 1.08, hh * 0.38), (0, 0.0, hh * 0.36)),         # crown
-                  ((hw * 1.08, hd * 0.3, hh * 0.75), (0, hd * 0.42, hh * 0.08)),     # back
-                  ((hw * 0.95, hd * 0.12, hh * 0.16), (0, -hd * 0.5, hh * 0.3))]     # fringe
-        if hl in ("medium", "long"):
-            drop = hh * (0.9 if hl == "medium" else 1.9)
-            pieces.append(((hw * 1.1, hd * 0.3, drop), (0, hd * 0.45, hh * 0.3 - drop / 2)))
-            for side in (-1, 1):
-                side_h = min(drop * 0.75, hh * 0.8)
-                pieces.append(((hw * 0.14, hd * 0.9, side_h), (side * hw * 0.53, hd * 0.05, hh * 0.3 - side_h / 2)))
-        for k, (dims, off) in enumerate(pieces):
-            me = rounded_box(f"{name}_Hair{k}", Vector(dims), 0.25)
-            me.materials.append(mats["hair"])
-            obj = bpy.data.objects.new(f"{name}_Hair{k}", me)
-            bpy.context.scene.collection.objects.link(obj)
-            obj.location = head_c + Vector(off)
-            attach(obj, rig, "Head")
-    if look["dress"]:
-        me = bpy.data.meshes.new(name + "_Skirt")
-        bm = bmesh.new()
-        bmesh.ops.create_cone(bm, cap_ends=True, segments=24, radius1=1.35 * U, radius2=1.05 * U, depth=1.3 * U)
-        bm.to_mesh(me)
-        bm.free()
-        me.materials.append(mats["bottom"])
-        obj = bpy.data.objects.new(name + "_Skirt", me)
-        bpy.context.scene.collection.objects.link(obj)
-        obj.location = Vector((0, 0, 1.75)) * U
-        obj.scale = (1.0, 0.6, 1.0)
-        attach(obj, rig, "LowerTorso")
-    return rig, face
-
-
-def attach(obj, rig, bone_name):
-    """Bone-parent obj to rig's bone without moving it."""
-    bone = rig.data.bones[bone_name]
-    obj.parent = rig
-    obj.parent_type = "BONE"
-    obj.parent_bone = bone_name
-    obj.matrix_parent_inverse = (rig.matrix_world @ bone.matrix_local @ Matrix.Translation((0, bone.length, 0))).inverted()
 
 
 # ---------------------------------------------------------------- staging
@@ -262,90 +51,124 @@ def standable(x, y, bounds, radius=0.42):
     return True
 
 
-def entrance(mark, cam_pos, side, bounds):
-    """Where a character walks in from: the side first, else from deeper in the room, with a clear path."""
-    view = Vector((mark.x - cam_pos.x, mark.y - cam_pos.y, 0))
-    view = view.normalized() if view.length > 1e-6 else Vector((0, 1, 0))
+def clear_stage(layout, view, bounds):
+    """Slide the whole group to the clearest floor in the room: everybody stands free of the furniture,
+    with room to walk across the shot and room for the camera in front. Facings stay as they were."""
+    if not bounds:
+        return layout
+    x0, x1, y0, y1 = bounds
     across = Vector((-view.y, view.x, 0))
-    candidates = [across * side * 2.6, across * side * 1.8 + view * 1.5, view * 3.5 + across * side * 0.4,
-                  view * 2.2, across * -side * 2.6, view * 1.2]
-    for off in candidates:
-        p = mark + off
-        path_ok = all(standable(mark.x + off.x * k / 6, mark.y + off.y * k / 6, bounds, 0.3) for k in range(1, 7))
-        if path_ok:
-            return Vector((p.x, p.y, mark.z))
-    return mark.copy()  # nowhere to walk from: already in place
+    cx, cy = sum(p[0] for p in layout) / len(layout), sum(p[1] for p in layout) / len(layout)
+    best, best_score = layout, None
+    for i in range(13):
+        for j in range(13):
+            dx, dy = x0 + (x1 - x0) * i / 12 - cx, y0 + (y1 - y0) * j / 12 - cy
+            marks = [(x + dx, y + dy, f) for x, y, f in layout]
+            free = sum(standable(x, y, bounds) for x, y, _ in marks)
+            if free < len(marks) and best_score and best_score[0] == len(marks):
+                continue
+            mid = Vector((cx + dx, cy + dy, 0))
+            walk = sum(standable(mid.x + across.x * k * 0.3, mid.y + across.y * k * 0.3, bounds, 0.3) for k in range(-6, 7))
+            front = sum(standable(mid.x + view.x * k * 0.5, mid.y + view.y * k * 0.5, None, 0.2) for k in range(1, 7))
+            score = (free, walk + front - 0.6 * math.hypot(dx, dy))
+            if best_score is None or score > best_score:
+                best, best_score = marks, score
+    return best
+
+
+def close_open_side(bounds):
+    """Rooms are built with one side open for the camera; carry floor and ceiling on past it so a low or
+    high angle never looks out into nothing."""
+    for name, drop in (("Floor", -0.002), ("Ceiling", 0.002)):
+        src = bpy.data.objects.get(name)
+        if src is None or not src.material_slots:
+            continue
+        corners = [src.matrix_world @ Vector(c) for c in src.bound_box]
+        z = (max(c.z for c in corners) if name == "Floor" else min(c.z for c in corners)) + drop
+        me = bpy.data.meshes.new("BT_" + name + "Beyond")
+        x, y0, y1 = 14.0, bounds[2] - 9.0, bounds[3]
+        me.from_pydata([(-x, y0, z), (x, y0, z), (x, y1, z), (-x, y1, z)], [], [(0, 1, 2, 3)])
+        me.materials.append(src.material_slots[0].material)
+        bpy.context.scene.collection.objects.link(bpy.data.objects.new("BT_" + name + "Beyond", me))
+
+
+# ---------------------------------------------------------------- light
+SKIES = {"day": ((0.98, 0.80, 0.62), (0.42, 0.66, 0.95), (0.13, 0.36, 0.82), 0.62), "dusk": ((1.0, 0.56, 0.34), (0.62, 0.40, 0.62), (0.16, 0.16, 0.42), 0.55),
+         "night": ((0.10, 0.12, 0.26), (0.04, 0.06, 0.17), (0.015, 0.02, 0.07), 0.9)}
+
+
+def toy_sky(tod):
+    """A painted sky: warm at the horizon, deep above. It lights the shadows softly and blue."""
+    horizon, middle, zenith, strength = SKIES[tod]
+    world = bpy.context.scene.world
+    nt = world.node_tree
+    nt.nodes.clear()
+    out, bg = nt.nodes.new("ShaderNodeOutputWorld"), nt.nodes.new("ShaderNodeBackground")
+    coord, sep, ramp = nt.nodes.new("ShaderNodeTexCoord"), nt.nodes.new("ShaderNodeSeparateXYZ"), nt.nodes.new("ShaderNodeValToRGB")
+    ramp.color_ramp.elements[0].color = (*R.lin(horizon), 1)
+    ramp.color_ramp.elements[1].color = (*R.lin(zenith), 1)
+    ramp.color_ramp.elements[1].position = 0.75
+    ramp.color_ramp.elements.new(0.22).color = (*R.lin(middle), 1)
+    nt.links.new(coord.outputs["Generated"], sep.inputs[0])
+    nt.links.new(sep.outputs["Z"], ramp.inputs[0])
+    nt.links.new(ramp.outputs[0], bg.inputs["Color"])
+    bg.inputs["Strength"].default_value = strength
+    nt.links.new(bg.outputs[0], out.inputs["Surface"])
 
 
 # ---------------------------------------------------------------- acting
-def ease(x):
-    x = max(0.0, min(1.0, x))
-    return x * x * (3 - 2 * x)
+OFFSTAGE = Vector((0, 0, -60))
+SPEED = {"walk": 1.5, "run": 3.4}  # metres a second for an adult
 
 
-def pose_character(rig, face, t, idx, beats, walk, mark, facing_end, partner, fps, rng_seed):
-    """Set the pose for time t (seconds) and keyframe it on the current frame."""
-    pb = rig.pose.bones
-    start, arrive = walk["start"], walk["t1"]
-    walking = t < arrive
-    k = ease(t / arrive) if arrive > 0 else 1.0
-    pos = start.lerp(mark, k)
-    dirv = (mark - start)
-    walk_facing = math.degrees(math.atan2(dirv.x, -dirv.y)) if dirv.length > 1e-3 else facing_end
-    turn = ease((t - arrive) / 0.5)
-    facing = walk_facing + ((facing_end - walk_facing + 180) % 360 - 180) * (turn if not walking else 0.0)
-    rig.location = (pos.x, pos.y, mark.z)
-    rig.rotation_euler = (0, 0, math.radians(facing))
-    for b in pb:
-        b.rotation_euler = (0, 0, 0)
-    speaking = A.talking(beats, idx, t)
-    breath = math.sin(t * 2 * math.pi * 0.3 + idx) * math.radians(1.5)
-    pb["UpperTorso"].rotation_euler.x = breath
-    if walking and k < 0.995:
-        cycle = t * 2 * math.pi * 1.7
-        swing = math.radians(32) * math.sin(cycle) * min(1.0, (1 - k) * 6)
-        pb["LeftUpperLeg"].rotation_euler.x = swing
-        pb["RightUpperLeg"].rotation_euler.x = -swing
-        pb["LeftLowerLeg"].rotation_euler.x = -abs(swing) * 0.6
-        pb["RightLowerLeg"].rotation_euler.x = -abs(swing) * 0.6
-        pb["LeftUpperArm"].rotation_euler.x = -swing * 0.8
-        pb["RightUpperArm"].rotation_euler.x = swing * 0.8
-        rig.location.z = mark.z + abs(math.sin(cycle)) * 0.03
-    else:
-        sway = math.sin(t * 2 * math.pi * 0.25 + idx * 2) * math.radians(2.5)
-        pb["LeftUpperArm"].rotation_euler.z = math.radians(-3) + sway * 0.3
-        pb["RightUpperArm"].rotation_euler.z = math.radians(3) - sway * 0.3
-    # head: look at the partner, nod while talking or listening
-    if partner is not None and not walking:
-        to = partner - pos
-        want = math.degrees(math.atan2(to.x, -to.y))
-        diff = (want - facing + 180) % 360 - 180
-        # the head bone points up: a turn is about its Y only (no roll); small, so heads stay square
-        # on the shoulders the way Roblox avatars look; the body does most of the turning
-        pb["Head"].rotation_euler.y = math.radians(max(-12, min(12, diff * 0.4)))
-    if speaking:
-        pb["Head"].rotation_euler.x = math.radians(1.5) * math.sin(t * 2 * math.pi * 1.6 + idx)
-        g = 0.5 + 0.5 * math.sin(t * 2 * math.pi * 0.45 + idx * 1.7)  # slow hand gestures
-        arm = "Right" if idx % 2 == 0 else "Left"
-        pb[arm + "UpperArm"].rotation_euler.x = -math.radians(10 + 30 * g)
-        pb[arm + "LowerArm"].rotation_euler.x = -math.radians(20 + 45 * g)
-    elif not walking:
-        nod = max(0.0, math.sin(t * 2 * math.pi * 0.35 + idx * 3)) ** 8
-        pb["Head"].rotation_euler.x = math.radians(3) * nod
-    face.node_tree.nodes["Mouth"].outputs[0].default_value = A.mouth_open(t, rng_seed) if speaking else 0.0
-    face.node_tree.nodes["Blink"].outputs[0].default_value = A.blink(t, rng_seed)
-    smile_v, brow_v = A.expression(beats, idx, t)
-    face.node_tree.nodes["Smile"].outputs[0].default_value = smile_v
-    face.node_tree.nodes["Brows"].outputs[0].default_value = brow_v
-    rig.keyframe_insert("location")
-    rig.keyframe_insert("rotation_euler")
-    for name in ("UpperTorso", "Head", "LeftUpperArm", "RightUpperArm", "LeftLowerArm", "RightLowerArm",
-                 "LeftUpperLeg", "RightUpperLeg", "LeftLowerLeg", "RightLowerLeg"):
-        pb[name].keyframe_insert("rotation_euler")
-    face.node_tree.nodes["Mouth"].outputs[0].keyframe_insert("default_value")
-    face.node_tree.nodes["Blink"].outputs[0].keyframe_insert("default_value")
-    face.node_tree.nodes["Smile"].outputs[0].keyframe_insert("default_value")
-    face.node_tree.nodes["Brows"].outputs[0].keyframe_insert("default_value")
+def lane(mark, across, length, bounds):
+    """How far (0..length) somebody can travel through `mark` along +-across without hitting the set."""
+    for share in (1.0, 0.7, 0.45, 0.25):
+        half = length * share / 2
+        if all(standable(mark.x + across.x * half * k / 4, mark.y + across.y * half * k / 4, bounds, 0.3) for k in range(-4, 5)):
+            return length * share
+    return 0.0
+
+
+def stage_beats(plan, cast, view, bounds):
+    """Where everybody is in each beat. Every beat is its own setup (the cut hides the move): walkers cross
+    in front of the camera through their marks, everybody else stands on them."""
+    across = Vector((-view.y, view.x, 0))
+    setups = []
+    for b in plan:
+        length = b["end"] - b["start"]
+        paces = [0.0 if a.get("hidden") else SPEED.get(a["action"], 0.0) * c["scale"] for a, c in zip(b["acts"], cast)]
+        pace = max(paces) if paces else 0.0
+        way = across * b["side"]
+        # people on the move go one behind the other, close enough to share the frame
+        lead = cast[min(b.get("subject") or 0, len(cast) - 1)]["mark"]
+        reach = lane(lead, way, pace * length, bounds) if pace else 0.0
+        places, behind = [], 0
+        for n, (a, c, p) in enumerate(zip(b["acts"], cast, paces)):
+            if a.get("hidden"):
+                places.append((OFFSTAGE, OFFSTAGE, 0.0))
+            elif p:
+                behind += n != b["subject"]
+                here = lead - way * (1.15 * behind if n != b["subject"] else 0.0)
+                places.append((here - way * reach / 2, here + way * reach / 2, math.degrees(math.atan2(way.x, -way.y))))
+            else:
+                places.append((c["mark"], c["mark"], c["facing"]))
+        setups.append({"places": places, "travel": way * reach})
+    return setups
+
+
+def act_frame(plan, setups, cast, t):
+    """Pose the whole cast at time t."""
+    i = next((k for k, b in enumerate(plan) if b["start"] <= t < b["end"]), len(plan) - 1)
+    b, setup = plan[i], setups[i]
+    k = (t - b["start"]) / max(1e-6, b["end"] - b["start"])
+    since = t - (b["speech"][0] if b.get("speech") else b["start"])
+    for n, c in enumerate(cast):
+        a, (p0, p1, facing) = b["acts"][n], setup["places"][n]
+        speaking = b.get("speaker") == n and b["speech"][0] <= t < b["speech"][1]
+        body = A.body_pose(a["action"], a["emotion"], t, max(0.0, since), n * 1.3)
+        R.pose(c["avatar"], body, p0.lerp(p1, min(1.0, k)), facing, c["scale"])
+        R.show(c["avatar"], A.face_parts(a["emotion"], speaking, t, n * 5 + 1) | ({"held"} if a["action"] == "hold" else set()), c["shown"])
 
 
 def constant_interpolation(obj):
@@ -363,54 +186,71 @@ def constant_interpolation(obj):
 
 
 # ---------------------------------------------------------------- cameras
-def shot_camera(beat, marks, heads, loc, bounds, vertical=False):
-    """(start position, end position, target, lens) for a beat; end is a slow push-in.
-    Vertical (9:16) frames are narrow, so wides and two-shots use wider lenses."""
-    start, end, target, lens = _shot_camera(beat, marks, heads, loc, bounds)
-    if vertical:
-        lens = {"establishing": lens * 0.7, "wide": lens * 0.7}.get(beat["shot"], 22 if beat["shot"] == "two_shot" else 36)
-    return start, end, target, lens
+def clamp_to(bounds, p):
+    if not bounds:
+        return p
+    x0, x1, y0, y1 = bounds
+    return Vector((min(max(p.x, x0), x1), min(max(p.y, y0 - 2.0), y1), p.z))
 
 
-def _shot_camera(beat, marks, heads, loc, bounds):
-    centre = sum(heads, Vector()) / len(heads) if heads else loc.focus
-    def clamp(p):
-        if not bounds:
-            return p
-        x0, x1, y0, y1 = bounds
-        return Vector((min(max(p.x, x0), x1), min(max(p.y, y0 - 2.0), y1), p.z))
-    if beat["shot"] in ("establishing", "wide"):
-        base = Vector(loc.camera.get("pos", (0, -8, 1.7)))
-        if beat["shot"] == "wide":
-            rel = base - centre
-            a = math.radians(18)
-            base = centre + Vector((rel.x * math.cos(a) - rel.y * math.sin(a), rel.x * math.sin(a) + rel.y * math.cos(a), rel.z))
-        target = centre + Vector((0, 0, -0.3))
-        start = clamp(base)
-        return start, clamp(start.lerp(target, 0.08)), target, loc.camera.get("lens", 24)
-    if beat["shot"] == "two_shot" or len(heads) < 2:
-        cam_dir = (Vector(loc.camera.get("pos", (0, -8, 1.7))) - centre)
-        cam_dir.z = 0
-        cam_dir.normalize()
-        target = centre + Vector((0, 0, -0.25))
-        start = clamp(target + cam_dir * 3.4 + Vector((0, 0, 0.15)))
-        return start, clamp(start.lerp(target, 0.07)), target, 35
-    # close-up: in front of the speaker, on the camera's side of the pair, with the listener's
-    # shoulder at the frame edge
-    s = beat["subject"] or 0
-    subject = heads[s]
-    listener = heads[(s + 1) % len(heads)]
-    to_listener = listener - subject
-    to_listener.z = 0
-    to_listener.normalize()
-    cam_side = Vector(loc.camera.get("pos", (0, -8, 1.7))) - centre
-    cam_side.z = 0
-    cam_side.normalize()
-    # look direction from the camera to the subject: mostly from the listener's side, opened toward the main camera
-    d = (to_listener * 1.0 + cam_side).normalized()
-    start = clamp(subject + d * 2.3 + Vector((0, 0, -0.05)))
-    target = subject + Vector((0, 0, -0.18))
-    return start, clamp(start.lerp(target, 0.08)), target, 45
+def story_camera(b, setup, cast, view, loc, bounds, vertical):
+    """(from, to, look from, look to, lens) for one beat. `view` points from the cast to the main camera.
+    The camera travels with whoever is moving; otherwise it creeps in."""
+    here = [n for n, a in enumerate(b["acts"]) if not a.get("hidden")] or [0]
+    middle_of = [(p0 + p1) / 2 for p0, p1, _ in setup["places"]]
+    sit = lambda n: U * 1.5 * cast[n]["scale"] if b["acts"][n]["action"] == "sit" else 0.0
+    heads = [middle_of[n] + Vector((0, 0, c["head"] - sit(n))) for n, c in enumerate(cast)]
+    s = min(b.get("subject") or 0, len(cast) - 1)
+    size, travel, side = cast[s]["scale"], setup["travel"], b["side"]
+    across = Vector((-view.y, view.x, 0))
+    if b["shot"] in ("establishing", "wide", "two_shot"):
+        seen = [heads[n] for n in here]
+        middle = sum(seen, Vector()) / len(seen)
+        spread = max((abs((h - middle).dot(across)) for h in seen), default=0.0)
+        frame = 0.42 if vertical else 1.35      # visible width at one metre, 50 mm
+        need = (2 * spread + 1.7) / frame
+        reach = need if b["shot"] == "two_shot" else max(need * 1.2, 5.4)
+        look = middle + Vector((0, 0, -0.42 * size))
+        turn = view * 1.0 + across * side * (0.15 if b["shot"] == "two_shot" else 0.55)
+        want = look + turn.normalized() * reach + Vector((0, 0, 0.0 if b["shot"] == "two_shot" else 0.7))
+        start, lens = clamp_to(bounds, want), 50
+        lens *= max(0.36, min(1.0, (start - look).length / max(0.1, (want - look).length)))
+        return start, start.lerp(look, 0.06), look, look, lens
+    head = heads[s]
+    moving = travel.length > 0.2
+    ahead = travel.normalized() if moving else view
+    if b["shot"] == "track":
+        look, way, reach = head + Vector((0, 0, -0.55 * size)), view + across * side * 0.12, 4.3 * size
+        if len(here) > 1:  # walking together: both in the picture
+            seen = [heads[n] for n in here]
+            look = sum(seen, Vector()) / len(seen) + Vector((0, 0, -0.5 * size))
+            reach = max(reach, (max(abs((h - look).dot(across)) for h in seen) * 2 + 1.0) / (0.42 if vertical else 1.35))
+    elif b["shot"] == "full":
+        look, way, reach = head + Vector((0, 0, -0.62 * size)), ahead + view * (0.55 if moving else 0) + across * side * 0.45, 4.4 * size
+    elif b["shot"] == "over" and len(here) > 1:
+        other = heads[next(n for n in here if n != s)]
+        gap = other - head
+        gap.z = 0
+        look, way = head + Vector((0, 0, -0.12)), gap.normalized() + view * 0.75
+        reach = gap.length + 0.9
+    elif b["shot"] == "face":
+        look, way, reach = head + Vector((0, 0, -0.10 * size)), ahead * 0.9 + view * 0.6 + across * side * 0.22, 1.9 * size
+    else:
+        look, way, reach = head + Vector((0, 0, -0.22 * size)), ahead * 0.9 + view * 0.6 + across * side * 0.45, 2.7 * size
+    lift = {"low": -0.30, "high": 0.42}.get(b.get("angle"), 0.02) * reach
+    if b["shot"] == "full" and b.get("angle") == "low":
+        lift = -0.13 * reach
+    want = look + way.normalized() * reach + Vector((0, 0, lift))
+    want.z = max(want.z, middle_of[s].z + 0.22)
+    if bounds and b.get("angle") == "high":
+        want.z = min(want.z, 2.45)
+    start = clamp_to(bounds, want)
+    lens = 50 * max(0.4, min(1.0, (start - look).length / max(0.1, (want - look).length)))
+    if not vertical:
+        lens *= 0.9
+    if moving:
+        return start - travel / 2, start + travel / 2, look - travel / 2, look + travel / 2, lens
+    return start, start.lerp(look, 0.09 if b["shot"] == "face" else 0.05), look, look, lens
 
 
 def key_camera(cam, frame, pos, target, lens):
@@ -423,9 +263,21 @@ def key_camera(cam, frame, pos, target, lens):
 
 
 # ---------------------------------------------------------------- render setup
+def software_gpu():
+    """No real graphics card: OpenGL is emulated on the processor, where EEVEE takes far longer than Cycles."""
+    try:
+        import gpu  # type: ignore
+        if hasattr(gpu, "init"):
+            gpu.init()
+        name = (gpu.platform.renderer_get() + " " + gpu.platform.vendor_get()).lower()
+    except Exception:
+        return False
+    return any(k in name for k in ("llvmpipe", "softpipe", "swrast", "swiftshader", "software"))
+
+
 def choose_engine(scene, wanted, quality):
     samples = {"draft": 8, "standard": 24, "high": 64, "maximum": 128}.get(quality, 24)
-    if wanted in ("auto", "eevee"):
+    if wanted == "eevee" or (wanted == "auto" and not software_gpu()):
         for engine in ("BLENDER_EEVEE_NEXT", "BLENDER_EEVEE"):
             try:
                 scene.render.engine = engine
@@ -437,6 +289,9 @@ def choose_engine(scene, wanted, quality):
     scene.cycles.device = "CPU"
     scene.cycles.samples = samples
     scene.cycles.use_denoising = True
+    scene.render.use_persistent_data = True  # keep the unchanged set in memory between frames
+    scene.cycles.max_bounces, scene.cycles.diffuse_bounces, scene.cycles.glossy_bounces = 4, 2, 2
+    scene.cycles.caustics_reflective = scene.cycles.caustics_refractive = False
     return "CYCLES"
 
 
@@ -464,6 +319,10 @@ def main():
             bpy.context.scene.collection.objects.link(sun)
             sun.rotation_euler = (math.radians(90 - elev), 0, math.radians(35 if not loc.interior else 160))
         SB.sky(tod, loc.interior)
+        if not loc.interior and cfg.get("look", "golden") == "golden":
+            toy_sky(tod)
+            if tod == "day":
+                sun.data.energy, sun.data.angle = 3.3, math.radians(1.2)
         if cfg.get("look", "golden") == "golden" and loc.interior:
             # indoors, the warm look comes from the room's own lamps
             for light in bpy.data.lights:
@@ -477,86 +336,89 @@ def main():
         if not chars:
             raise ValueError("No characters given.")
         names = [c["name"] for c in chars]
-        beats = A.plan_beats(cfg.get("lines", []) or [], names, intro, outro,
-                             max_shot=float(cfg.get("maxShot", 2.6 if cfg.get("vertical") else 0)) or None)
         vertical = bool(cfg.get("vertical"))
-        total = A.duration(beats)
+        plan = cfg.get("plan") or A.plan_from_lines(cfg.get("lines", []) or [], names, intro, outro, 2.6 if vertical else None)
+        total = A.duration(plan)
         frames = max(1, int(round(total * fps)))
         scene.frame_start, scene.frame_end = 1, frames
-        # stage: marks where they talk, entrances from the side (or from deeper in the room when
-        # the sides are walls or furniture, e.g. a narrow hallway)
+        # stage: marks side by side across the main camera's view, as far apart as the room allows
         cam_pos = Vector(loc.camera.get("pos", (0, -8, 1.7)))
         bounds = SB.room_bounds() if loc.interior else None
         layout = None
-        for gap in (2.1, 1.6, 1.25):
+        for gap in (1.7, 1.45, 1.25):
             layout = SB.stage_characters(loc, [{} for _ in chars], cam_pos, "conversation", gap=gap)
             if all(standable(x, y, bounds) for x, y, _ in layout):
                 break
+        centre = [sum(p[k] for p in layout) / len(layout) for k in (0, 1)]
+        view = Vector((cam_pos.x - centre[0], cam_pos.y - centre[1], 0))
+        view = view.normalized() if view.length > 1e-6 else Vector((0, -1, 0))
+        layout = clear_stage(layout, view, bounds)
         cast = []
         for i, c in enumerate(chars):
             look = A.avatar_look(c.get("spec") or {})
-            rig, face = build_avatar(c["name"], look, i)
             x, y, facing = layout[i]
-            mark = Vector((x, y, SB.floor_height(x, y)))
-            start = entrance(mark, cam_pos, -1 if i % 2 == 0 else 1, bounds)
-            cast.append({"rig": rig, "face": face, "mark": mark, "facing": facing, "look": look,
-                         "walk": {"start": start, "t1": max(0.8, intro - 0.6 - 0.3 * i)}})
-        heads = [c["mark"] + Vector((0, 0, (A.JOINTS["Head"][2] + 0.6) * U)) for c in cast]
+            cast.append({"mark": Vector((x, y, SB.floor_height(x, y))), "facing": facing, "look": look, "scale": look["scale"],
+                         "head": (A.JOINTS["Head"][2] + 0.6) * U * look["scale"], "shown": {}, "name": c["name"]})
+        setups = stage_beats(plan, cast, view, bounds)  # reads the empty set, so before the avatars exist
+        if bounds:
+            close_open_side(bounds)
+        for i, c in enumerate(cast):
+            c["avatar"] = R.build_avatar(c["name"], c["look"], i)
         # acting, keyed per frame
         step = max(1, int(cfg.get("frameStep", 1)))
         for f in range(1, frames + 1, step):
             scene.frame_set(f)
-            t = (f - 1) / fps
-            for i, c in enumerate(cast):
-                partner = heads[(i + 1) % len(cast)] if len(cast) > 1 else None
-                pose_character(c["rig"], c["face"], t, i, beats, c["walk"], c["mark"], c["facing"], partner, fps, i * 5 + 1)
-        # cameras: one camera, cut on beat boundaries, slow push-in within a beat
+            act_frame(plan, setups, cast, (f - 1) / fps)
+        for c in cast:
+            constant_interpolation(c["avatar"]["rig"])
+        # one camera, cut on beat boundaries; focus follows what the shot is about
         cam = bpy.data.objects.new("BT_AnimCam", bpy.data.cameras.new("BT_AnimCam"))
-        scene.collection.objects.link(cam)
+        focus = bpy.data.objects.new("BT_Focus", None)
+        for o in (cam, focus):
+            scene.collection.objects.link(o)
         scene.camera = cam
         cam.data.dof.use_dof = True
-        cam.data.dof.aperture_fstop = 2.8
+        cam.data.dof.aperture_fstop = 5.6
+        cam.data.dof.focus_object = focus
+        rigs = {c["avatar"]["rig"].name for c in cast}
         shots = []
-        skip = {c["rig"].name for c in cast} | {"BT_AnimCam"}
-        for b in beats:
+        for b, setup in zip(plan, setups):
             f0 = int(round(b["start"] * fps)) + 1
             f1 = max(f0, int(round(b["end"] * fps)))
-            p0, p1, target, lens = shot_camera(b, [c["mark"] for c in cast], heads, loc, bounds, vertical)
-            fixed = SB.unblock_camera(scene, target, p0, lambda o: o.name in skip or (o.parent is not None and o.parent.name in skip),
-                                      heads if b["shot"] != "close" else ())
+            p0, p1, look0, look1, lens = story_camera(b, setup, cast, view, loc, bounds, vertical)
+            fixed = SB.unblock_camera(scene, look0, p0, lambda o: o.name in rigs or (o.parent is not None and o.parent.name in rigs) or o.name.startswith("BT_"), ())
             if fixed is not p0:
-                p1 = fixed + (p1 - p0)
-                p0 = fixed
+                p0, p1 = fixed, fixed + (p1 - p0)
                 report["warnings"].append(f"camera moved for a clear view at frame {f0}")
-            key_camera(cam, f0, p0, target, lens)
-            key_camera(cam, f1, p1, target, lens)
-            shots.append({"from": f0, "to": f1, "shot": b["shot"], "subject": names[b["subject"]] if b.get("subject") is not None else None, "text": b["text"]})
-        # focus on the subject: an empty that follows the shot target
-        focus = bpy.data.objects.new("BT_Focus", None)
-        scene.collection.objects.link(focus)
-        cam.data.dof.focus_object = focus
-        for b in beats:
-            f0 = int(round(b["start"] * fps)) + 1
-            _, _, target, _ = shot_camera(b, None, heads, loc, bounds, vertical)
-            focus.location = target
-            focus.keyframe_insert("location", frame=f0)
+            for f, pos, look in ((f0, p0, look0), (f1, p1, look1)):
+                key_camera(cam, f, pos, look, lens)
+                focus.location = look
+                focus.keyframe_insert("location", frame=f)
+            shots.append({"from": f0, "to": f1, "shot": b["shot"], "subject": names[b["subject"]] if b.get("subject") is not None else None,
+                          "acting": [f"{a['action']}/{a['emotion']}" for a in b["acts"]], "text": b["text"]})
         constant_interpolation(cam)
+        constant_interpolation(focus)
         engine = choose_engine(scene, cfg.get("engine", "auto"), cfg.get("quality", "standard"))
         scene.render.resolution_x = int(cfg.get("width", 1920))
         scene.render.resolution_y = int(cfg.get("height", 1080))
         scene.render.image_settings.file_format = "PNG"
         scene.render.filepath = str(frames_dir / "frame_")
         scene.render.use_file_extension = True
-        if loc.interior is False and tod == "day":
-            scene.view_settings.exposure = -1.0
-        for look_name in ("AgX - Punchy", "AgX - Medium High Contrast"):  # saturated, contrasty colour
-            try:
-                scene.view_settings.look = look_name
-                break
-            except TypeError:
-                continue
+        # flat, saturated toy colour: the plain display transform keeps yellow yellow, AgX washes it out
+        scene.view_settings.view_transform = "Standard"
+        scene.view_settings.exposure = float(cfg.get("exposure", (-0.25 if tod == "night" else -0.15) if loc.interior else 0.0))
+        try:
+            scene.view_settings.look = "Medium High Contrast"
+        except TypeError:
+            pass
         bpy.ops.wm.save_as_mainfile(filepath=str(out / "animation.blend"), copy=True)
-        if cfg.get("render", True):
+        if cfg.get("stills"):  # proof sheet: one frame from the middle of each shot
+            choose_engine(scene, "cycles", "draft")
+            for k, shot in enumerate(shots):
+                scene.frame_set((shot["from"] + shot["to"]) // 2)
+                scene.render.filepath = str(out / f"still_{k:02d}.png")
+                bpy.ops.render.render(write_still=True)
+        elif cfg.get("render", True):
             try:
                 bpy.ops.render.render(animation=True)
             except Exception as exc:  # EEVEE needs a GPU context; fall back to Cycles

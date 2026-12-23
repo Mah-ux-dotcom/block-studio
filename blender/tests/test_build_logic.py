@@ -114,6 +114,25 @@ class ComicSculptAndStrandsTest(unittest.TestCase):
             self.assertLessEqual(w, full[rel])
         self.assertEqual(BL.sculpt_targets({"sculpt": "manga", "sculptStrength": 0}), [])
 
+    def test_build_follows_the_description(self):
+        lean, strong = {"gender": "male", "muscle": 0.3}, {"gender": "male", "muscle": 0.9}
+        self.assertLess(BL.comic_muscle(lean), BL.comic_muscle(strong))
+        names = lambda s: {t for t, w in BL.body_targets(s)}
+        self.assertIn("torso/torso-muscle-dorsi-incr", names(strong))
+        self.assertNotIn("torso/torso-muscle-dorsi-incr", names(lean))
+
+    def test_face_profile_moulds_and_opposites_cancel(self):
+        face = {"traits": {"jaw": 1.0, "chin": 0, "eyeSize": -1.0}}
+        got = dict(BL.sculpt_targets({"sculpt": "manhwa", "gender": "male", "face": face}))
+        self.assertIn("chin/chin-width-incr.target.gz", got)
+        self.assertNotIn("chin/chin-width-decr.target.gz", got)
+        self.assertTrue(all(0 < w <= 1 for w in got.values()))
+
+    def test_tank_top_bares_the_arms(self):
+        plan = BL.outfit_plan(["white tank top", "black trousers"])
+        self.assertIsNone(BL.bone_region("upperarm01.L", plan))
+        self.assertEqual(BL.bone_region("spine02", plan), "top")
+
     def test_female_sculpt_differs(self):
         self.assertNotEqual(BL.sculpt_targets({"sculpt": "manhwa", "gender": "female"}),
                             BL.sculpt_targets({"sculpt": "manhwa", "gender": "male"}))

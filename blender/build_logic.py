@@ -125,15 +125,77 @@ _SHARP_FACE = [("chin/chin-prominent-incr", 0.5), ("chin/chin-width-decr", 0.45)
                ("eyes/l-eye-corner2-up", 0.4), ("eyes/r-eye-corner2-up", 0.4)]
 COMIC_SCULPT = {
     "male": _SHARP_FACE + [("eyes/l-eye-height2-decr", 0.35), ("eyes/r-eye-height2-decr", 0.35),
-                           ("eyebrows/eyebrows-angle-down", 0.4), ("eyebrows/eyebrows-trans-down", 0.3),
-                           ("torso/measure-shoulder-dist-incr", 0.6), ("torso/torso-vshape-incr", 0.6),
-                           ("torso/measure-napetowaist-dist-incr", 0.25)],
+                           ("eyebrows/eyebrows-angle-down", 0.4), ("eyebrows/eyebrows-trans-down", 0.3)],
     "female": _SHARP_FACE + [("eyes/l-eye-scale-incr", 0.35), ("eyes/r-eye-scale-incr", 0.35),
                              ("torso/measure-napetowaist-dist-incr", 0.2)],
 }
-# macro nudges for the same look: taller, leaner, more muscular men; slimmer women
-COMIC_MACROS = {"male": {"muscle": 0.78, "weight": 0.42, "height_scale": 1.05},
-                "female": {"muscle": 0.55, "weight": 0.38, "height_scale": 1.03}}
+# macro nudges for the same look: a little taller, and never heavier than described
+COMIC_MACROS = {"male": {"weight": 0.42, "height_scale": 1.05}, "female": {"weight": 0.38, "height_scale": 1.03}}
+
+
+def comic_muscle(spec: dict) -> float:
+    """Comic bodies are more defined than real ones, but a lean character stays lean: the described
+    build is scaled up, not replaced by one muscular template."""
+    m = clamp01((spec or {}).get("muscle", 0.45))
+    return round(min(1.0, (0.3 if (spec or {}).get("gender") == "female" else 0.38) + 0.66 * m), 3)
+
+
+# A build is more than one slider: which muscle groups lead, per described strength.
+_HEAVY = [("torso/torso-muscle-dorsi-incr", 1.0), ("torso/torso-muscle-pectoral-incr", 0.9), ("arms/measure-upperarm-circ-incr", 0.7), ("neck/measure-neck-circ-incr", 0.45),
+          ("arms/l-upperarm-shoulder-muscle-incr", 0.9), ("arms/r-upperarm-shoulder-muscle-incr", 0.9),
+          ("arms/l-upperarm-muscle-incr", 1.0), ("arms/r-upperarm-muscle-incr", 1.0),
+          ("arms/l-lowerarm-muscle-incr", 0.8), ("arms/r-lowerarm-muscle-incr", 0.8)]
+
+
+def body_targets(spec: dict):
+    """[(target, weight)] for the frame of a comic character: shoulders and V-torso grow with the
+    described muscle; past 0.6 the back, chest, neck and arms get their own volume."""
+    if (spec or {}).get("gender") == "female":
+        return []
+    m = clamp01((spec or {}).get("muscle", 0.45))
+    out = [("torso/measure-shoulder-dist-incr", 0.15 + 0.4 * m), ("torso/torso-vshape-incr", 0.15 + 0.5 * m),
+           ("torso/measure-napetowaist-dist-incr", 0.25)]
+    heavy = max(0.0, (m - 0.6) / 0.4)
+    return out + [(t, w * heavy) for t, w in _HEAVY if heavy > 0]
+
+
+# Face landmarks (src/lib/characters/faceProfile.ts): trait -> targets when negative / when positive.
+def _both(name, w):
+    return [(name.format(s="l"), w), (name.format(s="r"), w)]
+
+
+FACE_TARGETS = {
+    "jaw": ([("chin/chin-bones-decr", 0.6), ("chin/chin-width-decr", 0.5), ("head/head-invertedtriangular", 0.35)],
+            [("chin/chin-bones-incr", 0.8), ("chin/chin-width-incr", 0.55), ("head/head-square", 0.45)]),
+    "chin": ([("chin/chin-prominent-decr", 0.4), ("chin/chin-height-decr", 0.4)],
+             [("chin/chin-prominent-incr", 0.6), ("chin/chin-triangle", 0.6), ("chin/chin-height-incr", 0.3)]),
+    "faceLength": ([("head/head-scale-vert-decr", 0.4), ("head/head-round", 0.3)],
+                   [("head/head-scale-vert-incr", 0.5), ("head/head-rectangular", 0.3)]),
+    "cheekbones": (_both("cheek/{s}-cheek-volume-incr", 0.5), _both("cheek/{s}-cheek-bones-incr", 0.8) + _both("cheek/{s}-cheek-volume-decr", 0.8)),
+    "eyeTilt": (_both("eyes/{s}-eye-corner2-down", 0.8), _both("eyes/{s}-eye-corner2-up", 0.9)),
+    "eyeSize": (_both("eyes/{s}-eye-height2-decr", 0.7), _both("eyes/{s}-eye-scale-incr", 0.55)),
+    "eyeSpacing": (_both("eyes/{s}-eye-trans-in", 0.45), _both("eyes/{s}-eye-trans-out", 0.45)),
+    "browArch": ([("eyebrows/eyebrows-angle-down", 0.6), ("eyebrows/eyebrows-trans-down", 0.4)],
+                 [("eyebrows/eyebrows-angle-up", 0.6), ("eyebrows/eyebrows-trans-up", 0.3)]),
+    "noseBridge": ([("nose/nose-curve-concave", 0.6), ("nose/nose-point-up", 0.4)],
+                   [("nose/nose-hump-incr", 0.6), ("nose/nose-greek-incr", 0.4), ("nose/nose-scale-depth-incr", 0.4)]),
+    "noseLength": ([("nose/nose-scale-vert-decr", 0.6)], [("nose/nose-scale-vert-incr", 0.6)]),
+    "noseWidth": ([("nose/nose-scale-horiz-decr", 0.5), ("nose/nose-point-width-decr", 0.5)],
+                  [("nose/nose-scale-horiz-incr", 0.55), ("nose/nose-flaring-incr", 0.4)]),
+    "lips": ([("mouth/mouth-upperlip-volume-decr", 0.6), ("mouth/mouth-lowerlip-volume-decr", 0.6)],
+             [("mouth/mouth-upperlip-volume-incr", 0.6), ("mouth/mouth-lowerlip-volume-incr", 0.7)]),
+}
+# MakeHuman hair meshes for the short cuts of faceProfile.ts
+HAIR_CUT_ASSETS = {"quiff": "short01", "fringe": "short02", "side": "short03", "slick": "short04", "crop": "short04"}
+
+
+def face_targets(face: dict, strength: float = 1.0):
+    """[(target, weight)] for a face profile {"traits": {name: -1..1}}."""
+    out = []
+    for trait, (neg, pos) in FACE_TARGETS.items():
+        v = max(-1.0, min(1.0, float(((face or {}).get("traits") or {}).get(trait, 0) or 0)))
+        out += [(t, w * abs(v) * strength) for t, w in (pos if v > 0 else neg) if abs(v) > 0.05]
+    return out
 
 
 def sculpt_targets(spec: dict):
@@ -145,7 +207,18 @@ def sculpt_targets(spec: dict):
     gender = "female" if (spec or {}).get("gender") == "female" else "male"
     raw = (spec or {}).get("sculptStrength")
     k = max(0.0, min(1.5, float(1.0 if raw is None else raw)))
-    return [(rel + ".target.gz", round(min(1.0, w * k), 3)) for rel, w in COMIC_SCULPT[gender] if w * k > 0.01]
+    face = (spec or {}).get("face") or {}
+    # with a profile the shared comic face is only a light base; the character's own landmarks lead
+    base = [(t, w * 0.5) for t, w in COMIC_SCULPT[gender]] if face.get("traits") else COMIC_SCULPT[gender]
+    total = {}
+    for rel, w in base + body_targets(spec) + face_targets(face):
+        total[rel] = total.get(rel, 0) + w
+    for rel in list(total):  # opposite pulls on one landmark cancel instead of both being applied
+        other = rel.replace("-incr", "-decr") if rel.endswith("-incr") else None
+        if other in total:
+            net = total.pop(rel) - total.pop(other)
+            total[rel if net >= 0 else other] = abs(net)
+    return [(rel + ".target.gz", round(min(1.0, w * k), 3)) for rel, w in total.items() if w * k > 0.01]
 
 
 def _gender_score(name: str, gender: str) -> int:
@@ -241,7 +314,7 @@ def outfit_plan(items):
     Returns a dict: top/bottom colours, sleeve and leg length, dress flag,
     shoes, and the items this plan could not express.
     """
-    plan = {"top": None, "bottom": None, "sleeves": "long", "legs": "long", "dress": None,
+    plan = {"top": None, "bottom": None, "sleeves": "long", "legs": "long", "dress": None, "collar": False, "fit": 0.0,
             "shoes": SHOE_COLOR_SRGB, "unsupported": []}
     for item in items or []:
         word = garment_word(item)
@@ -253,8 +326,13 @@ def outfit_plan(items):
         handled = False
         if word in TOP_GARMENTS:
             plan["top"] = color or DEFAULT_TOP_SRGB
-            if word in SHORT_SLEEVES:
+            if "tank" in str(item).lower() or "sleeveless" in str(item).lower():
+                plan["sleeves"] = "none"
+            elif word in SHORT_SLEEVES:
                 plan["sleeves"] = "short"
+            plan["collar"] = word in {"jacket", "coat", "hoodie", "sweater"}  # shirts are worn open at the neck
+            # how far the cloth stands off the body (metres): a coat hides more of it than a shirt
+            plan["fit"] = 0.0 if plan["sleeves"] == "none" else {"jacket": 0.016, "coat": 0.02, "hoodie": 0.02, "suit": 0.013, "sweater": 0.012}.get(word, 0.008)
             handled = True
         if word in BOTTOM_GARMENTS:
             if word == "skirt":
@@ -282,6 +360,8 @@ def bone_region(bone: str, plan: dict):
         return "bottom" if plan.get("bottom") and plan.get("legs") == "long" else None
     if b.startswith(("lowerarm", "wrist")):
         return "top" if plan.get("top") and plan.get("sleeves") == "long" else None
+    if plan.get("sleeves") == "none" and b.startswith(("shoulder", "upperarm")):
+        return None
     if b.startswith(("spine", "breast", "clavicle", "shoulder", "upperarm")):
         return "top" if plan.get("top") else None
     return None  # neck, head, anything else

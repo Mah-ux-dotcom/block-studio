@@ -7,7 +7,7 @@ import { dataRoot, ensureDir, exists, readJson, writeJson } from "../jobs/worksp
 import { runProcess, tail } from "./proc";
 import type { DriverContext } from "../jobs/worker";
 import { ComfyClient, pngSize } from "./comfyClient";
-import { castCrop, castRedrawWorkflow, characterPrompt, panelPrompt, pickFastLora, pickModel, redrawQuality, redrawWorkflow, workingSize, type ComicMode } from "./comfyPlan";
+import { LINE_HOLD, artDirection, headCrop, castCrop, castRedrawWorkflow, characterPrompt, panelPrompt, pickFastLora, pickModel, redrawQuality, redrawWorkflow, workingSize, type ComicMode } from "./comfyPlan";
 import type { PanelEntry as JobPanel } from "./blenderDriver";
 
 interface PanelEntry{index:number;lines:string|null;tone:string;flat:string;redraw?:string;blender?:{tone:string;lines:string|null}}
@@ -271,13 +271,16 @@ async function kritaRedraw(context:DriverContext){
   ["meina","anime","manhwa","manga","webtoon","anything","counterfeit","meina","illustrious","dreamshaper"]);
  if(!checkpoint)throw new Error("ComfyUI has no checkpoint installed. In Krita: AI Image Generation docker → Configure → Styles, or put a .safetensors model in ComfyUI/models/checkpoints.");
  const controlnet=pickModel(compatibleControlNets(await client.options("ControlNetLoader","control_net_name"),checkpoint),
-  String(o.redrawControlNet||"")||undefined,["lineart","line_art","scribble","canny"]);
+  String(p.controlnet||o.redrawControlNet||"")||undefined,["lineart","line_art","scribble","canny"]);
  if(!controlnet)await context.log("No line-art ControlNet installed for "+checkpoint+": panels are redrawn from the render only, without following Blender's lines.","warn");
  const fastLora=pickFastLora(await client.options("LoraLoaderModelOnly","lora_name").catch(()=>[]),checkpoint);
  const q=redrawQuality(context.job.plan.quality,!!fastLora);
  const denoise=Math.min(0.9,Math.max(0.2,Number(p.strength||o.redrawStrength)||0.72));
- const cast:Record<string,string>={};
- for(const c of (Array.isArray(p.characters)?p.characters:[]) as {name?:string;tags?:string}[])if(c.name&&c.tags)cast[c.name]=c.tags;
+ const only=(Array.isArray(p.only)?p.only:[]).map(Number); // redraw just these panels again
+ const art=artDirection(mode,String(p.artDirection||o.artDirection||"")||undefined);
+ const cast:Record<string,string>={};const faces:Record<string,string>={};
+ for(const c of (Array.isArray(p.characters)?p.characters:[]) as {name?:string;tags?:string;face?:string}[])if(c.name&&c.tags){cast[c.name]=c.tags;faces[c.name]=c.face||"";}
+ const headStrength=p.headStrength===undefined?0.5:Number(p.headStrength); // 0 = no second look at faces
  const keepLines=o.redrawKeepLines==="yes";
  await context.log("Redrawing "+doc.panels.length+" panel(s) in Krita's AI engine ("+client.base+"): "+checkpoint+(controlnet?" + "+controlnet:"")+(fastLora?" + "+fastLora:"")+", strength "+denoise+", "+q.steps+" steps at "+q.longSide+" px.");
  const dir=await ensureDir(path.join(context.workspace,"panels","redraw"));
@@ -285,8 +288,9 @@ async function kritaRedraw(context:DriverContext){
  const kraDir=await ensureDir(path.join(context.workspace,"final","krita","panels"));
  for(const [k,panel] of doc.panels.entries()){
   if(await context.isCancelled())throw new Error("Cancelled.");
+  if(only.length&&!only.includes(panel.index))continue;
   const base=panel.blender||{tone:panel.tone,lines:panel.lines};
-  const colour=mode==="manga"?(panel.render||panel.flat||base.tone):base.tone;
+  const colour=mode==="manga"||p.source==="render"?(panel.render||panel.flat||base.tone):base.tone;
   const size=await pngSize(colour);const ws=workingSize(size.width,size.height,q.longSide);
   const tag="bt-"+context.job.id.slice(0,8)+"-"+String(panel.index).padStart(2,"0");
   const colourName=await client.upload(colour,tag+"-colour.png");
@@ -297,13 +301,16 @@ async function kritaRedraw(context:DriverContext){
   for(const [n,c] of people.entries()){
    if(!await exists(c.mask))continue;
    const crop=castCrop(c.box,size.width,size.height);
+   const at=panel.heads?.find(h=>h.name===c.name&&h.visible);
+   const headBox=headStrength>0&&at?headCrop(at,size.width,size.height):null;
+   const head=headBox?{crop:headBox,size:640,denoise:headStrength,positive:characterPrompt(mode,panel,c.name,cast[c.name],extra,art,"head",faces[c.name]).positive}:null;
    // the seed belongs to the character, not the panel, which helps them keep the same face
    const seed=1000+[...c.name].reduce((a,ch)=>(a*31+ch.charCodeAt(0))%100000,7);
-   passes.push({mask:await client.upload(c.mask,tag+"-cast"+(n+1)+".png"),crop,...workingSize(crop.width,crop.height,q.longSide),...characterPrompt(mode,panel,c.name,cast[c.name],extra),seed});
+   passes.push({mask:await client.upload(c.mask,tag+"-cast"+(n+1)+".png"),crop,...workingSize(crop.width,crop.height,q.longSide),...characterPrompt(mode,panel,c.name,cast[c.name],extra,art,"body",faces[c.name]),seed,head,tight:["wide","full"].includes(panel.shot||"")});
   }
-  const prompt=panelPrompt(mode,panel,cast,extra);
+  const prompt=panelPrompt(mode,panel,cast,extra,art);
   const wf=passes.length?castRedrawWorkflow({checkpoint,controlnet,lora:fastLora,colourImage:colourName,linesImage:linesName,outWidth:size.width,outHeight:size.height,
-   steps:q.steps,cfg:fastLora?5:6.5,denoise,lineStrength:0.55,prefix:tag,passes}):redrawWorkflow({checkpoint,controlnet,colourImage:colourName,linesImage:linesName,positive:prompt.positive,negative:prompt.negative,
+   steps:q.steps,cfg:fastLora?5:6.5,denoise,lineStrength:LINE_HOLD.loose.strength,prefix:tag,passes}):redrawWorkflow({checkpoint,controlnet,colourImage:colourName,linesImage:linesName,positive:prompt.positive,negative:prompt.negative,
    width:ws.width,height:ws.height,outWidth:size.width,outHeight:size.height,seed:1000+panel.index,steps:q.steps,cfg:6.5,denoise,
    lineStrength:0.85,prefix:tag});
   const started=Date.now();

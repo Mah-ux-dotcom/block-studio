@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import path from "node:path";
 import { McpStdioClient, codeArgumentName, launcherCommand } from "./mcpClient";
 import { luauString, stageSceneLuau } from "./robloxDriver";
-import { buildTimeline, layoutPages, parseScript, sanitizeLines, srtTime, toSrt } from "./mediaDrivers";
+import { buildTimeline, layoutPages, parseScript, sanitizeLines, srtTime, toSrt , pitchFor, voiceFor } from "./mediaDrivers";
 import { ACTIONS } from "./actions";
 import { INTEGRATIONS } from "./catalog";
 
@@ -103,4 +103,10 @@ test("Clip Studio Auto Action shortcut becomes SendKeys",async()=>{
  assert.equal(sendKeysFor("Ctrl+Home"),null);
  const ps=clipAutoActionScript("^+{F9}",2);
  assert.match(ps,/AppActivate\('CLIP STUDIO PAINT'\)/);assert.match(ps,/-lt 2/);assert.match(ps,/SendKeys\('\^\+\{F9\}'\)/);
+});
+
+test("speakers get a fitting voice, children a higher one",()=>{
+ const o={voiceModel:"n.onnx",voiceFemale:"f.onnx"};
+ assert.equal(voiceFor({gender:"female"},o),"f.onnx");assert.equal(voiceFor({gender:"male"},o),"n.onnx");assert.equal(voiceFor(undefined,o),"n.onnx");assert.equal(voiceFor({},{}),"");
+ assert.equal(pitchFor({age:30}),1);assert.equal(pitchFor(),1);assert.ok(pitchFor({age:8})>pitchFor({age:13}));
 });

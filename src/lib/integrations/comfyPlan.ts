@@ -8,6 +8,8 @@
  * and the prompt describes the style, the shot and the characters in it.
  */
 import type { CharacterSpec } from "../characters/characterSpec";
+import acting from "../characters/acting.json";
+import artDirections from "../characters/artDirections.json";
 
 export type ComicMode = "manga" | "manhwa";
 
@@ -18,8 +20,9 @@ const COLOURS = "black|brown|blonde|blond|red|white|silver|grey|gray|blue|green|
 export function characterTags(spec: Pick<CharacterSpec, "gender" | "age" | "hair" | "clothing" | "skinTone" | "facialHair"> & { description?: string; muscle?: number }): string {
  const tags: string[] = [];
  const adult = spec.age >= 20;
- if (spec.gender === "female") tags.push("1girl", ...(adult ? ["mature female"] : []));
- else if (spec.gender === "male") tags.push("1boy", ...(adult ? ["mature male"] : []));
+ if (spec.gender === "female") tags.push("1girl", ...(adult ? [spec.age >= 40 ? "mature female" : "adult woman"] : []));
+ else if (spec.gender === "male") tags.push("1boy", ...(adult ? [spec.age >= 40 ? "mature male" : "young adult man"] : []));
+ if (spec.gender === "male" && (!spec.facialHair || spec.facialHair === "none")) tags.push("clean-shaven");
  const hair = spec.hair || { length: "short", style: "straight", color: "black" };
  if (hair.length === "bald") tags.push("bald");
  else {
@@ -35,18 +38,17 @@ export function characterTags(spec: Pick<CharacterSpec, "gender" | "age" | "hair
  return tags.join(", ");
 }
 
-const FACE = "(narrow eyes:1.3), (sharp eyes:1.2), small iris, half-closed eyes, thick eyebrows, long nose, sharp jawline, long neck, loose hair strands";
 const NEVER = "nsfw, nude, cleavage, sexualized, bad anatomy, bad hands, extra fingers, deformed face, multiple people, blurry, 3d render, cgi, doll, plastic skin, photo, realistic, chibi, watermark, signature, text, speech bubble";
-/** General webtoon / manga craft (ink weight, cel shadow, hair), never a named artist or series. */
-const STYLE: Record<ComicMode, { positive: string; negative: string }> = {
- manhwa: {
-  positive: "masterpiece, best quality, manhwa, webtoon, korean comic, bold black outlines, varied line weight, ink hatching, thin white hair highlights, hard-edged cel shading, warm reddish shadow, bright rim highlight, dramatic side light, " + FACE,
-  negative: "lowres, worst quality, soft gradient, sketch, " + NEVER,
- },
- manga: {
-  positive: "masterpiece, best quality, manga, seinen comic, bold black ink outlines, varied line weight, ink hatching, solid black shadows, white hair highlights, high contrast, " + FACE,
-  negative: "lowres, worst quality, soft gradient, painting, " + NEVER,
- },
+interface ArtDirection { label: string; mode: string; positive: string; negative: string; ink: Record<string, number>; light: Record<string, number> }
+export const ART_DIRECTIONS = artDirections.directions as Record<string, ArtDirection>;
+
+/** The wanted art direction when it fits the mode (colour or black and white), else the mode's default. */
+export function artDirection(mode: ComicMode, wanted?: string): string {
+ return wanted && ART_DIRECTIONS[wanted]?.mode === mode ? wanted : artDirections.defaults[mode];
+}
+const styleOf = (mode: ComicMode, art?: string) => {
+ const d = ART_DIRECTIONS[artDirection(mode, art)];
+ return { positive: "masterpiece, best quality, " + d.positive, negative: "lowres, worst quality, " + d.negative + ", " + NEVER };
 };
 
 const SHOT: Record<string, string> = {
@@ -57,14 +59,24 @@ const SHOT: Record<string, string> = {
 
 const TIME: Record<string, string> = { day: "daytime, sunlight", dusk: "sunset, golden hour", night: "night, city lights" };
 
-/** The acting a line asks for, from its punctuation. */
-export function expressionFor(text: string | undefined): string {
- const t = (text || "").trim();
- if (!t) return "calm expression, closed mouth";
- if (/!/.test(t)) return "intense expression, open mouth, clenched teeth, furrowed brow";
- if (/\?\s*$/.test(t)) return "questioning look, raised eyebrow, parted lips";
- return "serious expression, parted lips";
+/** The expression a line asks for, from its words and punctuation (names from acting.json). */
+export function expressionNameFor(text: string | undefined): string {
+ const t = (text || "").trim().toLowerCase();
+ if (!t) return "calm";
+ if (/\b(ha ?ha|hahah|lol)/.test(t)) return "laugh";
+ if (/\b(sorry|miss(ed)? you|goodbye|died|dead|gone|alone|cry)\b/.test(t)) return "sadness";
+ if (/\b(tired|exhausted|can't go on|need (some )?sleep)\b/.test(t)) return "exhaustion";
+ if (/\b(damn|useless|again\?!|not again|come on)\b/.test(t)) return "frustration";
+ if (/\b(kill|regret|warn(ing|ed)?|dare|last chance|on your knees)\b/.test(t)) return "intimidating";
+ if (/\?!|!\?|\b(what|no way|impossible)[!?]/.test(t)) return "shock";
+ if (/!/.test(t)) return "anger";
+ if (/\?$/.test(t)) return "questioning";
+ if (/\.\.\.|…/.test(t)) return "holding_back";
+ return "speaking";
 }
+type Acts = Record<string, { tags: string }>;
+const expressionTags = (name: string | null | undefined) => (acting.expressions as unknown as Acts)[name || ""]?.tags || "";
+const poseTags = (name: string | null | undefined) => (acting.poses as unknown as Acts)[name || ""]?.tags || "";
 
 /** Eye colours to rule out: a strong jacket or background colour otherwise ends up in the eyes. */
 export function wrongEyes(tags: string): string {
@@ -72,23 +84,33 @@ export function wrongEyes(tags: string): string {
  return own ? ["red", "blue", "green", "purple", "yellow"].filter(c => c !== own).map(c => `(${c} eyes:1.4)`).join(", ") : "";
 }
 
-/** Prompt for one character of a panel, drawn alone: nobody else's hair or clothes can leak in. */
-export function characterPrompt(mode: ComicMode, panel: RedrawPanel, name: string, tags: string, extra = "") {
- const shot = panel.shot === "close" ? "close-up, portrait" : panel.shot === "wide" ? "full body, standing" : "upper body";
- const speaking = panel.line?.speaker === name;
- const parts = [tags, "solo", shot, expressionFor(speaking ? panel.line?.text : undefined), STYLE[mode].positive,
-  panel.location ? panel.location.replace(/_/g, " ") : "", panel.timeOfDay ? TIME[panel.timeOfDay] || "" : "", extra];
- return { positive: parts.filter(Boolean).join(", "), negative: [wrongEyes(tags), STYLE[mode].negative].filter(Boolean).join(", ") };
+const VIEW: Record<string, string> = { front: "facing viewer", three_quarter: "three-quarter view", profile: "(profile, from side:1.3)", back: "(from behind:1.35), back view, face not visible" };
+const ANGLE: Record<string, string> = { low: "from below", high: "from above" };
+const CAST_SHOT: Record<string, string> = { extreme: "extreme close-up of the face", close: "close-up, portrait", medium: "upper body", over: "upper body", full: "full body", wide: "full body" };
+
+/** Prompt for one character of a panel, drawn alone: nobody else's hair or clothes can leak in.
+ * `part`: "head" is the second, zoomed-in look at the face, where only face words count. */
+export function characterPrompt(mode: ComicMode, panel: RedrawPanel, name: string, tags: string, extra = "", art?: string, part: "body" | "head" = "body", face = "") {
+ const style = styleOf(mode, art);
+ const view = panel.heads?.find(h => h.name === name)?.view;
+ const away = view === "back";
+ const staged = panel.acting?.[name];
+ const expression = away ? "" : expressionTags(staged?.expression || expressionNameFor(panel.line?.speaker === name ? panel.line?.text : undefined));
+ const who = part === "head" ? tags.split(", ").filter(t => !/:1\.15\)$|muscular/.test(t)).join(", ") : tags;
+ const parts = [style.positive, who, "solo", away ? "" : face, expression, view ? VIEW[view] || "" : "", panel.angle ? ANGLE[panel.angle] || "" : "",
+  ...(part === "head" ? ["close-up, portrait, detailed eyes, detailed hair strands"]
+   : [CAST_SHOT[panel.shot || "medium"] || "upper body", poseTags(staged?.pose), panel.location ? panel.location.replace(/_/g, " ") : "", panel.timeOfDay ? TIME[panel.timeOfDay] || "" : ""]), extra];
+ return { positive: parts.filter(Boolean).join(", "), negative: [away ? "face, looking at viewer" : wrongEyes(tags), /clean-shaven/.test(tags) ? "(stubble, beard, facial hair:1.2)" : "", /young adult|adult woman/.test(tags) ? "old, aged, forehead wrinkles, child, teenager" : "", style.negative].filter(Boolean).join(", ") };
 }
 
 export interface RedrawPanel {
- shot?: string; heads?: { name: string; visible?: boolean }[]; line?: { speaker: string; text: string };
+ shot?: string; angle?: string; heads?: { name: string; visible?: boolean; view?: string }[]; acting?: Record<string, { expression?: string | null; pose?: string | null }>; line?: { speaker: string; text: string };
  location?: string; timeOfDay?: string;
 }
 
 /** Positive and negative prompt for one panel. `cast` maps character names to their tags. */
-export function panelPrompt(mode: ComicMode, panel: RedrawPanel, cast: Record<string, string>, extra = "") {
- const style = STYLE[mode];
+export function panelPrompt(mode: ComicMode, panel: RedrawPanel, cast: Record<string, string>, extra = "", art?: string) {
+ const style = styleOf(mode, art);
  const visible = (panel.heads || []).filter(h => h.visible !== false).map(h => h.name);
  const names = visible.length ? visible : panel.line ? [panel.line.speaker] : [];
  const people = names.map(n => cast[n]).filter(Boolean);
@@ -177,7 +199,20 @@ export function castCrop(box: readonly number[], width: number, height: number, 
  return { x, y, width: Math.min(w, width - x), height: Math.min(h, height - y) };
 }
 
-export interface CastPass { mask: string; crop: { x: number; y: number; width: number; height: number }; width: number; height: number; positive: string; negative: string; seed: number }
+/** Square-ish pixel crop around a head (x, y = its middle, size = its height, as shares of the frame). */
+export function headCrop(head: { x: number; y: number; size?: number }, width: number, height: number) {
+ const h = (head.size || 0) * height;
+ if (h < 36) return null;                                       // too small to hold a drawn face
+ const side = Math.round(Math.min(width, height, h * 1.75));
+ const at = (centre: number, max: number) => Math.round(Math.min(Math.max(centre - side / 2, 0), max - side));
+ return { x: at(head.x * width, width), y: at(head.y * height, height), width: side, height: side };
+}
+
+export interface HeadPass { crop: { x: number; y: number; width: number; height: number }; size: number; positive: string; denoise: number }
+/** tight: whole figures. A wide margin would join arm and body, and loose lines let a limb wander off
+ * and leave a stray shape where it should be, so the mask hugs the body and the lines hold longer. */
+export const LINE_HOLD = { loose: { strength: 0.55, end: 0.5 }, tight: { strength: 0.85, end: 0.8 } };
+export interface CastPass { tight?: boolean; head?: HeadPass | null; mask: string; crop: { x: number; y: number; width: number; height: number }; width: number; height: number; positive: string; negative: string; seed: number }
 export interface CastRedrawOptions {
  checkpoint: string; controlnet: string | null; lora: string | null; colourImage: string; linesImage: string | null;
  outWidth: number; outHeight: number; steps: number; cfg: number; denoise: number; lineStrength: number; prefix: string; passes: CastPass[];
@@ -210,7 +245,7 @@ export function castRedrawWorkflow(o: CastRedrawOptions): Nodes {
   w[id("maskcrop")] = crop([id("maskfile"), 0]);
   w[id("masksmall")] = scale([id("maskcrop"), 0], p.width, p.height);
   w[id("mask")] = { class_type: "ImageToMask", inputs: { image: [id("masksmall"), 0], channel: "red" } };
-  w[id("grown")] = { class_type: "GrowMask", inputs: { mask: [id("mask"), 0], expand: Math.round(Math.max(p.width, p.height) * 0.025), tapered_corners: true } };
+  w[id("grown")] = { class_type: "GrowMask", inputs: { mask: [id("mask"), 0], expand: Math.round(Math.max(p.width, p.height) * (p.tight ? 0.01 : 0.022)), tapered_corners: true } };
   w[id("grownimage")] = { class_type: "MaskToImage", inputs: { mask: [id("grown"), 0] } };
   w[id("softimage")] = { class_type: "ImageBlur", inputs: { image: [id("grownimage"), 0], blur_radius: 6, sigma: 3 } };
   w[id("crop")] = crop(picture);
@@ -224,7 +259,7 @@ export function castRedrawWorkflow(o: CastRedrawOptions): Nodes {
    w[id("linecrop")] = crop(["7", 0]);
    w[id("lines")] = scale([id("linecrop"), 0], p.width, p.height);
    // released halfway: the line art sets pose and place, then the model draws its own face, hair and folds
-   w[id("control")] = { class_type: "ControlNetApplyAdvanced", inputs: { positive, negative, control_net: ["8", 0], image: [id("lines"), 0], strength: o.lineStrength, start_percent: 0, end_percent: 0.5 } };
+   w[id("control")] = { class_type: "ControlNetApplyAdvanced", inputs: { positive, negative, control_net: ["8", 0], image: [id("lines"), 0], strength: p.tight ? Math.max(o.lineStrength, LINE_HOLD.tight.strength) : o.lineStrength, start_percent: 0, end_percent: (p.tight ? LINE_HOLD.tight : LINE_HOLD.loose).end } };
    positive = [id("control"), 0]; negative = [id("control"), 1];
   }
   w[id("sample")] = { class_type: "KSampler", inputs: { model, positive, negative, latent_image: [id("masked"), 0], seed: p.seed, steps: o.steps, cfg: o.cfg,
@@ -235,6 +270,31 @@ export function castRedrawWorkflow(o: CastRedrawOptions): Nodes {
   w[id("softmask")] = { class_type: "ImageToMask", inputs: { image: [id("softfull"), 0], channel: "red" } };
   w[id("paste")] = { class_type: "ImageCompositeMasked", inputs: { destination: picture, source: [id("full"), 0], x: p.crop.x, y: p.crop.y, resize_source: false, mask: [id("softmask"), 0] } };
   picture = [id("paste"), 0];
+  if (p.head) {
+   // second look at the face alone, at full working size: eyes, brows and hair strands need the pixels
+   const h = p.head;
+   const hcrop = (image: unknown[]) => ({ class_type: "ImageCrop", inputs: { image, ...h.crop } });
+   w[id("h_crop")] = hcrop(picture);
+   w[id("h_small")] = scale([id("h_crop"), 0], h.size, h.size);
+   w[id("h_maskcrop")] = hcrop([id("maskfile"), 0]);
+   w[id("h_masksmall")] = scale([id("h_maskcrop"), 0], h.size, h.size);
+   w[id("h_mask")] = { class_type: "ImageToMask", inputs: { image: [id("h_masksmall"), 0], channel: "red" } };
+   w[id("h_grown")] = { class_type: "GrowMask", inputs: { mask: [id("h_mask"), 0], expand: Math.round(h.size * 0.05), tapered_corners: true } };
+   // fade out towards the crop's edge, so the redrawn head runs into the neck and shoulders
+   w[id("h_feather")] = { class_type: "FeatherMask", inputs: { mask: [id("h_grown"), 0], left: 48, top: 24, right: 48, bottom: 72 } };
+   w[id("h_latent")] = { class_type: "VAEEncode", inputs: { pixels: [id("h_small"), 0], vae: ["1", 2] } };
+   w[id("h_masked")] = { class_type: "SetLatentNoiseMask", inputs: { samples: [id("h_latent"), 0], mask: [id("h_grown"), 0] } };
+   w[id("h_pos")] = { class_type: "CLIPTextEncode", inputs: { text: h.positive, clip: ["1", 1] } };
+   w[id("h_sample")] = { class_type: "KSampler", inputs: { model, positive: [id("h_pos"), 0], negative: [id("neg"), 0], latent_image: [id("h_masked"), 0], seed: p.seed + 1, steps: o.steps, cfg: o.cfg,
+    sampler_name: o.lora ? "euler" : "dpmpp_2m", scheduler: o.lora ? "sgm_uniform" : "karras", denoise: h.denoise } };
+   w[id("h_decode")] = { class_type: "VAEDecode", inputs: { samples: [id("h_sample"), 0], vae: ["1", 2] } };
+   w[id("h_full")] = scale([id("h_decode"), 0], h.crop.width, h.crop.height);
+   w[id("h_featherimage")] = { class_type: "MaskToImage", inputs: { mask: [id("h_feather"), 0] } };
+   w[id("h_featherfull")] = scale([id("h_featherimage"), 0], h.crop.width, h.crop.height);
+   w[id("h_softmask")] = { class_type: "ImageToMask", inputs: { image: [id("h_featherfull"), 0], channel: "red" } };
+   w[id("h_paste")] = { class_type: "ImageCompositeMasked", inputs: { destination: picture, source: [id("h_full"), 0], x: h.crop.x, y: h.crop.y, resize_source: false, mask: [id("h_softmask"), 0] } };
+   picture = [id("h_paste"), 0];
+  }
  });
  w["16"] = { class_type: "SaveImage", inputs: { images: picture, filename_prefix: o.prefix } };
  return w;

@@ -430,14 +430,16 @@ def fabric_material(name, srgb, kind="cloth"):
     return mat
 
 
-def extract_helper(basemesh, rig, group, name, region_of, thickness):
+def extract_helper(basemesh, rig, group, name, region_of, thickness, cuts=(), loose=0.0, smooth_edges=False):
     """Copy the rigged basemesh, keep only one vertex group, and give each face a region.
 
     region_of(vertex_world_co, dominant_bone) returns a region name or None. A face keeps
     the majority region of its vertices; faces whose majority is None are removed (cutting
     whole faces keeps hems and necklines along the mesh's edge rings instead of zig-zags).
     The copy keeps the basemesh's parent, Armature modifier and bone weights, so it follows
-    the rig and poses with the body. Returns (object, {region: face_count}) or (None, {}).
+    the rig and poses with the body. cuts: world heights where the mesh is sliced first, so a hem there
+    is a straight line; loose: metres the cloth stands off the body, with folds instead of muscle print.
+    Returns (object, {region: face_count}) or (None, {}).
     """
     if group not in basemesh.vertex_groups:
         return None, {}
@@ -459,6 +461,10 @@ def extract_helper(basemesh, rig, group, name, region_of, thickness):
     mw = obj.matrix_world
     bm = bmesh.new()
     bm.from_mesh(obj.data)
+    to_local = mw.inverted()
+    for z in cuts:
+        bmesh.ops.bisect_plane(bm, geom=bm.verts[:] + bm.edges[:] + bm.faces[:], plane_co=to_local @ Vector((0, 0, z)),
+                               plane_no=(to_local.to_3x3() @ Vector((0, 0, 1))).normalized(), clear_inner=False, clear_outer=False)
     dl = bm.verts.layers.deform.active
     region = {}
     for v in bm.verts:
@@ -485,6 +491,19 @@ def extract_helper(basemesh, rig, group, name, region_of, thickness):
         counts[r] = counts.get(r, 0) + 1
     bmesh.ops.delete(bm, geom=[f for f in bm.faces if f not in face_region], context="FACES")
     bmesh.ops.delete(bm, geom=[v for v in bm.verts if not v.link_faces], context="VERTS")
+    bm.verts.index_update()
+    if smooth_edges:  # necklines and armholes cut along whole faces zig-zag; even their border out
+        border = {v: [e.other_vert(v) for e in v.link_edges if e.is_boundary] for v in bm.verts if v.is_boundary}
+        for _ in range(14):
+            moved = {v: (v.co + sum((n.co for n in ns), Vector()) / len(ns)) / 2 for v, ns in border.items() if len(ns) == 2}
+            for v, co in moved.items():
+                v.co = co
+    # folds grow in from the hems: 0 on a border, full four edges away
+    free = {v.index: 0.0 for v in bm.verts if v.is_boundary}
+    ring = [v for v in bm.verts if v.is_boundary]
+    for step in (0.15, 0.4, 0.75):
+        ring = [n for n in {e.other_vert(v) for v in ring for e in v.link_edges} if n.index not in free]
+        free.update({n.index: step for n in ring})
     # Material slots must exist before the mesh is written back: clearing slots afterwards
     # resets every face's material index.
     obj.data.materials.clear()
@@ -497,8 +516,21 @@ def extract_helper(basemesh, rig, group, name, region_of, thickness):
         return None, {}
     for poly in obj.data.polygons:
         poly.use_smooth = True
+    if loose > 0:  # evened out, standing off the body, and folded: before the rig, so folds follow the pose
+        soft = obj.modifiers.new("BT_Drape", "SMOOTH")
+        soft.factor, soft.iterations = 0.5, 6
+        folds = bpy.data.textures.get("BT_Folds") or bpy.data.textures.new("BT_Folds", "MARBLE")
+        folds.noise_scale, folds.turbulence = 0.09, 9.0
+        group = obj.vertex_groups.new(name="BT_Free")
+        for v in obj.data.vertices:
+            group.add([v.index], free.get(v.index, 1.0), "REPLACE")
+        fold = obj.modifiers.new("BT_Folds", "DISPLACE")
+        fold.vertex_group = soft.vertex_group = group.name
+        fold.texture, fold.texture_coords, fold.strength, fold.mid_level = folds, "LOCAL", loose * 0.9, 0.35
+        for m in (fold, soft):
+            obj.modifiers.move(obj.modifiers.find(m.name), 0)
     disp = obj.modifiers.new("BT_Offset", "DISPLACE")
-    disp.strength = thickness
+    disp.strength = thickness + loose
     disp.mid_level = 0.0
     solid = obj.modifiers.new("BT_Thickness", "SOLIDIFY")
     solid.thickness = thickness
@@ -557,8 +589,9 @@ def build(spec: dict, output_dir: str, options: dict | None = None) -> dict:
         comic = BL.COMIC_MACROS.get("female" if spec.get("gender") == "female" else "male") \
             if spec.get("sculpt") in ("manhwa", "manga", "comic") else None
         if comic:  # idealised comic proportions: MPFB's "proportions" macro at 1 is its idealised body
-            macros["muscle"] = max(macros["muscle"], comic["muscle"])
-            macros["weight"] = min(macros["weight"], comic["weight"])
+            macros["muscle"] = BL.comic_muscle(spec)
+            # real mass for the strongest builds; otherwise lean
+            macros["weight"] = min(macros["weight"], comic["weight"]) + 0.5 * max(0.0, macros["muscle"] - 0.85)
             macros["proportions"] = 1.0
         for key, value in macros.items():
             mp.HOP.set_value(key, float(value), entity_reference=basemesh)
@@ -644,7 +677,8 @@ def build(spec: dict, output_dir: str, options: dict | None = None) -> dict:
             st["details"] = {"reason": "Spec says bald."}
         else:
             color = BL.HAIR_COLORS_SRGB.get(hair.get("color"), BL.HAIR_COLORS_SRGB["brown"])
-            obj = add_asset(st, "hair", "Hair", BL.hair_keywords(hair), color=color, exact_only=True)
+            cut = BL.HAIR_CUT_ASSETS.get((spec.get("face") or {}).get("hairCut") or "")
+            obj = add_asset(st, "hair", "Hair", BL.hair_keywords(hair), [cut] if cut else None, color=color, exact_only=True)
             details = {"wanted": hair}
             if obj is None:
                 head_bone = rig.data.bones.get("head") if rig else None
@@ -752,18 +786,21 @@ def build(spec: dict, output_dir: str, options: dict | None = None) -> dict:
             if hip and spine:  # a level waistline between the hip joint and the lower spine
                 waist_z = ((rig.matrix_world @ hip.head_local).z + (rig.matrix_world @ spine.head_local).z) / 2
 
+            # tops with some fit hang over the waistband
+            hem_z = waist_z - (0.05 if plan["fit"] > 0 else 0.0) if waist_z is not None else None
+
             def outfit_region(co, bone):
-                if plan["top"] and bone and bone.startswith("neck") and co.z < collar_z:
+                if plan["top"] and plan["collar"] and bone and bone.startswith("neck") and co.z < collar_z:
                     return "top"  # a low collar instead of a ragged cut at the neck
                 region = BL.bone_region(bone, plan)
                 if (waist_z is not None and region in ("top", "bottom") and plan["top"] and plan["bottom"]
                         and not bone.startswith(("upperarm", "lowerarm", "wrist", "shoulder", "clavicle"))):
-                    return "top" if co.z >= waist_z else "bottom"
+                    return "top" if co.z >= hem_z - 1e-4 else "bottom"
                 return region
 
             if plan["top"] or plan["bottom"]:
                 obj, counts = extract_helper(basemesh, rig, "helper-tights", "BT_Outfit",
-                                             outfit_region, 0.005)
+                                             outfit_region, 0.005, cuts=[z for z in (hem_z,) if z is not None], loose=plan["fit"], smooth_edges=True)
                 if obj is not None:
                     set_region_materials(obj, mats)
                     made.append({"object": obj.name, "faces": counts})

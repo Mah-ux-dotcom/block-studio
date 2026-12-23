@@ -15,7 +15,15 @@ async function pngSize(file:string):Promise<{w:number;h:number}|null>{
 }
 
 export interface DialogueLine { speaker: string; text: string; voice?: string; }
-interface LineFile { index:number; speaker:string; text:string; file:string; duration?:number; }
+interface LineFile { index:number; speaker:string; text:string; file:string; duration?:number; /** 1 = as spoken; children are raised */ pitch?:number; }
+/** Who is speaking, so a girl does not get the narrator's voice. */
+export interface SpeakerInfo { gender?:string; age?:number; }
+/** The configured voice for a speaker: a voice of the right gender when one is set, else the default. */
+export function voiceFor(who:SpeakerInfo|undefined,options:Record<string,string|undefined>={}):string{
+ return (who?.gender==="female"&&options.voiceFemale)||(who?.gender==="male"&&options.voiceMale)||options.voiceModel||options.voiceFemale||options.voiceMale||"";
+}
+/** Adult voices are all there is offline, so children are pitched up, the younger the higher. */
+export const pitchFor=(who?:SpeakerInfo)=>who?.age&&who.age<15?+(1+Math.min(0.24,(15-who.age)*0.028)).toFixed(3):1;
 
 // ---------------------------------------------------------------- Piper
 export function sanitizeLines(raw:unknown):DialogueLine[]{
@@ -37,20 +45,20 @@ async function synthesise(context:DriverContext){
  const lines=sanitizeLines(p.lines);
  const settings=await readIntegrationSettings();
  const exe=settings.piper.executablePath||"piper";
- const defaultVoice=settings.piper.options?.voiceModel||"";
+ const people=(p.speakers&&typeof p.speakers==="object"?p.speakers:{}) as Record<string,SpeakerInfo>;
  const voices=(p.voices&&typeof p.voices==="object"?p.voices:{}) as Record<string,string>;
  const lengthScale=Math.min(2,Math.max(0.5,Number(p.lengthScale)||1));
  const out=await ensureDir(path.join(context.workspace,"audio"));
  const results:LineFile[]=[];
  for(const [i,line] of lines.entries()){
   if(await context.isCancelled())throw new Error("Cancelled.");
-  const model=line.voice||voices[line.speaker]||defaultVoice;
+  const model=line.voice||voices[line.speaker]||voiceFor(people[line.speaker],settings.piper.options);
   if(!model)throw new Error("No Piper voice model configured. Set it under Studios & integrations → Piper → Voice model (.onnx).");
   if(!await exists(model))throw new Error("Piper voice model not found: "+model);
   const file=path.join(out,"line-"+String(i+1).padStart(3,"0")+".wav");
   const r=await runProcess(context,exe,["--model",model,"--output_file",file,"--length_scale",String(lengthScale)],{input:line.text+"\n",timeoutMs:5*60*1000,label:"Piper"});
   if(r.code!==0||!await exists(file))throw new Error("Piper failed on line "+(i+1)+": "+tail(r.stderr||r.stdout));
-  results.push({index:i+1,speaker:line.speaker,text:line.text,file});
+  results.push({index:i+1,speaker:line.speaker,text:line.text,file,pitch:pitchFor(people[line.speaker])});
   await context.log("Synthesised line "+(i+1)+"/"+lines.length+" ("+line.speaker+").");
  }
  await writeJson(path.join(out,"lines.json"),results);
@@ -102,7 +110,7 @@ async function assembleAudio(context:DriverContext){
  for(const l of lines)l.duration=await duration(context,l.file);
  const cues=buildTimeline(lines.map(l=>({speaker:l.speaker,text:l.text,duration:l.duration!})),gap);
  const inputs=lines.flatMap(l=>["-i",l.file]);
- const chains=lines.map((_,i)=>"["+i+":a]aresample=44100,aformat=channel_layouts=mono,apad=pad_dur="+(i<lines.length-1?gap:0)+"[a"+i+"]").join(";");
+ const chains=lines.map((_,i)=>"["+i+":a]aresample=44100,aformat=channel_layouts=mono,"+(lines[i].pitch&&lines[i].pitch!==1?"asetrate="+Math.round(44100*lines[i].pitch!)+",aresample=44100,atempo="+(1/lines[i].pitch!).toFixed(4)+",":"")+"apad=pad_dur="+(i<lines.length-1?gap:0)+"[a"+i+"]").join(";");
  const graph=chains+";"+lines.map((_,i)=>"[a"+i+"]").join("")+"concat=n="+lines.length+":v=0:a=1[out]";
  const wav=path.join(dir,"dialogue.wav");
  await ffmpeg(context,[...inputs,"-filter_complex",graph,"-map","[out]",wav],{label:"dialogue assembly"});
@@ -130,11 +138,14 @@ async function assembleAnimation(context:DriverContext,clipsPath:string){
  let subFile:string|null=null;
  if(burn&&captions==="words"&&size){await fs.writeFile(path.join(dir,"video.ass"),toAss(wordCaptions(edl.subtitles),size.w,size.h),"utf8");subFile="video.ass";}
  else if(burn&&captions!=="none")subFile="video.srt";
+ // background music: params.music, else the track set in the FFmpeg settings; it dips under the voices
+ const music=String(p.music??(await readIntegrationSettings()).ffmpeg.options?.musicPath??"");
+ if(music&&!await exists(music))throw new Error("Background music not found: "+music);
  const inputs=edl.clips.flatMap(c=>["-framerate",String(c.fps),"-start_number","1","-i",path.join(c.framesDir,"frame_%04d.png")]);
- const graph=muxGraph(edl.clips,hasDialogue?edl.clips.length:null,subFile,{glow:p.glow!==false,height:size?.h});
+ const graph=muxGraph(edl.clips,hasDialogue?edl.clips.length:null,subFile,{glow:p.glow!==false,height:size?.h,music:music?edl.clips.length+(hasDialogue?1:0):undefined,musicVolume:Number(p.musicVolume)||undefined});
  const outDir=await ensureDir(path.join(context.workspace,"video"));const out=path.join(outDir,"final.mp4");
  const fps=String(edl.clips[0].fps);
- await ffmpeg(context,[...inputs,...(hasDialogue?["-i",wav]:[]),"-filter_complex",graph,"-map","[vout]","-map","[ac]","-r",fps,
+ await ffmpeg(context,[...inputs,...(hasDialogue?["-i",wav]:[]),...(music?["-stream_loop","-1","-i",music]:[]),"-filter_complex",graph,"-map","[vout]","-map",music?"[mix]":"[ac]","-r",fps,
   "-c:v","libx264","-preset","medium","-crf","18","-pix_fmt","yuv420p","-c:a","aac","-b:a","160k","-movflags","+faststart",out],{cwd:dir,label:"animation assembly",timeoutMs:2*60*60*1000});
  const fin=path.join(await ensureDir(path.join(context.workspace,"final","blender")),"animation.mp4");await fs.copyFile(out,fin);
  await context.addOutputs("video",[fin,...(edl.subtitles.length?[path.join(dir,"video.srt")]:[])]);

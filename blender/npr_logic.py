@@ -176,30 +176,82 @@ def pen_lines(y, k):
     return np.clip(blur(np.maximum(fine, broad), 0.8 * k) * 1.7, 0, 1)
 
 
-def ink_manhwa(rgb, mask, black=0.07, knee=0.26, room_colour=0.62):
-    """Webtoon inks on a redrawn panel. The cast: pen lines thickened to black and near-blacks (hair,
-    dark cloth) made solid, while mid tones keep their hue. The room: calmer colour, so the cast leads."""
+def _widen(a, r):
+    """Grow bright areas by r pixels (a max filter, per axis)."""
+    out = a
+    for axis in (0, 1):
+        base = out
+        for d in range(1, int(r) + 1):
+            for s in (d, -d):
+                moved = np.roll(base, s, axis)
+                edge = [slice(None)] * base.ndim
+                edge[axis] = slice(0, d) if s > 0 else slice(-d, None)
+                moved[tuple(edge)] = 0
+                out = np.maximum(out, moved)
+    return out
+
+
+def weighted_lines(y, mask, k, contour=1.0, inner=0.75):
+    """Pen lines with weight. The drawing's own lines, never a traced outline: those along the figure's
+    silhouette swell, most on the shadow side, and lines inside the form stay thin."""
+    lines = pen_lines(y, k)
+    m = np.clip(mask, 0, 1).astype(np.float32)
+    near = blur(m, 7.0 * k)
+    rim = smoothstep(0.93, 0.72, near) * (m > 0.05)          # a band along the silhouette
+    level = blur(y * m, 9.0 * k) / np.maximum(blur(m, 9.0 * k), 0.05)
+    shadow = smoothstep(0.75, 0.3, level)
+    thin, thick = _widen(lines, max(1, round(1.2 * k))), _widen(lines, max(1, round(2.6 * k)))
+    swell = np.clip(rim * contour * (0.45 + 0.55 * shadow), 0, 1)
+    heavy = np.where(shadow > 0.5, thick, thin)
+    return np.clip(lines * (inner + (1 - inner) * rim) + (heavy - lines) * swell, 0, 1)
+
+
+def deepen_lines(y, mask, k, contour=1.0, inner=0.8):
+    """How much to darken each pixel (0..1) so a drawing reads as inked. Inside the form every line is
+    deepened by its own contrast, so tapers and hairlines survive; only silhouette lines gain width."""
+    k = max(k, 0.6)                                          # small panels still have lines to find
+    detail = np.maximum(blur(y, 2.4 * k) - y, 0) / np.maximum(y, 0.08)
+    own = np.clip(1.5 * inner * detail, 0, 0.85)
+    m = np.clip(mask, 0, 1).astype(np.float32)
+    rim = smoothstep(0.9, 0.62, blur(m, 5.0 * k)) * (m > 0.05)
+    level = blur(y * m, 9.0 * k) / np.maximum(blur(m, 9.0 * k), 0.05)
+    shadow = smoothstep(0.75, 0.3, level)
+    edge = rim * contour * (0.35 + 0.5 * shadow) * smoothstep(0.02, 0.10, blur(y, 3.5 * k) - y)
+    return np.maximum(own, np.clip(edge, 0, 1))
+
+
+def ink_manhwa(rgb, mask, ink=None):
+    """Webtoon inks on a redrawn panel. The cast: pen lines deepened (deepen_lines) and near-blacks (hair,
+    dark cloth) made solid between their strands, while mid tones keep their hue. The room: calmer colour, so the cast leads.
+    ink: the art direction's settings (artDirections.json)."""
+    ink = {"line": 1.0, "black": 0.07, "room": 0.62, "saturation": 1.0, "contour": 1.0, "inner": 0.8, **(ink or {})}
+    black, knee = ink["black"], ink["black"] + 0.12
     k = _scale(mask.shape)
     y = luminance(rgb)
     t = np.clip((y - black) / (knee - black), 0, 1)
     target = np.where(y < knee, knee * t * t * (3 - 2 * t), y)
+    strands = smoothstep(0.004, 0.02, np.abs(y - blur(y, 3.0 * k))) * 0.8          # strands and folds stay readable in blacks
+    target = target + (y - target) * strands
     gain = np.where(y > 1e-4, target / np.maximum(y, 1e-4), 0)
     # dark but coloured areas (brown or red hair, navy cloth) keep their hue instead of turning black
     top = blur(rgb.max(axis=2), 2.0 * k)
     hue = smoothstep(0.35, 0.65, (top - blur(rgb.min(axis=2), 2.0 * k)) / np.maximum(top, 0.05)) * smoothstep(0.06, 0.14, top) * smoothstep(0.4, 0.25, y)
     gain = gain + (np.maximum(gain, 1.25) - gain) * hue
-    cast = np.clip(rgb * gain[..., None], 0, 1) * (1 - (0.92 - 0.5 * hue) * pen_lines(y, k))[..., None]
+    cast = np.clip(rgb * gain[..., None], 0, 1) * (1 - ink["line"] * (0.92 - 0.5 * hue) * deepen_lines(y, mask, k, ink["contour"], ink["inner"]))[..., None]
+    own = luminance(cast)[..., None]
+    cast = np.clip(own + (cast - own) * ink["saturation"], 0, 1)
     grey = y[..., None]
-    room = np.clip(grey + (rgb - grey) * room_colour, 0, 1)
+    room = np.clip(grey + (rgb - grey) * ink["room"], 0, 1)
     m = np.clip(mask, 0, 1)[..., None]
     return (room * (1 - m) + cast * m).astype(np.float32)
 
 
-def ink_redraw(rgb, room, mask, core=None):
+def ink_redraw(rgb, room, mask, core=None, ink=None):
     """Ink plan (see manga_levels) from a redrawn colour panel. The cast: pen lines and dark areas solid
     black, deep shadow hatched, mid tones dotted, lit skin and light cloth paper white. Everything
     outside the cast mask is `room`, Blender's own ink plan of the location. core: the exact 3D outline;
     between it and the (grown) mask only solid ink counts, so hair can stray without a halo of tone."""
+    ink = {"line": 1.0, "black": 0.27, "tone": 0.66, "hatch": 0.44, "contour": 1.0, "inner": 0.9, **(ink or {})}
     k = _scale(mask.shape)
     y = luminance(rgb)
     inside = mask > 0.5
@@ -207,12 +259,12 @@ def ink_redraw(rgb, room, mask, core=None):
     v = np.clip(y / max(ref, 0.35), 0, 1)
     flat = blur(v, 2.2 * k)                                   # tone areas without pen lines and noise
     plan = np.full(v.shape, WHITE, dtype=np.float32)
-    plan[flat < 0.66] = TONE
-    plan[flat < 0.44] = HATCH
+    plan[flat < ink["tone"]] = TONE
+    plan[flat < ink["hatch"]] = HATCH
     plan = clean_levels(plan, 1.6 * k)
     local = blur(v, 5.0 * k)
-    plan[(pen_lines(v, k) > 0.5) & (v < 0.85)] = BLACK         # pen lines: darker than what is around them
-    dark = v < 0.27
+    plan[(weighted_lines(v, mask, k, ink["contour"], ink["inner"]) > 1 - 0.5 * ink["line"]) & (v < 0.85)] = BLACK         # pen lines: darker than what is around them
+    dark = v < ink["black"]
     plan[dark] = BLACK
     plan[(blur(dark.astype(np.float32), 3.0 * k) > 0.45) & (v - local > 0.05)] = WHITE   # sheen in black hair
     if core is not None:

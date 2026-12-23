@@ -1,0 +1,16 @@
+{
+ "note": "Shot types the main benchmark leaves out. Run with ARTBENCH=artbench-shots.json.",
+ "cast": [
+  {"id": "a0000000-0000-4000-8000-000000000001", "name": "Jin", "description": "a 27 year old lean tall man with short black hair, a white shirt and black trousers"},
+  {"id": "a0000000-0000-4000-8000-000000000002", "name": "Hana", "description": "a 25 year old woman with long brown hair, a red jacket and blue jeans"}
+ ],
+ "scenes": [
+  { "characters": [{"name": "Jin"}, {"name": "Hana"}], "shots": [
+   {"case": "over the shoulder", "shot": "over", "target": 1, "yaw": 20, "expression": "holding_back"},
+   {"case": "extreme close-up", "shot": "extreme", "target": 0, "yaw": 24, "expression": "shock"},
+   {"case": "high angle", "shot": "close", "target": 0, "yaw": -40, "angle": "high", "expression": "exhaustion"},
+   {"case": "arms crossed", "shot": "medium", "target": 0, "yaw": -28, "pose": "arms_crossed", "expression": "smirk"}
+  ] }
+ ],
+ "preset": "cafe", "timeOfDay": "dusk"
+}

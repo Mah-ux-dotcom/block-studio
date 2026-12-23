@@ -6,6 +6,7 @@ import path from "node:path";
 import fs from "node:fs/promises";
 import { dataRoot, ensureDir, exists, readJson } from "../jobs/workspace";
 import { cutsceneLuau } from "./robloxCutscene";
+import { feelingAfter } from "./storyPlan";
 import { estimateTimeline, sliceTimeline, type Cue } from "./animationPlan";
 
 import { luauString } from "./luau";
@@ -92,7 +93,8 @@ async function buildCutscene(context:DriverContext){
  const indices=Array.isArray(p.cues)?(p.cues as unknown[]).map(Number).filter(Number.isFinite):undefined;
  const slice=sliceTimeline(all,indices);
  const sceneName=String(p.sceneName||"Scene"+(context.stepIndex+1));
- const code=cutsceneLuau({sceneName,location:String(p.location||"street"),timeOfDay:String(p.timeOfDay||"day"),characters,cues:slice?.cues||[],intro:Number(p.intro??3),outro:Number(p.outro??2)});
+ const code=cutsceneLuau({sceneName,location:String(p.location||"street"),timeOfDay:String(p.timeOfDay||"day"),characters,cues:slice?.cues||[],intro:Number(p.intro??1.2),outro:Number(p.outro??1.5),order:Number(p.order)||undefined,
+  mood:slice?feelingAfter(all.filter(c=>c.end<=slice.from+0.001),characters.map(c=>c.name)):undefined,voiceId:String(p.voiceId||""),musicId:String(p.musicId||""),voiceFrom:slice?.from??0});
  const dir=await ensureDir(path.join(context.workspace,"roblox"));
  const file=path.join(dir,sceneName.replace(/[^\w-]/g,"_")+".luau");
  await fs.writeFile(file,code,"utf8");
@@ -101,7 +103,7 @@ async function buildCutscene(context:DriverContext){
  await context.log("Cutscene Luau written to "+file+" ("+code.length+" characters). Paste it into Studio's command bar if the MCP connection is not available.");
  if(p.run===false)return;
  await withStudio(context,async c=>{await runLuau(context,c,code);});
- await context.log("Scene built in Roblox Studio. Press Play (F5) and record the screen; then add that recording with video.assemble params.video for the Roblox-rendered cut.");
+ await context.log("Scene built in Roblox Studio. Press Play (F5) and record the screen. For the voices, upload audio/dialogue.wav to Roblox once and paste its asset id into the VoiceId attribute of each BlockTales scene model. Then add that recording with video.assemble params.video for the Roblox-rendered cut.");
 }
 
 registerIntegrationDriver("robloxStudio",{async execute(context){

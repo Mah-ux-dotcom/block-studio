@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import { castCrop, castRedrawWorkflow, characterPrompt, characterTags, comboOptions, expressionFor, wrongEyes, panelPrompt, pickFastLora, pickModel, redrawQuality, redrawWorkflow, workingSize } from "./comfyPlan";
+import { castCrop, castRedrawWorkflow, characterPrompt, characterTags, comboOptions, expressionNameFor, headCrop, artDirection, ART_DIRECTIONS, wrongEyes, panelPrompt, pickFastLora, pickModel, redrawQuality, redrawWorkflow, workingSize } from "./comfyPlan";
 import { ComfyClient, pngSize } from "./comfyClient";
 import { compatibleControlNets } from "./handoffDrivers";
 // @ts-expect-error plain JS test helper
@@ -13,7 +13,7 @@ const hana={gender:"female" as const,age:18,hair:{length:"long" as const,style:"
 
 test("character tags read like an anime model expects",()=>{
  assert.equal(characterTags(hana),"1girl, (brown hair:1.25), long hair, (dark brown eyes:1.3), light skin, (white blouse:1.15), (blue skirt:1.15)");
- assert.equal(characterTags({...hana,gender:"male",age:30,hair:{length:"bald",style:"straight",color:"black"},clothing:[],skinTone:"medium",facialHair:"beard"}),"1boy, mature male, bald, (dark brown eyes:1.3), beard");
+ assert.equal(characterTags({...hana,gender:"male",age:30,hair:{length:"bald",style:"straight",color:"black"},clothing:[],skinTone:"medium",facialHair:"beard"}),"1boy, young adult man, bald, (dark brown eyes:1.3), beard");
  assert.match(characterTags({...hana,description:"a girl with green eyes"}),/\(green eyes:1\.2\)/);
 });
 
@@ -32,9 +32,9 @@ test("panel prompt: style, shot, the visible characters and the place",()=>{
 test("a character is prompted alone: only their looks, and the acting of their own line",()=>{
  const panel={shot:"close",heads:[{name:"Hana"},{name:"Jin"}],line:{speaker:"Jin",text:"Stop!"}};
  const jin=characterPrompt("manhwa",panel,"Jin","1boy, black hair"),h=characterPrompt("manhwa",panel,"Hana","1girl, red jacket");
- assert.match(jin.positive,/^1boy, black hair, solo, close-up/);assert.doesNotMatch(jin.positive,/red jacket/);
- assert.match(jin.positive,/intense/);assert.match(h.positive,/calm/);
- assert.match(expressionFor("You came?"),/questioning/);
+ assert.match(jin.positive,/1boy, black hair, solo/);assert.match(jin.positive,/close-up/);assert.doesNotMatch(jin.positive,/red jacket/);
+ assert.match(jin.positive,/angry/);assert.match(h.positive,/calm/);
+ assert.equal(expressionNameFor("You came?"),"questioning");
  assert.match(wrongEyes("1girl, (dark brown eyes:1.3)"),/red eyes/);assert.doesNotMatch(wrongEyes("(green eyes:1.2)"),/green/);
 });
 
@@ -75,6 +75,10 @@ test("each character gets a crop and a masked pass; the room is never redrawn",(
  assert.deepEqual(w["16"].inputs.images,["c2_paste",0]);
  assert.equal(w.c1_pos.inputs.text,"a.png");assert.equal(w.c2_pos.inputs.text,"b.png");
  for(const n of Object.values(w))for(const v of Object.values(n.inputs))if(Array.isArray(v))assert.ok(w[v[0] as string],"dangling "+v[0]);
+ // a whole figure keeps to Blender's lines harder and longer than a close-up does
+ const strict=castRedrawWorkflow({...o,passes:o.passes.map((p,n)=>n?p:{...p,tight:true})});
+ const [full,close]=[strict.c1_control.inputs,strict.c2_control.inputs] as Record<string,number>[];
+ assert.ok(full.strength>close.strength);assert.ok(full.end_percent>close.end_percent);
  const plain=castRedrawWorkflow({...o,lora:null,controlnet:null});
  assert.deepEqual(plain.c1_sample.inputs.model,["1",0]);assert.equal(plain["8"],undefined);assert.equal(plain.c1_sample.inputs.scheduler,"karras");
 });
@@ -118,4 +122,26 @@ test("ComfyUI client: clear errors when the server is missing or refuses",async(
  await assert.rejects(new ComfyClient("http://127.0.0.1:9",2000).ping(),/Cannot reach ComfyUI/);
  const fake=await startFakeComfy({failPrompt:true});
  try{await assert.rejects(new ComfyClient(fake.url).queue({}),/answered 400/);}finally{fake.server.close();}
+});
+
+test("staged acting reaches the prompt; a turned back has no face words and a face pass has no clothes",()=>{
+ const panel={shot:"close",heads:[{name:"Jin",view:"profile"},{name:"Rok",view:"back"}],acting:{Jin:{expression:"smirk"},Rok:{expression:"anger",pose:"back_tense"}}};
+ const tags="1boy, (black hair:1.25), short hair, (dark brown eyes:1.3), (white shirt:1.15)";
+ const jin=characterPrompt("manhwa",panel,"Jin",tags,"",undefined,"body","aquiline nose");
+ assert.match(jin.positive,/smirk/);assert.match(jin.positive,/profile/);assert.match(jin.positive,/aquiline nose/);
+ const rok=characterPrompt("manhwa",panel,"Rok",tags,"",undefined,"body","aquiline nose");
+ assert.match(rok.positive,/from behind/);assert.match(rok.positive,/tensed back/);assert.doesNotMatch(rok.positive,/aquiline|angry/);
+ assert.doesNotMatch(characterPrompt("manhwa",panel,"Jin",tags,"",undefined,"head").positive,/white shirt/);
+});
+
+test("lines choose expressions from their words, and every chosen one exists in the catalogue",()=>{
+ const cases:[string,string][]=[["",'calm'],["Hahaha!","laugh"],["She is gone.","sadness"],["Last chance.","intimidating"],["What?!","shock"],["Get out!","anger"],["I... know.","holding_back"],["Fine.","speaking"]];
+ for(const [t,e] of cases){assert.equal(expressionNameFor(t),e,t);assert.match(characterPrompt("manga",{line:{speaker:"A",text:t}},"A","1boy").positive,/, .+/);}
+});
+
+test("art directions only apply to their own mode, and heads too small to draw are skipped",()=>{
+ assert.equal(artDirection("manhwa","soft_drama"),"soft_drama");assert.equal(artDirection("manga","soft_drama"),"seinen_ink");assert.equal(artDirection("manhwa","nope"),"action_ink");
+ for(const [k,d] of Object.entries(ART_DIRECTIONS))assert.ok(d.positive&&d.negative&&d.ink&&d.light,k);
+ assert.equal(headCrop({x:0.5,y:0.5,size:0.02},1080,1350),null);
+ const c=headCrop({x:0.9,y:0.1,size:0.3},1080,1350)!;assert.ok(c.x+c.width<=1080&&c.y>=0&&c.width===c.height);
 });

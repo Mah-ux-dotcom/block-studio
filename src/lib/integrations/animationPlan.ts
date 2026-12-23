@@ -70,7 +70,7 @@ export function wordCaptions(cues: Cue[]): { start: number; end: number; text: s
   let t = c.start;
   words.forEach((w, i) => {
    const d = (c.end - c.start) * weights[i] / total;
-   out.push({ start: +t.toFixed(3), end: +(t + d).toFixed(3), text: w });
+   out.push({ start: +t.toFixed(3), end: +(t + d).toFixed(3), text: w.replace(/[.,;:]+$/, "") });
    t += d;
   });
  }
@@ -83,15 +83,15 @@ function assTime(t: number) {
  return `${h}:${String(m).padStart(2, "0")}:${String(s).padStart(2, "0")}.${String(c).padStart(2, "0")}`;
 }
 
-/** ASS subtitles: big bold white words with a thick black outline, centred low in the frame. */
+/** ASS subtitles: bold white words with a thick black outline, a little under the middle of the frame. */
 export function toAss(words: { start: number; end: number; text: string }[], width: number, height: number) {
- const size = Math.round(Math.min(width, height) * 0.15);
+ const size = Math.round(Math.min(width, height) * 0.105);
  const esc = (t: string) => t.replace(/[{}]/g, "").replace(/\\/g, "");
  return [
   "[Script Info]", "ScriptType: v4.00+", `PlayResX: ${width}`, `PlayResY: ${height}`, "WrapStyle: 2", "",
   "[V4+ Styles]",
   "Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding",
-  `Style: Word,Arial Black,${size},&H00FFFFFF,&H00FFFFFF,&H00000000,&H64000000,-1,0,0,0,100,100,0,0,1,${Math.max(2, Math.round(size * 0.09))},${Math.max(1, Math.round(size * 0.05))},2,20,20,${Math.round(height * 0.36)},1`,
+  `Style: Word,Segoe UI Black,${size},&H00FFFFFF,&H00FFFFFF,&H00000000,&H64000000,-1,0,0,0,100,100,0,0,1,${Math.max(2, Math.round(size * 0.09))},${Math.max(1, Math.round(size * 0.05))},2,20,20,${Math.round(height * 0.385)},1`,
   "", "[Events]", "Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text",
   ...words.map(w => `Dialogue: 0,${assTime(w.start)},${assTime(w.end)},Word,,0,0,0,,{\\fad(40,0)}${esc(w.text)}`),
   "",
@@ -104,7 +104,7 @@ export function toAss(words: { start: number; end: number; text: string }[], wid
  * delayed by the clip's intro and padded or cut to the clip's length; clips play back to back.
  */
 export function muxGraph(clips: { length: number; audioOffset: number; audio: { from: number; to: number } | null }[], audioInput: number | null, subtitles: string | null,
- look: { glow?: boolean; height?: number } = {}) {
+ look: { glow?: boolean; height?: number; music?: number; musicVolume?: number } = {}) {
  const parts: string[] = [];
  clips.forEach((c, k) => {
   parts.push(`[${k}:v]setpts=PTS-STARTPTS,format=yuv420p[v${k}]`);
@@ -123,8 +123,12 @@ export function muxGraph(clips: { length: number; audioOffset: number; audio: { 
   // warm, saturated grade with a soft bloom on the bright parts (screen-blended blur), as in
   // short-form Roblox story videos
   const sigma = Math.max(4, Math.round((look.height || 720) * 0.012));
-  parts.push(`[vc]format=gbrp,split[gb][gs];[gs]curves=all='0/0 0.62/0 1/1',gblur=sigma=${sigma}[gg];[gb][gg]blend=all_mode=screen:all_opacity=0.55,eq=saturation=1.18:contrast=1.04,colorbalance=rs=0.03:gs=0.01:bs=-0.04,format=yuv420p[vl]`);
+  parts.push(`[vc]format=gbrp,split[gb][gs];[gs]curves=all='0/0 0.62/0 1/1',gblur=sigma=${sigma}[gg];[gb][gg]blend=all_mode=screen:all_opacity=0.55,eq=saturation=1.16:contrast=1.07:brightness=0.015,colorbalance=rs=0.03:gs=0.01:bs=-0.04,vignette=angle=PI/5.4,format=yuv420p[vl]`);
   v = "vl";
+ }
+ if (look.music !== undefined) {
+  parts.push(`[ac]asplit[voice][key]`, `[${look.music}:a]aresample=44100,aformat=channel_layouts=stereo,volume=${look.musicVolume ?? 0.22}[bed]`,
+   "[bed][key]sidechaincompress=threshold=0.02:ratio=5:attack=30:release=450[ducked]", "[voice][ducked]amix=inputs=2:duration=first:normalize=0,alimiter=limit=0.95[mix]");
  }
  if (!subtitles) parts.push(`[${v}]null[vout]`);
  else if (subtitles.endsWith(".ass")) parts.push(`[${v}]subtitles=${subtitles}[vout]`);

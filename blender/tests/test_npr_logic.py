@@ -99,15 +99,25 @@ class NprTests(unittest.TestCase):
         mask[:, :100] = 1
         return rgb, mask
 
-    def test_manhwa_ink_thickens_lines_and_keeps_colour(self):
+    def test_manhwa_ink_deepens_lines_and_keeps_colour(self):
         rgb, mask = self.redrawn()
         out = N.ink_manhwa(rgb, mask)
-        self.assertLess(out[60, 50].max(), 0.15)                      # the pen line is black now
+        self.assertLess(out[60, 50].max(), rgb[60, 50].max() * 0.8)   # the pen line is clearly deeper, not a black blot
         np.testing.assert_allclose(out[100, 50], rgb[100, 50], atol=0.03)   # skin is untouched
         self.assertLess(out[10, 20].max(), 0.03)                      # black hair is solid
         self.assertGreater(out[10, 75, 0], out[10, 75, 2] * 2)        # brown hair is still brown
         self.assertGreater(out[10, 75, 0], 0.15)
         self.assertLess(np.ptp(out[60, 180]), np.ptp(rgb[60, 180]))   # the room is calmer
+
+    def test_silhouette_lines_are_heavier_than_inner_lines(self):
+        y = np.full((1280, 400), 0.8, dtype=np.float32)
+        mask = np.zeros_like(y); mask[:, 100:300] = 1
+        y[:, 103:105] = 0.1; y[:, 199:201] = 0.1; y[:, 296:298] = 0.1
+        y[:, 230:296] *= 0.45                                       # shadow on the right
+        w = N.weighted_lines(y, mask, 1.0)[640]
+        self.assertGreater(w[90:125].sum(), w[185:215].sum())       # contour over inner line
+        self.assertEqual(w[:90].max(), 0)                           # nothing invented outside
+        self.assertEqual(w[140:180].max(), 0)                       # nor where nothing was drawn
 
     def test_manga_ink_plan_from_a_redraw(self):
         rgb, mask = self.redrawn()

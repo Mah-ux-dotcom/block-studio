@@ -9,11 +9,15 @@
  * `notes`, so the plan can be checked before anything runs.
  */
 import { characterTags } from "../integrations/comfyPlan";
+import { comicShot, cuesByName, lineExpression, type Cue, type PlannedShot } from "./acting";
+import { isNarration, wantsNarration } from "../integrations/storyPlan";
+import { faceTags } from "../characters/faceProfile";
 import { parseCharacterSpec, type CharacterSpec } from "../characters/characterSpec";
 import type { IntegrationId, WorkspaceMode } from "../types";
 import type { StepInput } from "./planner";
 
 export const LOCATION_WORDS:[string,RegExp][]=[
+ ["neighborhood",/\b(neighbou?rhood|suburbs?|front yard|back ?yard|driveway|(?:his|her|their|my|the) house|(?:walk|walks|walked|way|went|go|goes|going|ran|run|runs) home)\b/],
  ["hallway",/\b(hallway|corridor|lockers?)\b/],
  ["classroom",/\b(classroom|class ?room|lesson|blackboard|school)\b/],
  ["cafe",/\b(caf[eé]|coffee ?shop|coffeehouse|bistro|bakery)\b/],
@@ -33,7 +37,9 @@ const NOT_NAMES=new Set(["The","A","An","In","At","On","Then","Later","She","He"
  "My","Your","Panel","Page","Chapter","Episode","Manga","Manhwa","Roblox","Blender","Krita","Clip","Studio","Piper","FFmpeg","Both","Everyone",
  "Nobody","Someone","One","Two","Three","Hello","Hi","Hey","Yes","No","Okay","Ok","Please","Thanks","Thank","Oh","Wow","Good","Sorry","What","Why","How","Where","Who"]);
 
-export interface DirectedScene{preset:string;timeOfDay:"day"|"dusk"|"night";characters:string[];lines:{speaker:string;text:string}[];text:string}
+export interface DirectedScene{preset:string;timeOfDay:"day"|"dusk"|"night";characters:string[];lines:{speaker:string;text:string}[];text:string;
+ /** Story beats in order (comics): lines and actions with the acting written around them. */
+ beats?:{at:number;name:string;cue:Cue;line?:{speaker:string;text:string}}[]}
 export interface DirectorResult{
  summary:string;
  newCharacters:CharacterSpec[];
@@ -158,8 +164,9 @@ export function direct(input:{prompt:string;mode:WorkspaceMode;allowed:Integrati
  const PLURAL=/\b(they|both|together|the two|everyone|the group|the friends)\b/i;
  for(const sent of sentences(prompt)){
   const at=prompt.indexOf(sent,offset);offset=at>=0?at+sent.length:offset;
-  const where=locationOf(sent.replace(QUOTE," "));
+  let where=locationOf(sent.replace(QUOTE," "));
   let scene=scenes[scenes.length-1];
+  if(where==="street"&&scene?.preset==="neighborhood")where=null; // the road outside the houses is the same set
   if(where&&(!scene||scene.preset!==where)){
    const prev=scene;
    scene={preset:where,timeOfDay:"day",characters:[],lines:[],text:""};scenes.push(scene);starts.push(Math.max(0,at));
@@ -176,7 +183,36 @@ export function direct(input:{prompt:string;mode:WorkspaceMode;allowed:Integrati
   let k=0;for(let i=0;i<starts.length;i++)if(starts[i]<=l.at)k=i;
   const sc=scenes[k];const sp=byName(l.speaker)?.name||l.speaker;
   sc.lines.push({speaker:sp,text:l.text});
+  (sc.beats||=[]).push({at:l.at,name:sp,cue:{},line:{speaker:sp,text:l.text}});
   if(!sc.characters.includes(sp))sc.characters.push(sp);
+ }
+ // acting written into the story: "Jin smirks", "she crosses her arms"
+ if(scenes.length){let from=0;const names=characters.map(c=>c.name);
+  for(const sent of sentences(prompt)){
+   const at=Math.max(0,prompt.indexOf(sent,from));from=at+sent.length;
+   let k=0;for(let i=0;i<starts.length;i++)if(starts[i]<=at)k=i;
+   const sc=scenes[k];const beats=(sc.beats||=[]);
+   for(const [name,cue] of Object.entries(cuesByName(sent.replace(QUOTE," "),names))){
+    const spoken=beats.find(b=>b.line&&b.name===name&&b.at>=at&&b.at<=from);
+    if(spoken)spoken.cue=cue;else beats.push({at,name,cue});
+   }
+  }
+  for(const sc of scenes)sc.beats?.sort((a,b)=>a.at-b.at);
+ }
+ // a told story: every sentence that is not dialogue is read by the narrator, in the order it is written
+ if(mode==="roblox"&&scenes.length&&characters.length&&wantsNarration(prompt)){
+  let from=0,told=0;const spoken=findDialogue(prompt,characters.map(c=>c.name));
+  const placed=scenes.map(()=>[] as {at:number;line:{speaker:string;text:string}}[]);
+  const sceneAt=(at:number)=>{let k=0;for(let i=0;i<starts.length;i++)if(starts[i]<=at)k=i;return k;};
+  for(const l of spoken)placed[sceneAt(l.at)].push({at:l.at,line:{speaker:byName(l.speaker)?.name||l.speaker,text:l.text}});
+  for(const sent of sentences(prompt)){
+   const at=Math.max(0,prompt.indexOf(sent,from));from=at+sent.length;
+   if(isNarration(sent)){told++;placed[sceneAt(at)].push({at,line:{speaker:"Narrator",text:sent.replace(/\s+/g," ").trim()}});}
+  }
+  if(told){
+   scenes.forEach((sc,i)=>{sc.lines=placed[i].sort((a,b)=>a.at-b.at).map(p=>p.line);});
+   notes.push("Told by a narrator: "+told+" sentence(s) read as voice-over"+(spoken.length?", with "+spoken.length+" spoken line(s)":"")+". Write \"no narrator\" for dialogue only.");
+  }
  }
  // text before the first location (introductions, opening lines) belongs to the first scene
  if(scenes.length){
@@ -200,6 +236,8 @@ export function direct(input:{prompt:string;mode:WorkspaceMode;allowed:Integrati
  const comic=mode==="manga"||mode==="manhwa";
  const roblox=mode==="roblox";
  const allLines=scenes.length?scenes.flatMap(s=>s.lines):lines;
+ const told=roblox&&allLines.some(l=>l.speaker==="Narrator");
+ const speakerInfo=()=>Object.fromEntries(characters.map(c=>{const sp=[...input.saved,...newCharacters].find(x=>x.id===c.id);return [c.name,{gender:sp?.gender,age:sp?.age}];}));
  let cue=0;const sceneCues=scenes.map(sc=>sc.lines.map(()=>++cue));
  const castOf=(sc:DirectedScene)=>sc.characters.map(n=>byName(n)).filter((c):c is {name:string;id:string;isNew:boolean}=>!!c);
  if(!has("blender"))notes.push("Blender is not enabled in this mode, so no characters, locations or renders can be made.");
@@ -210,11 +248,25 @@ export function direct(input:{prompt:string;mode:WorkspaceMode;allowed:Integrati
   }
   scenes.forEach((sc,i)=>{
    const cast=castOf(sc);
-   const shots:{shot:string;target:number|null;yaw:number;angle?:string;line?:{speaker:string;text:string}}[]=[];
+   const shots:PlannedShot[]=[];
    if(cast.length)shots.push({shot:"wide",target:null,yaw:0});
-   if(sc.lines.length){
-    sc.lines.slice(0,12).forEach((l,k)=>{const t=Math.max(0,cast.findIndex(c=>c.name===l.speaker));// comics: three-quarter views and, on every other line, a low angle, instead of passport-photo fronts
-     shots.push({shot:k%3===2?"medium":"close",target:t,yaw:comic?(k%2?-32:32):(k%2?-15:15),...(comic&&k%2?{angle:"low"}:{}),line:l});});
+   if(comic&&sc.beats?.length&&cast.length){
+    // one panel per line, plus one per bodily action; a feeling set by an action carries into the next line
+    const mood:Record<string,Cue>={};let k=0;
+    for(const beat of sc.beats.slice(0,14)){
+     const target=cast.findIndex(c=>c.name===beat.name);if(target<0)continue;
+     const cue:Cue={...mood[beat.name],...beat.cue};
+     if(beat.line){
+      const expression=lineExpression(cue,beat.line.text);const frame=comicShot(k++,expression,cast.length);
+      shots.push({...frame,target,expression,...(cue.pose?{pose:cue.pose}:{}),...(cue.turned?{turn:150,shot:"medium"}:{}),line:beat.line});
+      mood[beat.name]={...(cue.pose&&!cue.turned?{pose:cue.pose}:{})};
+     }else{
+      mood[beat.name]=cue;
+      if(beat.cue.pose)shots.push({shot:beat.cue.turned?"medium":"full",target,yaw:beat.cue.turned?0:28,angle:"low",pose:beat.cue.pose,...(beat.cue.turned?{turn:180}:{}),...(cue.expression?{expression:cue.expression}:{})});
+     }
+    }
+   }else if(sc.lines.length){
+    sc.lines.slice(0,12).forEach((l,k)=>{const t=Math.max(0,cast.findIndex(c=>c.name===l.speaker));shots.push({shot:k%3===2?"medium":"close",target:t,yaw:k%2?-15:15,line:l});});
    }else{
     cast.slice(0,3).forEach((_,t)=>shots.push({shot:"medium",target:t,yaw:t%2?-20:20}));
     if(cast.length)shots.push({shot:"close",target:0,yaw:10});
@@ -227,8 +279,9 @@ export function direct(input:{prompt:string;mode:WorkspaceMode;allowed:Integrati
   if(input.redraw&&has("krita")&&has("blender")){
    const specs=[...input.saved,...newCharacters];
    const tagsOf=(id:string)=>{const sp=specs.find(x=>x.id===id);return sp?characterTags(sp):"";};
+   const faceOf=(id:string)=>{const sp=specs.find(x=>x.id===id);return sp?faceTags(sp):"";};
    steps.push({action:"krita.redraw",title:"Redraw the panels in Krita's AI engine (guided by Blender's line art)",
-    params:{layout:mode,characters:characters.map(c=>({name:c.name,tags:tagsOf(c.id)}))}});
+    params:{layout:mode,characters:characters.map(c=>({name:c.name,tags:tagsOf(c.id),face:faceOf(c.id)}))}});
   }
   if(has("blender"))steps.push({action:"pages.compose",title:mode==="manhwa"?"Compose the manhwa strip in Blender (balloons + lettering)":"Compose manga pages in Blender (screentone, balloons, lettering)",params:{layout:mode}});
   else if(has("ffmpeg"))steps.push({action:"pages.assemble",title:mode==="manhwa"?"Assemble vertical strip":"Assemble manga pages",params:{layout:mode}});
@@ -236,8 +289,8 @@ export function direct(input:{prompt:string;mode:WorkspaceMode;allowed:Integrati
   if(has("clipStudioPaint"))steps.push({action:"handoff.prepare",title:"Prepare Clip Studio Paint pages (layered PSD)",params:{launch:false}});
  }
  if(allLines.length&&has("piper")){
-  steps.push({action:"tts.lines",title:"Voice "+allLines.length+" line(s) with Piper",params:{lines:allLines}});
-  if(has("ffmpeg"))steps.push({action:"audio.assemble",title:"Assemble dialogue track and subtitles",params:{gapSeconds:0.4}});
+  steps.push({action:"tts.lines",title:"Voice "+allLines.length+" line(s) with Piper",params:{lines:allLines,...(roblox?{speakers:speakerInfo(),lengthScale:told?0.94:1}:{})}});
+  if(has("ffmpeg"))steps.push({action:"audio.assemble",title:"Assemble dialogue track and subtitles",params:{gapSeconds:told?0.18:0.4}});
  }else if(allLines.length&&!comic)notes.push("Dialogue found but Piper is not enabled for this mode, so no voices are planned.");
  if(roblox&&scenes.length){
   const animated:number[]=[];

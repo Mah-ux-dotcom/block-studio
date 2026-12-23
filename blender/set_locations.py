@@ -250,8 +250,93 @@ def park(k, night):
                       {"pos": (1.8, -11, 1.7), "lens": 32}, False)
 
 
+def _prism(k, name, loc, w, d, h, mat):
+    """A gable roof: ridge along x."""
+    import bpy  # type: ignore
+    me = bpy.data.meshes.new(name)
+    x, y = w / 2, d / 2
+    me.from_pydata([(-x, -y, 0), (x, -y, 0), (x, y, 0), (-x, y, 0), (-x, 0, h), (x, 0, h)], [],
+                   [(3, 2, 1, 0), (0, 1, 5, 4), (2, 3, 4, 5), (0, 4, 3), (1, 2, 5)])
+    me.materials.append(k.m.get(mat))
+    obj = bpy.data.objects.new(name, me)
+    k.coll.objects.link(obj)
+    obj.location = loc
+    return obj
+
+
+def house(k, x, y, night, wall, trim, door):
+    """A two-floor toy house facing -Y, with a porch, shuttered windows and flower boxes."""
+    w, d, h = 7.4, 5.0, 5.4
+    k.box("House", (x, y + d / 2, h / 2), (w, d, h), "plastic:" + wall)
+    for i in range(12):  # siding
+        k.box("Siding", (x, y - 0.01, 0.4 + i * 0.44), (w, 0.03, 0.025), "plastic:" + S.darker(wall))
+    k.box("Base", (x, y + d / 2, 0.15), (w + 0.2, d + 0.2, 0.3), "concrete:#b9b4aa")
+    _prism(k, "Roof", (x, y + d / 2, h), w + 0.9, d + 1.1, 2.1, "plastic:" + trim)
+    k.box("Chimney", (x + 2.2, y + d / 2 + 0.6, h + 1.7), (0.7, 0.7, 1.9), "brick")
+    glass = "glow:#ffdf9a" if night else "plastic:#a9bccb"
+    for wx, wz in ((-2.35, 1.75), (2.35, 1.75), (-2.35, 4.05), (0, 4.05), (2.35, 4.05)):
+        k.box("WindowFrame", (x + wx, y - 0.05, wz), (1.25, 0.12, 1.5), "plastic:#f4f4f2")
+        k.box("Pane", (x + wx, y - 0.10, wz), (1.05, 0.06, 1.3), glass)
+        k.box("Bar", (x + wx, y - 0.14, wz), (0.06, 0.04, 1.3), "plastic:#f4f4f2")
+        k.box("Bar", (x + wx, y - 0.14, wz), (1.05, 0.04, 0.06), "plastic:#f4f4f2")
+        for s in (-1, 1):
+            k.box("Shutter", (x + wx + s * 0.85, y - 0.05, wz), (0.4, 0.08, 1.5), "plastic:" + trim)
+        k.box("FlowerBox", (x + wx, y - 0.25, wz - 0.88), (1.3, 0.34, 0.24), "plastic:#6b3f22")
+        for j in range(6):
+            k.ball("Flower", (x + wx - 0.52 + j * 0.21, y - 0.28, wz - 0.70), 0.2, "plastic:" + ("#e8427c", "#f5d23c", "#3fae49")[j % 3])
+    k.box("Door", (x, y - 0.06, 1.35), (1.1, 0.12, 2.1), "plastic:" + door)
+    k.ball("Knob", (x + 0.4, y - 0.16, 1.3), 0.11, "plastic:#e6c34a")
+    k.box("PorchFloor", (x, y - 0.85, 0.15), (2.9, 1.7, 0.3), "concrete:#cfc9bd")
+    k.box("PorchRoof", (x, y - 0.85, 2.85), (3.1, 1.9, 0.18), "plastic:#f4f4f2")
+    for s in (-1, 1):
+        k.box("PorchPost", (x + s * 1.3, y - 1.6, 1.5), (0.18, 0.18, 2.6), "plastic:#f4f4f2")
+
+
+def toy_tree(k, x, y, h):
+    k.cyl("Trunk", (x, y, h / 2), 0.2, h, "plastic:#6b3f22")
+    for dx, dy, dz, s in ((0, 0, 0.7, 2.5), (0.95, 0.1, 0.2, 1.8), (-0.95, -0.1, 0.25, 1.9), (0.1, -0.75, 0.1, 1.7), (0, 0.6, 0.2, 1.8)):
+        k.ball("Crown", (x + dx, y + dy, h + dz), s, "plastic:#2f9a36")
+
+
+def neighborhood(k, night):
+    """A bright toy suburb: a pavement along x with houses behind it and a road in front."""
+    k.box("Lawn", (0, 0, -0.06), (120, 120, 0.1), "plain:#35a02f")
+    k.box("Sidewalk", (0, 0, 0.0), (120, 3.2, 0.12), "concrete:#aeb0b4")
+    for i in range(-24, 25):
+        k.box("Joint", (i * 2.4, 0, 0.061), (0.04, 3.2, 0.004), "plain:#85878c")
+    k.box("Curb", (0, -1.75, 0.02), (120, 0.3, 0.16), "concrete:#dedad0")
+    k.box("Road", (0, -5.9, -0.03), (120, 8.0, 0.1), "concrete:#54565e")
+    for i in range(-15, 16):
+        k.box("LaneMark", (i * 4, -5.9, 0.023), (2.0, 0.16, 0.01), "plain:#f2d13a")
+    k.box("FarWalk", (0, -11.2, 0.0), (120, 2.4, 0.12), "concrete:#c9c5bc")
+    looks = [("#f0c65a", "#8c2f2a", "#1f4fc0"), ("#3a3f49", "#c22f2f", "#1f8f86"), ("#8fb7d8", "#f4f4f2", "#c22f2f"), ("#e79aa6", "#5a3a78", "#f4f4f2"), ("#8fae6a", "#5b3a22", "#e2b53a")]
+    k.rng.shuffle(looks)
+    for i in range(-2, 3):
+        x = i * 11.0
+        house(k, x, 6.6, night, *looks[i % 5])
+        k.box("Path", (x, 3.4, 0.0), (1.3, 3.8, 0.1), "concrete:#d8d3c8")
+        for j in range(12):  # picket fence with a gap at the path
+            fx = x - 4.6 + j * 0.8
+            if abs(fx - x) > 0.95:
+                k.box("Picket", (fx, 2.1, 0.45), (0.16, 0.06, 0.9), "plastic:#f7f7f5")
+        for s in (-1, 1):
+            k.box("Rail", (x + s * 2.95, 2.13, 0.55), (3.6, 0.05, 0.1), "plastic:#f7f7f5")
+        toy_tree(k, x + 5.5, 4.4, k.rng.uniform(2.6, 3.3))
+        k.cyl("MailPost", (x + 1.35, 1.95, 0.5), 0.05, 1.0, "plastic:#6b3f22")
+        k.box("Mailbox", (x + 1.35, 1.95, 1.08), (0.3, 0.5, 0.3), "plastic:#2b5fd0", round_edges=True)
+        toy_tree(k, x + 1.0, -14.5, 3.0)
+    for x, color in ((-8.5, "#1f4fc0"), (9.5, "#c22f2f")):
+        S.car(k, (x, -7.6, 0), 90, color)
+    if night:
+        for x in (-12, 0, 12):
+            S.street_lamp(k, (x, -1.4, 0.06), night)
+    return S.Location("neighborhood", Vector((0, 0, 1.4)), [(0, 0, 0), (1.4, 0.2, 0), (-1.4, 0.2, 0)],
+                      {"pos": (2.5, -9.5, 1.9), "lens": 28}, False)
+
+
 LOCATIONS = {
+    "neighborhood": neighborhood,
     "street": street, "park": park, "bedroom": bedroom, "living_room": living_room, "kitchen": kitchen,
     "classroom": classroom, "office": office, "cafe": cafe, "shop": shop, "hallway": hallway,
 }
-ALIASES = {"room": "bedroom"}
+ALIASES = {"room": "bedroom", "neighbourhood": "neighborhood"}

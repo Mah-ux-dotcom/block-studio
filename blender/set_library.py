@@ -379,6 +379,11 @@ class Kit:
         return obj
 
 
+def darker(hex_colour, k=0.82):
+    h = hex_colour.lstrip("#")
+    return "#" + "".join(f"{int(int(h[i:i + 2], 16) * k):02x}" for i in (0, 2, 4))
+
+
 # ---------------------------------------------------------------- furniture
 def chair(k, loc, rot=0, wood="#7a4b2a", seat=None):
     g = k.group("Chair", loc, rot)

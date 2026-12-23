@@ -134,7 +134,7 @@ def pixels(path, size=None):
     return buf.reshape(h, w, 4)[::-1]
 
 
-def finish_redraw(panel, mode, dest, enlarge=2):
+def finish_redraw(panel, mode, dest, ink=None, enlarge=2):
     """Ink pass on an AI-redrawn panel: solid blacks for manhwa; for manga an ink plan whose cast comes
     from the redraw and whose room is Blender's. Returns the new picture's path."""
     w, h = bpy.data.images.load(panel["redraw"], check_existing=True).size
@@ -148,10 +148,10 @@ def finish_redraw(panel, mode, dest, enlarge=2):
         room = N.luminance(pixels(original.get("tone") or panel["tone"], size)[..., :3])
         if original.get("lines"):
             room = np.where(pixels(original["lines"], size)[..., 3] > 0.5, N.BLACK, room)
-        plan = N.ink_redraw(art, room, cast, core)
+        plan = N.ink_redraw(art, room, cast, core, ink)
         out = np.dstack([plan] * 3)
     else:
-        out = N.ink_manhwa(art, cast)
+        out = N.ink_manhwa(art, cast, ink)
     img = bpy.data.images.new("Inked", size[0], size[1], alpha=False)
     img.colorspace_settings.name = "Non-Color"
     img.pixels.foreach_set(np.dstack([out, np.ones(out.shape[:2], dtype=np.float32)])[::-1].astype(np.float32).ravel())
@@ -340,7 +340,7 @@ def compose_page(cfg, page, n, out, font):
         if redrawn:  # krita.redraw: the AI-redrawn panel replaces the 3D art
             src = panel["redraw"]
             if panel.get("mask"):
-                src = finish_redraw(panel, mode, Path(panel["redraw"]).with_name(Path(panel["redraw"]).stem + "-inked.png"))
+                src = finish_redraw(panel, mode, Path(panel["redraw"]).with_name(Path(panel["redraw"]).stem + "-inked.png"), cfg.get("ink"))
         inked = panel.get("style") == "manga" and (not redrawn or bool(panel.get("mask")))
         img = image(src)
         focus = [(hd["x"], hd["y"]) for hd in panel.get("heads") or [] if hd.get("visible")]

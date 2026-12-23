@@ -5,7 +5,11 @@ import { readIntegrationSettings } from "./settings";
 import { runProcess, tail } from "./proc";
 import { dataRoot, ensureDir, exists, readJson, writeJson } from "../jobs/workspace";
 import type { DriverContext } from "../jobs/worker";
+import { ART_DIRECTIONS, artDirection } from "./comfyPlan";
+import { faceProfile } from "../characters/faceProfile";
+import type { CharacterSpec } from "../characters/characterSpec";
 import { estimateTimeline, sliceTimeline, type ClipInfo, type Cue } from "./animationPlan";
+import { feelingAfter, planStory } from "./storyPlan";
 
 const script=(name:string)=>path.resolve(process.cwd(),"blender",name);
 const uuid=/^[a-f0-9-]{36}$/i;
@@ -53,7 +57,7 @@ async function buildCharacter(context:DriverContext){
  const spec=await readJson<Record<string,unknown>>(specPath);
  const mode=context.job.plan.mode;
  const sculpt=p.sculpt!==undefined?String(p.sculpt):(spec.sculpt!==undefined?String(spec.sculpt):(mode==="manga"||mode==="manhwa"?mode:"none"));
- await writeJson(path.join(out,"spec.json"),{...spec,sculpt:sculpt==="none"?null:sculpt});
+ await writeJson(path.join(out,"spec.json"),{...spec,sculpt:sculpt==="none"?null:sculpt,...(sculpt==="none"?{}:{face:faceProfile(spec as unknown as CharacterSpec)})});
  await writeJson(optionsPath,options);
  await context.log("Building character in Blender (quality "+options.quality+", pose "+options.pose+", rig "+options.rig+(sculpt!=="none"?", "+sculpt+" sculpt":"")+").");
  await runBlender(context,["--python",script("character_engine.py"),"--","build",path.join(out,"spec.json"),out,optionsPath],"character build",90*60*1000);
@@ -101,18 +105,22 @@ async function renderPanels(context:DriverContext){
  await context.log("Rendered "+report.panels.length+" panel(s) as line, tone and preview layers.");
 }
 
-export const LOCATIONS=["street","park","bedroom","living_room","kitchen","classroom","office","cafe","shop","hallway"] as const;
+export const LOCATIONS=["neighborhood","street","park","bedroom","living_room","kitchen","classroom","office","cafe","shop","hallway"] as const;
 
 /** Scene shots join the job's panel list, so pages.assemble, krita.compose and handoff.prepare use them. */
-export interface PanelHead{name:string;x:number;y:number;mouthX:number;mouthY:number;visible:boolean}
+/** size: head height as a share of the frame height. */
+export interface PanelHead{name:string;size?:number;view?:string;x:number;y:number;mouthX:number;mouthY:number;visible:boolean}
 export interface CastMask{name:string;mask:string;box:[number,number,number,number]}
 export interface PanelEntry{index:number;lines:string|null;tone:string;flat:string;shot?:string;scene?:number;heads?:PanelHead[];line?:{speaker:string;text:string};style?:string;render?:string;
+ angle?:string;
+ /** What Blender staged: expression, pose, head and gaze per character. */
+ acting?:Record<string,{expression?:string|null;pose?:string|null}>;
  location?:string;timeOfDay?:string;
  /** Mask of all characters, and one mask + box (0..1 from the top-left) per visible character. */
  mask?:string;cast?:CastMask[];
  /** krita.redraw: the redrawn art (used by pages.compose instead of tone) and the Blender originals. */
  redraw?:string;redrawKeepLines?:boolean;blender?:{tone:string;lines:string|null}}
-type ShotOut={file:string;tone?:string;lines?:string|null;flat?:string;shot?:string;heads?:PanelHead[];line?:{speaker:string;text:string};style?:string;render?:string;mask?:string;cast?:CastMask[]};
+type ShotOut={file:string;tone?:string;lines?:string|null;flat?:string;shot?:string;heads?:PanelHead[];line?:{speaker:string;text:string};style?:string;render?:string;mask?:string;cast?:CastMask[];acting?:PanelEntry["acting"];angle?:string};
 async function appendPanels(context:DriverContext,shots:ShotOut[],where:{location?:string;timeOfDay?:string}={}){
  const dir=await ensureDir(path.join(context.workspace,"panels"));
  const manifest=path.join(dir,"panels.json");
@@ -120,11 +128,12 @@ async function appendPanels(context:DriverContext,shots:ShotOut[],where:{locatio
  let index=cur.panels.reduce((m,p)=>Math.max(m,p.index),0);
  for(const s of shots)cur.panels.push({index:++index,lines:s.lines??null,tone:s.tone||s.file,flat:s.flat||s.file,scene:context.stepIndex+1,
   ...(s.shot?{shot:s.shot}:{}),...(s.heads?{heads:s.heads}:{}),...(s.line?{line:s.line}:{}),
-  ...(s.style?{style:s.style}:{}),...(s.render?{render:s.render}:{}),...(s.mask?{mask:s.mask}:{}),...(s.cast?.length?{cast:s.cast}:{}),...where});
+  ...(s.style?{style:s.style}:{}),...(s.render?{render:s.render}:{}),...(s.mask?{mask:s.mask}:{}),...(s.acting?{acting:s.acting}:{}),...(s.angle?{angle:s.angle}:{}),...(s.cast?.length?{cast:s.cast}:{}),...where});
  cur.status="succeeded";
  await writeJson(manifest,cur);
 }
 
+const comicLight=(mode:string,art:unknown)=>mode==="manga"||mode==="manhwa"?ART_DIRECTIONS[artDirection(mode,art?String(art):undefined)].light:null;
 async function renderScene(context:DriverContext){
  const p=context.step.params||{};
  const preset=String(p.preset||p.location||"street");
@@ -140,6 +149,7 @@ async function renderScene(context:DriverContext){
   characters,shots:Array.isArray(p.shots)?p.shots:[],staging:p.staging||"conversation",
   quality:context.job.plan.quality,width:Number(p.width)||(vertical?1080:1280),height:Number(p.height)||(vertical?1350:720),seed:Number(p.seed)||7,
   lineArt:context.job.plan.mode==="manga"||context.job.plan.mode==="manhwa",
+  light:comicLight(context.job.plan.mode,p.artDirection||(await readIntegrationSettings()).krita.options?.artDirection),
   // comic look for the shots: webtoon cel shading (manhwa) or an ink plan for B/W pages (manga); "none" keeps the 3D render
   style:p.style==="none"?null:(context.job.plan.mode==="manga"||context.job.plan.mode==="manhwa"?context.job.plan.mode:null)};
  const out=await ensureDir(path.join(context.workspace,"backgrounds",String(context.stepIndex+1).padStart(2,"0")+"-"+preset.replace(/[^a-z_]/g,"")));
@@ -185,9 +195,13 @@ async function renderAnimation(context:DriverContext){
  const vertical=p.aspect!=="wide";
  const draft=context.job.plan.quality==="draft";
  const fps=Math.min(60,Math.max(12,Number(p.fps)||(draft?24:30)));
+ // the same plan drives the Roblox Studio cutscene (storyPlan.ts)
+ const names=characters.map(c=>c.name);
+ const intro=Number(p.intro??(vertical?1.2:3)),outro=Number(p.outro??(vertical?1.5:2));
+ const plan=planStory(slice?.cues||[],names,{intro,outro,maxShot:Number(p.maxShot)||(vertical?1.8:3.2),mood:slice?feelingAfter(all.filter(c=>c.end<=slice.from+0.001),names):undefined});
  const config={location,timeOfDay:p.timeOfDay||"day",quality:context.job.plan.quality,fps,vertical,
   width:Number(p.width)||(vertical?(draft?432:1080):(draft?640:1920)),height:Number(p.height)||(vertical?(draft?768:1920):(draft?360:1080)),
-  engine:p.engine||"auto",seed:Number(p.seed)||7,characters,lines:slice?.cues||[],intro:Number(p.intro??3),outro:Number(p.outro??2)};
+  engine:p.engine||"auto",seed:Number(p.seed)||7,characters,lines:slice?.cues||[],intro,outro,plan};
  const out=await ensureDir(path.join(context.workspace,"animation",String(context.stepIndex+1).padStart(2,"0")+"-"+location));
  const cfgPath=path.join(out,"anim.json");await writeJson(cfgPath,config);
  await context.log("Animating "+characters.map(c=>c.name).join(" & ")+" in the "+location.replace("_"," ")+" ("+config.lines.length+" line(s), "+fps+" fps, "+config.width+"x"+config.height+").");
@@ -219,7 +233,8 @@ async function composePages(context:DriverContext){
  const fontPath=String(p.fontPath||settings.blender.options?.letteringFont||"");
  const out=await ensureDir(path.join(context.workspace,"comic"));
  const cfgPath=path.join(out,"pages.json");
- await writeJson(cfgPath,{mode,panels,fontPath:fontPath||undefined,samples:context.job.plan.quality==="draft"?4:8});
+ const art=artDirection(mode,String(p.artDirection||settings.krita.options?.artDirection||"")||undefined);
+ await writeJson(cfgPath,{mode,panels,artDirection:art,ink:ART_DIRECTIONS[art].ink,fontPath:fontPath||undefined,samples:context.job.plan.quality==="draft"?4:8});
  await context.log("Composing "+panels.length+" panel(s) into "+(mode==="manhwa"?"a vertical manhwa strip":"right-to-left manga pages")+" with balloons and lettering.");
  await runBlender(context,["--python",script("page_composer.py"),"--",cfgPath,out],"page composition",60*60*1000);
  const layoutPath=path.join(out,"layout.json");

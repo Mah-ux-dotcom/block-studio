@@ -33,14 +33,16 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import bpy  # type: ignore
 from mathutils import Vector  # type: ignore
 
+import acting  # noqa: E402
 import lineart as LA  # noqa: E402
 import npr_logic as N  # noqa: E402
 import set_library as S  # noqa: E402
 import set_locations as L  # noqa: E402
 
 SUN = {"day": (55, 3.5, (1.0, 0.97, 0.92)), "dusk": (6, 2.0, (1.0, 0.55, 0.3)), "night": (-10, 0.0, (0.4, 0.5, 1.0))}
-SHOT_DISTANCE = {"wide": 4.2, "medium": 2.0, "close": 0.95}
-SHOT_LENS = {"wide": 24, "medium": 35, "close": 50}
+# extreme: eyes and mouth; full: one whole figure; over: past a listener's shoulder at the speaker
+SHOT_DISTANCE = {"wide": 4.2, "medium": 2.0, "close": 0.8, "extreme": 0.5, "full": 2.8, "over": 1.5}
+SHOT_LENS = {"wide": 24, "medium": 35, "close": 50, "extreme": 62, "full": 36, "over": 42}
 COMIC_WIDE_LENS = 34  # comics: people, not the room, carry a wide panel
 ANGLE_HEIGHT = {"eye": 0.0, "low": -0.6, "high": 0.9}
 
@@ -273,6 +275,14 @@ def surface_colour(mat):
     return None, tuple(mat.diffuse_color)
 
 
+def surface_alpha(mat):
+    """The socket that makes parts of a material see-through (hair cards, brows, lashes), or None."""
+    for node in mat.node_tree.nodes:
+        if node.type == "BSDF_PRINCIPLED" and node.inputs["Alpha"].links:
+            return node.inputs["Alpha"].links[0].from_socket
+    return None
+
+
 def swap_emission(materials, colour_for):
     """Point each material's output at an emission of colour_for(mat) -> socket|RGBA; returns undo."""
     undo = []
@@ -294,14 +304,23 @@ def swap_emission(materials, colour_for):
             em.inputs["Color"].default_value = c
         else:
             nt.links.new(c, em.inputs["Color"])
-        nt.links.new(em.outputs[0], out.inputs["Surface"])
-        undo.append((nt, out, em, old, old_vol))
+        added, surface = [em], em.outputs[0]
+        alpha = surface_alpha(mat)
+        if alpha is not None:  # keep hair, brows and lashes see-through, or they turn into solid shapes
+            clear, mix = nt.nodes.new("ShaderNodeBsdfTransparent"), nt.nodes.new("ShaderNodeMixShader")
+            nt.links.new(alpha, mix.inputs[0])
+            nt.links.new(clear.outputs[0], mix.inputs[1])
+            nt.links.new(em.outputs[0], mix.inputs[2])
+            added, surface = [em, clear, mix], mix.outputs[0]
+        nt.links.new(surface, out.inputs["Surface"])
+        undo.append((nt, out, added, old, old_vol))
     return undo
 
 
 def restore_materials(undo):
-    for nt, out, em, old, old_vol in undo:
-        nt.nodes.remove(em)
+    for nt, out, added, old, old_vol in undo:
+        for node in added:
+            nt.nodes.remove(node)
         if old is not None:
             nt.links.new(old, out.inputs["Surface"])
         if old_vol is not None:
@@ -331,7 +350,7 @@ def write_png(path, arr):
     bpy.data.images.remove(img)
 
 
-def comic_key_light(scene, target, cam_loc, side=1.0):
+def comic_key_light(scene, target, cam_loc, side=1.0, light=None):
     """A strong side key (and a cool rim from behind) for comic shots, so light and shadow split
     cleanly across faces the way inked and cel-shaded art draws them."""
     key = bpy.data.objects.get("BT_ComicKey")
@@ -354,7 +373,9 @@ def comic_key_light(scene, target, cam_loc, side=1.0):
     if to_cam.length < 1e-4:
         to_cam = Vector((0, -1, 0))
     to_cam.normalize()
-    a = math.radians(70 * side)
+    look = light or {}
+    key.data.energy, rim.data.energy = 420.0 * float(look.get("key", 1)), 90.0 * float(look.get("rim", 1))
+    a = math.radians(float(look.get("side", 70)) * side)
     side_dir = Vector((to_cam.x * math.cos(a) - to_cam.y * math.sin(a), to_cam.x * math.sin(a) + to_cam.y * math.cos(a), 0))
     key.location = target + side_dir * 2.2 + Vector((0, 0, 1.1))
     rim.location = target - to_cam * 1.8 - side_dir * 0.6 + Vector((0, 0, 0.9))
@@ -407,6 +428,8 @@ def cast_masks(scene, base, placed):
         scene.cycles.samples, scene.cycles.use_denoising, scene.world = 8, False, None
         scene.view_settings.view_transform = "Standard"
         for k, p in enumerate(placed):
+            if p.get("hidden"):
+                continue
             own = {s.material for o in p["objs"] for s in o.material_slots if s.material}
             path = f"{base}-cast-{k + 1}.png"
             undo = swap_emission(mats, lambda m: (1, 1, 1, 1) if m in own else (0, 0, 0, 1))
@@ -530,6 +553,40 @@ def stylize(layers, passes, style, shot_kind, heads, seed):
     return {"render": str(plain), **passes}
 
 
+def direct_cast(placed, tgt, shot, report, i):
+    """Stage one shot: who is on set, and how each of them acts. The shot's own expression, pose, head,
+    gaze, face and turn belong to its target; shot["cast"][name] directs anyone by name."""
+    applied = {}
+    for p in placed:
+        hidden = bool(shot.get("solo")) and p is not tgt
+        p["hidden"] = hidden
+        for o in p["objs"]:  # lashes, teeth and tongue are fine meshes: traced, they become black blobs
+            if o.type != "MESH":
+                continue
+            if any(w in o.name.lower() for w in ("lash", "brow", "teeth", "tongue")):
+                o.lineart.usage = "EXCLUDE"
+            elif any(s.material and s.material.use_nodes and surface_alpha(s.material) for s in o.material_slots) and "poly" not in o.name:
+                o.lineart.usage = "OCCLUSION_ONLY"  # hair cards: their polygons are not the hair's outline; the mask draws that
+        for o in p["objs"]:
+            if "bt_was_hidden" not in o:
+                o["bt_was_hidden"] = bool(o.hide_render)
+            o.hide_render = hidden or bool(o["bt_was_hidden"])
+        cues = dict((shot.get("cast") or {}).get(p["name"]) or {})
+        if p is tgt:
+            cues = {**{k: shot[k] for k in ("expression", "pose", "head", "gaze", "face", "turn") if shot.get(k) is not None}, **cues}
+        rig, actor = p["rig"], p["actor"]
+        rig.rotation_euler = (0, 0, math.radians(p["facing"] + float(cues.get("turn", 0))))
+        rest = actor.lowest_rest
+        applied[p["name"]] = actor.act(cues.get("expression"), cues.get("pose"), cues.get("head"), cues.get("gaze"), cues.get("face"))
+        rig.location.z = p["z"] + (rest - actor.lowest()) * rig.scale.z   # feet back on the floor
+        bpy.context.view_layer.update()
+        p["head"] = rig.matrix_world @ rig.pose.bones["head"].head if rig.pose.bones.get("head") else p["head"]
+        for w in actor.warnings:
+            report["warnings"].append(f"shot {i}, {p['name']}: {w}")
+        actor.warnings.clear()
+    return applied
+
+
 def room_bounds():
     floor = bpy.data.objects.get("Floor")
     if floor is None:
@@ -538,6 +595,18 @@ def room_bounds():
     xs = [(floor.matrix_world @ Vector(c)).x for c in floor.bound_box]
     ys = [(floor.matrix_world @ Vector(c)).y for c in floor.bound_box]
     return min(xs) + 0.35, max(xs) - 0.35, min(ys) + 0.35, max(ys) - 0.35
+
+
+def view_of(p, cam):
+    """How the camera sees this face: front, three_quarter, profile or back."""
+    head = p["rig"].pose.bones.get("head")
+    if head is None:
+        return "front"
+    turn = head.matrix.to_3x3() @ p["rig"].data.bones["head"].matrix_local.to_3x3().inverted()
+    face = (p["rig"].matrix_world.to_3x3() @ turn @ Vector((0, -1, 0)))
+    to_cam = cam.location - p["head"]
+    a = abs(math.degrees(Vector((face.x, face.y)).angle(Vector((to_cam.x, to_cam.y)), 0.0)))
+    return "front" if a < 22 else "three_quarter" if a < 62 else "profile" if a < 112 else "back"
 
 
 def head_positions(scene, cam, placed):
@@ -549,7 +618,8 @@ def head_positions(scene, cam, placed):
         v = world_to_camera_view(scene, cam, p["head"] + Vector((0, 0, 0.12)))  # head bone root is at the neck
         mouth = world_to_camera_view(scene, cam, p["head"] + Vector((0, 0, 0.03)))
         visible = v.z > 0 and -0.05 <= v.x <= 1.05 and -0.05 <= v.y <= 1.05
-        out.append({"name": p["name"], "x": round(v.x, 4), "y": round(1 - v.y, 4),
+        crown = world_to_camera_view(scene, cam, p["head"] + Vector((0, 0, 0.27)))
+        out.append({"name": p["name"], "size": round(abs(crown.y - mouth.y) * 1.12, 4), "x": round(v.x, 4), "y": round(1 - v.y, 4), "view": view_of(p, cam),
                     "mouthX": round(mouth.x, 4), "mouthY": round(1 - mouth.y, 4), "visible": bool(visible)})
     return out
 
@@ -609,7 +679,7 @@ def main():
             rig.rotation_euler = (0, 0, math.radians(facing))
             _, head = character_feet_and_head(rig, objs)
             placed.append({"rig": rig, "head": head, "facing": facing, "name": ch.get("name") or f"Character {i + 1}",
-                           "objs": objs})
+                           "objs": objs, "actor": acting.Actor(rig, objs), "z": rig.location.z})
             report["characters"].append({"name": ch.get("name"), "at": [round(x, 2), round(y, 2)], "facing": facing})
 
         scene = bpy.context.scene
@@ -617,6 +687,12 @@ def main():
         scene.cycles.device = "CPU"
         scene.cycles.samples = {"draft": 24, "standard": 64, "high": 160, "maximum": 300}.get(cfg.get("quality"), 64)
         scene.cycles.use_denoising = True
+        if cfg.get("quality") in (None, "draft", "standard"):  # the look comes from the key light and the inks, not from many bounces
+            scene.cycles.max_bounces, scene.cycles.diffuse_bounces, scene.cycles.glossy_bounces = 4, 2, 1
+            scene.cycles.use_fast_gi, scene.cycles.ao_bounces_render = True, 1
+            scene.cycles.adaptive_threshold, scene.cycles.adaptive_min_samples = 0.08, 6
+            if cfg.get("quality") == "draft" and cfg.get("style"):
+                scene.cycles.samples = 12  # denoised, then inked: more samples do not show
         # exteriors in daylight are much brighter than rooms; keep them out of the white
         scene.view_settings.exposure = -1.0 if (not loc.interior and tod == "day") else 0.0
         scene.render.resolution_x = int(cfg.get("width", 1280))
@@ -660,8 +736,13 @@ def main():
             kind = shot.get("shot", "medium") if shot.get("shot") in SHOT_DISTANCE else "medium"
             if placed:
                 tgt = placed[int(shot.get("target", 0) or 0) % len(placed)]
-                if kind == "close":
-                    target = tgt["head"] + Vector((0, 0, 0.02))
+                entry_acting = direct_cast(placed, tgt, shot, report, i)
+                if kind in ("close", "extreme"):
+                    target = tgt["head"] + Vector((0, 0, 0.05 if kind == "extreme" else 0.035))
+                elif kind == "full":
+                    target = tgt["head"] + Vector((0, 0, -0.72))
+                elif kind == "over":
+                    target = tgt["head"] + Vector((0, 0, -0.06))
                 elif kind == "medium":
                     target = tgt["head"] + Vector((0, 0, -0.2))  # head about a third down the frame, also in 16:9
                 else:
@@ -675,14 +756,21 @@ def main():
             # shoot from the location's open side (where the default camera is), swung by the shot's yaw;
             # for singles and close-ups, lean toward the character's face
             base_dir = facing_towards((target.x, target.y), cam_pos)
-            if placed and kind == "close":
+            if placed and kind in ("close", "extreme"):
                 diff = (facing - base_dir + 180) % 360 - 180
                 base_dir += diff * 0.6
             yaw = math.radians(base_dir + float(shot.get("yaw", 15)))
             dist = SHOT_DISTANCE[kind]
             front = Vector((math.sin(yaw), -math.cos(yaw), 0))
             cam.location = clamp(target + front * dist + Vector((0, 0, ANGLE_HEIGHT.get(shot.get("angle", "eye"), 0.0) * min(1.0, dist / 2.0))))
-            if placed:
+            listener = next((p for p in placed if p is not tgt), None) if placed and kind == "over" else None
+            if listener is not None:  # just behind the listener's shoulder, their back framing the speaker
+                gap = listener["head"] - tgt["head"]
+                gap.z = 0
+                back = gap.normalized()
+                side = Vector((-back.y, back.x, 0)) * (0.3 if float(shot.get("yaw", 15)) >= 0 else -0.3)
+                cam.location = listener["head"] + back * 0.55 + side + Vector((0, 0, 0.1))
+            elif placed:
                 # poles, trees and walls must not hide the faces: swing the camera until they are clear
                 cast_names = {o.name for p in placed for o in p["objs"]} | {p["rig"].name for p in placed}
                 heads = [p["head"] for p in placed] if kind == "wide" else []
@@ -693,10 +781,14 @@ def main():
             cam.data.lens = COMIC_WIDE_LENS if style and placed and kind == "wide" else SHOT_LENS[kind]
             aim(cam, target)
             if style and placed:
-                comic_key_light(scene, target, cam.location, 1.0 if i % 2 else -1.0)
+                comic_key_light(scene, target, cam.location, 1.0 if i % 2 else -1.0, cfg.get("light"))
             path = out / f"shot-{i:02d}.png"
             entry = {"file": str(path), "shot": kind, "target": shot.get("target", 0),
-                     "heads": head_positions(scene, cam, placed)}
+                     "heads": head_positions(scene, cam, [p for p in placed if not p.get("hidden")])}
+            if placed:
+                entry["acting"] = entry_acting
+            if shot.get("angle"):
+                entry["angle"] = shot["angle"]
             if shot.get("line"):
                 entry["line"] = shot["line"]
             if line_art:  # separate layers for pages, Krita and Clip Studio: tone, lines, and lines-over-tone

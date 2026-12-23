@@ -72,3 +72,24 @@ test("with AI redraw on, panels are redrawn in Krita before the pages, with each
  assert.match(chars.find(c=>c.name==="Mara")!.tags,/1girl, \(red hair:1\.25\), long hair/);
  assert.equal(direct({prompt:PROMPT,mode:"manhwa",allowed:["blender","ffmpeg","clipStudioPaint"],saved:[],built:new Set(),redraw:true}).steps.some(s=>s.action==="krita.redraw"),false);
 });
+
+test("comics: acting written in the story reaches the shots",()=>{
+ const r=direct({prompt:'Ren, a tall man with black hair, and Mia, a woman with red hair, meet in the cafe. Ren crosses his arms and smirks. Ren says "You are late." Mia shouts "Stop it!" Then Ren turns away.',mode:"manhwa",allowed:["blender","krita"],saved:[],built:new Set()});
+ const shots=(r.steps.find(s=>s.action==="scene.render")!.params as {shots:{shot:string;target:number|null;expression?:string;pose?:string;turn?:number;angle?:string;line?:{speaker:string}}[]}).shots;
+ assert.equal(shots[0].shot,"wide");
+ const ren=shots.find(s=>s.line?.speaker==="Ren")!,mia=shots.find(s=>s.line?.speaker==="Mia")!;
+ assert.equal(ren.expression,"smirk");assert.equal(ren.pose,"arms_crossed");
+ assert.equal(mia.expression,"anger");assert.equal(mia.angle,"low");assert.equal(mia.pose,undefined);
+ assert.equal(shots.at(-1)!.turn,180);
+});
+
+test("roblox mode: a story without quotes is told by a narrator, scene by scene",()=>{
+ const r=direct({prompt:"Leo is a 12 year old boy with short black hair. Leo walks home from school in the neighborhood. He finds a glowing box. That night, Leo opens the box in his bedroom. It was empty.",mode:"roblox",allowed:ALL,saved:[],built:new Set()});
+ const lines=r.steps.find(s=>s.action==="tts.lines")!.params as {lines:{speaker:string;text:string}[]};
+ assert.ok(lines.lines.every(l=>l.speaker==="Narrator"));
+ assert.ok(!lines.lines.some(l=>/12 year old/.test(l.text)),"the character sheet is not read aloud");
+ assert.equal(lines.lines.at(-1)!.text,"It was empty.");
+ const clips=r.steps.filter(s=>s.action==="animation.render");
+ assert.deepEqual(clips.map(c=>(c.params as {location:string}).location),["neighborhood","bedroom"]);
+ assert.deepEqual(clips.flatMap(c=>(c.params as {cues:number[]}).cues),[1,2,3,4]);
+});

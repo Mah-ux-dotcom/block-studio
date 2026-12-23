@@ -55,9 +55,15 @@ test("word captions split each cue's time across its words",()=>{
 test("ASS captions: one big outlined line per word, sized to the frame",()=>{
  const ass=toAss([{start:0,end:0.5,text:"Hi{x}"},{start:61.25,end:62,text:"there"}],1080,1920);
  assert.match(ass,/PlayResX: 1080/);
- assert.match(ass,/Style: Word,Arial Black,162,/);
+ assert.match(ass,/Style: Word,Segoe UI Black,113,/);
  assert.match(ass,/Dialogue: 0,0:00:00\.00,0:00:00\.50,Word,,0,0,0,,\{\\fad\(40,0\)\}Hix/);
  assert.match(ass,/0:01:01\.25,0:01:02\.00/);
+});
+
+test("music is ducked under the voices and mixed after the cut",()=>{
+ const g=muxGraph([{length:2,audioOffset:0,audio:{from:0,to:1}}],1,null,{music:2});
+ assert.match(g,/\[2:a\].*\[bed\]/);assert.match(g,/\[bed\]\[key\]sidechaincompress/);assert.match(g,/\[mix\]/);
+ assert.doesNotMatch(muxGraph([{length:2,audioOffset:0,audio:null}],null,null),/amix/);
 });
 
 test("glow grade sits between concat and the captions",()=>{

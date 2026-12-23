@@ -17,7 +17,7 @@ npm run dev         # open http://127.0.0.1:3000
 ## 2. Studios & integrations tab
 - **Blender**: full path to `blender.exe` (e.g. `C:\Program Files\Blender Foundation\Blender 4.5\blender.exe`) → Test connection → enable.
 - **FFmpeg**: path to `ffmpeg.exe` from a full build (gyan.dev "full") → Test → enable.
-- **Piper**: `piper.exe` path + **Voice model** = a downloaded `.onnx` (keep its `.onnx.json` next to it) → enable.
+- **Piper**: `piper.exe` path + **Voice model** = a downloaded `.onnx` (keep its `.onnx.json` next to it). Free also for monetised videos: `en_US-john`, `en_US-kristin`, `en_US-norman` (public domain), `en_US-joe` (CC0). **Not** `en_US-ryan` (non-commercial). Optional extra voices for girls/women and boys/men → enable.
 - **Clip Studio Paint**: optional exe path (only for launching it) → enable for manga/manhwa.
 - **Roblox Studio MCP**: leave `cmd.exe /c %LOCALAPPDATA%\Roblox\mcp.bat`; open Studio with a place, then Test → it must list `execute_luau`.
 - **Blender → Lettering font**: a comic font file for balloons, e.g. `C:\Windows\Fonts\comicbd.ttf` or a free lettering font such as Comic Neue (`.ttf`).
@@ -39,7 +39,7 @@ npm run dev         # open http://127.0.0.1:3000
 9. Production desk, planner = built-in director, mode custom, quality draft. Paste the example from the prompt box (Mara and Kai in the school hallway, then the cafe). Check the plan lists 2 character builds, 2 location shoots, voices and the dialogue track; approve and look at the `shots` outputs.
 10. Same prompt in manga mode: the plan adds pages and the Clip Studio handoff; the builds are reused.
 11. **The three productions.** Production desk, built-in director, quality draft, the Mara and Kai prompt, once per mode:
-    - **Roblox**: plan = voices, dialogue track, one Blender animation per scene, the finished cut, one Studio cutscene per scene. Check `final/blender/animation.mp4` (vertical 9:16, warm golden light, cuts about every 2 s, big word-by-word captions, smiles on happy lines; avatars walk in, you hear the Piper voices, not a tone; heads stay level; mouths move with the voices, subtitles in sync, a cut per line) and that `final/roblox/Scene1_hallway.luau` runs in Studio: folder `BlockTales_Scene1_hallway` with the set and two rigs, `BlockTalesActors_…` in ServerScriptService and `BlockTalesCamera_…` in StarterPlayerScripts. Press Play: they walk in, bubbles appear, the camera cuts. Record it if you want the Roblox-rendered cut.
+    - **Roblox**: plan = voices, dialogue track, one Blender animation per scene, the finished cut, one Studio cutscene per scene. Check `final/blender/animation.mp4` (vertical 9:16, warm golden light, cuts about every 2 s, big word-by-word captions, smiles on happy lines; avatars walk in, you hear the Piper voices, not a tone; heads stay level; mouths move with the voices, subtitles in sync, a cut per line), and that `final/roblox/Scene1_hallway.luau` runs in Studio: a model `BlockTales_Scene1_hallway` with the set and the cast, `BlockTalesStart` in ServerScriptService and `BlockTalesPlay_…` in StarterPlayerScripts. Press Play: the scenes play one after another with the same acting and cuts as the video. Record it if you want the Roblox-rendered cut.
     - **Manga**: plan ends with pages.compose, krita.compose and handoff.prepare. Check `final/blender/page-01.png` (right-to-left; black ink outlines from Line Art on characters and set; black hair and clothes solid black, hatched shadows, dot tone, focus lines behind close-ups; balloons pointing at the speakers), open `final/krita/page-01.kra` in Krita (balloons and lettering editable), open `final/clip-studio/page-01.psd` in Clip Studio (five layers).
     - Characters in manga/manhwa jobs are built with the comic sculpt: check the V jaw, long neck, dense hair in locks with a fringe, strand eyebrows and lashes in the portrait render.
     - **Manhwa**: the same with a colour vertical strip: cel-shaded characters (flat colour, warm red-brown shadow, bold outlines) over a soft-focus room.
@@ -55,9 +55,10 @@ npm run dev         # open http://127.0.0.1:3000
 3. For the comic look, put these into the server's `models` folder (both on huggingface.co, both used in the test run):
    - `checkpoints/`: **MeinaMix V10 baked VAE** (`Meina/MeinaMix`). It is picked automatically; other SD 1.5 anime models work too. SDXL models need more than 16 GB of memory here.
    - `loras/`: **Hyper-SD15-8steps-CFG-lora.safetensors** (`ByteDance/Hyper-SD`): 8 steps per panel instead of 14 to 32. Used automatically when present.
-4. Start the server from the plugin and note its URL (usually http://127.0.0.1:8188).
-5. BlockTales → Studios & integrations → Krita: AI redraw = on, AI engine URL = that URL (model fields can stay empty: an anime model and a line-art ControlNet are picked by name).
-6. Run a manhwa job (draft). The plan shows "Redraw the panels in Krita's AI engine" before the pages. Check the log for seconds per panel, open `final/krita/panels/panel-01.kra` (three layers) and the finished strip. If it is too far from the render, lower Redraw strength (e.g. 0.45); if it still looks 3D, raise it (0.7).
+4. Optional: Krita settings here → *Art direction* picks the drawing style (see docs/ART_DIRECTION.md). Empty uses the default for manga or manhwa.
+5. Start the server from the plugin and note its URL (usually http://127.0.0.1:8188).
+6. BlockTales → Studios & integrations → Krita: AI redraw = on, AI engine URL = that URL (model fields can stay empty: an anime model and a line-art ControlNet are picked by name).
+7. Run a manhwa job (draft). The plan shows "Redraw the panels in Krita's AI engine" before the pages. Check the log for seconds per panel, open `final/krita/panels/panel-01.kra` (three layers) and the finished strip. If it is too far from the render, lower Redraw strength (e.g. 0.45); if it still looks 3D, raise it (0.7).
 
 ## 4. Send back
 - Any failed stage text from the job logs or `character-stage-report.json`.
@@ -67,9 +68,9 @@ npm run dev         # open http://127.0.0.1:3000
 ## 5. Development after that
 1. Fix whatever step 3 finds (most likely: MakeHuman asset names for hair/clothes matching, skin choice, Piper/Roblox specifics).
 2. Better hair/clothing choice using the probe catalogue (names → tags).
-3. Facial expressions (MPFB face targets) and more poses.
-4. Whatever item 11 finds in Roblox Studio (rig creation, animation ids, camera timing).
-5. Sound in the Studio cutscene once you upload the Piper lines as Roblox audio (ids into the actor script).
+3. More acting cues: today's expressions, poses and the words that trigger them are in `src/lib/characters/acting.json` and `src/lib/orchestrator/acting.ts`.
+4. Whatever item 11 finds in Roblox Studio (lighting, sharpness of the drawn faces, speed on your PC).
+5. Sound in the Studio cutscene: upload `audio/dialogue.wav` to Roblox once and paste the asset id into the `VoiceId` attribute of each `BlockTales_…` model.
 6. More acting: emotes chosen from the line (laugh, cheer, point), sitting at tables, walking between places.
 
 ## Clothes and hair on your PC

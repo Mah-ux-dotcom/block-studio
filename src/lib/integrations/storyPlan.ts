@@ -10,7 +10,7 @@
 import { wordCaptions, type Cue } from "./animationPlan";
 
 export type Emotion = "calm" | "happy" | "laugh" | "shock" | "scared" | "sad" | "cry" | "angry";
-export type Action = "idle" | "talk" | "walk" | "run" | "sit" | "wave" | "cheer" | "point" | "look_around" | "cry" | "startle" | "hold" | "jump";
+export type Action = "idle" | "talk" | "walk" | "run" | "sit" | "wave" | "cheer" | "point" | "look_around" | "cry" | "startle" | "hold" | "jump" | "hug";
 export type StoryShot = "establishing" | "wide" | "two_shot" | "full" | "close" | "face" | "track" | "over";
 export interface Act { action: Action; emotion: Emotion; /** not in this shot: missing from the story, or left behind */ hidden?: boolean }
 export interface StoryBeat {
@@ -33,7 +33,8 @@ const ACTIONS: [RegExp, Action][] = [
  [/\b(walk(s|ed|ing)?|went|goes|going (to|home)|came|arriv(e|es|ed)|follow(s|ed|ing)?|head(s|ed) (to|home|for)|enter(s|ed)?|on (my|his|her|their|the) way)\b/, "walk"],
  [/\b(sat|sits?|sitting|dinner|lunch|breakfast)\b/, "sit"],
  [/\b(wav(e|es|ed|ing)|hello|hi|hey|goodbye|bye)\b/, "wave"],
- [/\b(hug(s|ged|ging)?|cheer(s|ed|ing)?|celebrat(e|es|ed|ing)|won|yay|danc(e|es|ed|ing))\b/, "cheer"],
+ [/\bhug(s|ged|ging)?\b/, "hug"],
+ [/\b(cheer(s|ed|ing)?|celebrat(e|es|ed|ing)|won|yay|danc(e|es|ed|ing))\b/, "cheer"],
  [/\b(jump(s|ed|ing)?|leap(s|t|ed)?)\b/, "jump"],
  [/\b(point(s|ed|ing)?|look at|over there|that one)\b/, "point"],
  [/\b(look(s|ed|ing)? (for|around)|search(es|ed|ing)?|where (is|are|was|did))\b/, "look_around"],
@@ -49,7 +50,7 @@ export function emotionOf(text: string): Emotion {
 /** The body language a line asks for; `spoken` lines are talked, narrated ones are acted out. */
 export function actionOf(text: string, spoken: boolean): Action {
  const named = first(ACTIONS, text.toLowerCase()), e = emotionOf(text);
- if (named && !(named === "cheer" && (e === "cry" || e === "sad"))) return named;
+ if (named && !((named === "cheer" || named === "hug") && (e === "cry" || e === "sad"))) return named;
  if (e === "cry") return "cry";
  if (e === "shock") return "startle";
  return spoken ? "talk" : "idle";
@@ -91,7 +92,7 @@ function frame(act: Act, piece: number, count: number, people: number): { shot: 
 /** What the others do while one acts: walk along, look on, or share the feeling. */
 function supporting(act: Act): Act {
  const emotion: Emotion = act.emotion === "laugh" ? "happy" : act.emotion === "cry" ? "sad" : act.emotion === "angry" ? "scared" : act.emotion;
- return { action: MOVING.has(act.action) || act.action === "sit" ? act.action : act.emotion === "shock" ? "startle" : "idle", emotion };
+ return { action: MOVING.has(act.action) || act.action === "sit" || act.action === "hug" ? act.action : act.emotion === "shock" ? "startle" : "idle", emotion };
 }
 
 const BACK = /\b(found|finds?|saw|sees?|appear(s|ed)|came back|returned|there (was|stood)|met|meets?)\b/i;
@@ -142,7 +143,8 @@ export function planStory(cues: Cue[], cast: string[], opts: { intro?: number; o
   const cuts = cutsOnWords(cue, maxShot);
   const edges = [i === 0 ? cue.start : beats.at(-1)!.end - intro, ...cuts, next];
   for (let k = 0; k + 1 < edges.length; k++) {
-   const f = frame(act, k, count, acts.filter(a => !a.hidden).length);
+   const people = acts.filter(a => !a.hidden).length;
+   const f = people > 1 && act.action === "hug" ? { shot: "two_shot" as const, angle: "eye" as const } : frame(act, k, count, people);
    beats.push({ start: intro + edges[k], end: intro + edges[k + 1], ...f, subject, speaker: spoken ? speaker : null,
     speech: [intro + cue.start, intro + cue.end], text: cue.text, side: (count + k) % 2 ? -1 : 1, acts });
   }

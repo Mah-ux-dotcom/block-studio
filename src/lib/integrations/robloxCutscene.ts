@@ -56,12 +56,17 @@ export function stageBeat(b: StoryBeat, marks: Mark3[], scales: number[]): Setup
  const paces = b.acts.map((a, i) => a.hidden ? 0 : (SPEED[a.action] ?? 0) * scales[i]);
  const way = mul(ACROSS, b.side), travel = mul(way, Math.min(24, Math.max(0, ...paces) * (b.end - b.start)));
  const lead = marks[Math.min(b.subject, marks.length - 1)].mark;
+ const hugging = b.acts.map((_, i) => i).filter(i => b.acts[i].action === "hug" && !b.acts[i].hidden);
  let behind = 0;
  const places = b.acts.map((a, i): Place => {
   if (!a.hidden && paces[i]) {
    if (i !== b.subject) behind++;
    const at = sub(lead, mul(way, i === b.subject ? 0 : 3.5 * behind));
    return { from: sub(at, mul(travel, 0.5)), to: add(at, mul(travel, 0.5)), facing: way[0] > 0 ? -90 : 90, hidden: false };
+  }
+  if (hugging.length === 2 && hugging.includes(i)) { // chest to chest, side on to the camera
+   const s = marks[i].mark[0] >= marks[hugging.find(k => k !== i)!].mark[0] ? 1 : -1, x = (marks[hugging[0]].mark[0] + marks[hugging[1]].mark[0]) / 2 + s * 0.85;
+   return { from: [x, 0, marks[i].mark[2]], to: [x, 0, marks[i].mark[2]], facing: s * 78, hidden: false };
   }
   return { from: marks[i].mark, to: marks[i].mark, facing: marks[i].facing, hidden: !!a.hidden };
  });
@@ -228,11 +233,14 @@ local function bodyPose(action, emotion, t, since, phase)
   elseif action == "sit" then p.ll, p.rl, p.la, p.ra, p.up = 90, 90, 16 + 4 * breath, 16 - 4 * breath, -1.5
   elseif action == "talk" then
     local g = 0.5 + 0.5 * swing(t, 0.8, phase)
-    p.ra, p.la, p.nod = 20 + 48 * g, 8 + 22 * (1 - g), 3 * swing(t, 1.6, phase)
+    p.ra, p.la, p.ras, p.las, p.nod = 10 + 34 * g, 6 + 18 * (1 - g), 10 + 12 * g, 8, 3 * swing(t, 1.6, phase)
   elseif action == "wave" then p.ra, p.ras = 170, 16 + 20 * swing(t, 2.2)
   elseif action == "cheer" or action == "jump" then
     p.la, p.ra, p.las, p.ras = 165 + 10 * swing(t, 3), 165 - 10 * swing(t, 3), 12, 12
     p.up = (action == "cheer" and 0.7 or 1.3) * math.abs(swing(t, 1.5))
+  elseif action == "hug" then
+    p.la, p.las, p.ras, p.lean, p.up = 74 + 3 * swing(t, 0.8, phase), -7, -7, 5, 0.05 * math.abs(swing(t, 0.8))
+    p.ra = p.la
   elseif action == "point" then p.ra, p.lean = 88 + 3 * swing(t, 1.2), 4
   elseif action == "hold" then p.la, p.ra, p.nod = 64 + 2 * breath, 64 + 2 * breath, 12
   elseif action == "look_around" then p.turn, p.la, p.ra = 38 * swing(t, 0.45, phase), 6, -6
@@ -256,7 +264,7 @@ local FACES = {calm = {"dot", "smile", "talk"}, happy = {"dot", "grin", "laugh"}
 local function drawFace(actor, emotion, speaking, t, seed)
   local f = FACES[emotion] or FACES.calm
   local eyes, mouth = f[1], f[2]
-  if (eyes == "dot" or eyes == "wide") and (t + seed * 0.37) % (3 + (seed % 7) * 0.3) < 0.12 then eyes = "shut" end
+  if eyes == "dot" and (t + seed * 0.37) % (3 + (seed % 7) * 0.3) < 0.12 then eyes = "shut" end
   if speaking and (0.5 + 0.5 * math.sin(t * 2 * math.pi * 7 + seed) * math.sin(t * 2 * math.pi * 1.3 + seed * 2)) * 1.4 > 0.45 then mouth = f[3] end
   local key = eyes .. mouth .. emotion
   if key == actor.shown then return end

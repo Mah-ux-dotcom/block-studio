@@ -144,6 +144,7 @@ def stage_beats(plan, cast, view, bounds):
         lead = cast[min(b.get("subject") or 0, len(cast) - 1)]["mark"]
         reach = lane(lead, way, pace * length, bounds) if pace else 0.0
         places, behind = [], 0
+        hugging = [n for n, a in enumerate(b["acts"]) if a["action"] == "hug" and not a.get("hidden")]
         for n, (a, c, p) in enumerate(zip(b["acts"], cast, paces)):
             if a.get("hidden"):
                 places.append((OFFSTAGE, OFFSTAGE, 0.0))
@@ -151,6 +152,12 @@ def stage_beats(plan, cast, view, bounds):
                 behind += n != b["subject"]
                 here = lead - way * (1.15 * behind if n != b["subject"] else 0.0)
                 places.append((here - way * reach / 2, here + way * reach / 2, math.degrees(math.atan2(way.x, -way.y))))
+            elif len(hugging) == 2 and n in hugging:  # chest to chest, side on to the camera
+                other = cast[next(k for k in hugging if k != n)]["mark"]
+                out = across if (c["mark"] - other).dot(across) > 0 else -across
+                here = (c["mark"] + other) / 2 + out * U * 0.85
+                face = view * 0.2 - out
+                places.append((here, here, math.degrees(math.atan2(face.x, -face.y))))
             else:
                 places.append((c["mark"], c["mark"], c["facing"]))
         setups.append({"places": places, "travel": way * reach})
@@ -327,7 +334,7 @@ def main():
             # indoors, the warm look comes from the room's own lamps
             for light in bpy.data.lights:
                 if light.type in ("POINT", "AREA", "SPOT"):
-                    light.color = (light.color[0], light.color[1] * 0.88, light.color[2] * 0.7)
+                    light.color = (light.color[0], light.color[1] * 0.94, light.color[2] * 0.84)
         scene = bpy.context.scene
         fps = int(cfg.get("fps", 30))
         scene.render.fps = fps
@@ -354,14 +361,26 @@ def main():
         view = view.normalized() if view.length > 1e-6 else Vector((0, -1, 0))
         layout = clear_stage(layout, view, bounds)
         cast = []
+        to_camera = math.degrees(math.atan2(view.x, -view.y))
         for i, c in enumerate(chars):
             look = A.avatar_look(c.get("spec") or {})
             x, y, facing = layout[i]
+            # turned towards each other, but never so far that the audience loses the face
+            aside = (facing - to_camera + 180) % 360 - 180
+            facing = to_camera + max(-28.0, min(28.0, aside))
             cast.append({"mark": Vector((x, y, SB.floor_height(x, y))), "facing": facing, "look": look, "scale": look["scale"],
                          "head": (A.JOINTS["Head"][2] + 0.6) * U * look["scale"], "shown": {}, "name": c["name"]})
         setups = stage_beats(plan, cast, view, bounds)  # reads the empty set, so before the avatars exist
         if bounds:
             close_open_side(bounds)
+            # rooms are lit from above and behind the cast: a soft light from the camera side shows the faces
+            fill = bpy.data.objects.new("BT_Fill", bpy.data.lights.new("BT_Fill", "AREA"))
+            fill.data.energy, fill.data.size, fill.data.color = 110 if tod == "night" else 70, 2.5, (1.0, 0.95, 0.88)
+            fill.data.use_shadow = False
+            stage = sum((c["mark"] for c in cast), Vector()) / len(cast) + Vector((0, 0, 1.1))
+            fill.location = stage + view * 4.2 + Vector((0, 0, 0.9))
+            fill.rotation_euler = (stage - fill.location).to_track_quat("-Z", "Y").to_euler()
+            bpy.context.scene.collection.objects.link(fill)
         for i, c in enumerate(cast):
             c["avatar"] = R.build_avatar(c["name"], c["look"], i)
         # acting, keyed per frame
@@ -404,9 +423,10 @@ def main():
         scene.render.image_settings.file_format = "PNG"
         scene.render.filepath = str(frames_dir / "frame_")
         scene.render.use_file_extension = True
+        scene.render.use_overwrite = not cfg.get("resume")  # resume: keep the frames that are already there
         # flat, saturated toy colour: the plain display transform keeps yellow yellow, AgX washes it out
         scene.view_settings.view_transform = "Standard"
-        scene.view_settings.exposure = float(cfg.get("exposure", (-0.25 if tod == "night" else -0.15) if loc.interior else 0.0))
+        scene.view_settings.exposure = float(cfg.get("exposure", (0.05 if tod == "night" else 0.0) if loc.interior else 0.0))
         try:
             scene.view_settings.look = "Medium High Contrast"
         except TypeError:

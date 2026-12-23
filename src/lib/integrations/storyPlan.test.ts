@@ -38,6 +38,11 @@ test("narration reads the story, not the character sheet", () => {
  assert.ok(isNarration("One day, Mia was gone.")); assert.ok(!isNarration("Leo is a 12 year old boy with black hair.")); assert.ok(!isNarration("Make a Roblox story."));
 });
 
+test("a hug shows both people",()=>{
+ const plan=planStory([{index:1,speaker:"Mia",text:"Surprise!",start:0,end:1},{index:2,speaker:"Narrator",text:"Leo gave Mia the biggest hug.",start:1.2,end:3}],["Leo","Mia"]);
+ for(const b of plan.filter(b=>/hug/.test(b.text))){assert.equal(b.shot,"two_shot");assert.ok(b.acts.every(a=>!a.hidden));}
+});
+
 test("speech tags are not read aloud",()=>{
  for(const t of ["said Mia.","Mia said.","he whispered softly."])assert.equal(isNarration(t),false,t);
  assert.equal(isNarration("Leo ran down the street."),true);

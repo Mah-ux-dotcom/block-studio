@@ -133,12 +133,14 @@ def body_pose(action, emotion, t, since, phase=0.0):
         p.update(ll=90, rl=90, la=16 + 4 * breath, ra=16 - 4 * breath, up=-1.5)
     elif action == "talk":
         g = 0.5 + 0.5 * swing(t, 0.8, phase)
-        p.update(ra=20 + 48 * g, la=8 + 22 * (1 - g), nod=3 * swing(t, 1.6, phase))
+        p.update(ra=10 + 34 * g, la=6 + 18 * (1 - g), ras=10 + 12 * g, las=8, nod=3 * swing(t, 1.6, phase))
     elif action == "wave":
         p.update(ra=170, ras=16 + 20 * swing(t, 2.2))
     elif action in ("cheer", "jump"):
         hop = abs(swing(t, 1.5))
         p.update(la=165 + 10 * swing(t, 3), ra=165 - 10 * swing(t, 3), las=12, ras=12, up=(0.7 if action == "cheer" else 1.3) * hop)
+    elif action == "hug":
+        p.update(la=74 + 3 * swing(t, 0.8, phase), ra=74 + 3 * swing(t, 0.8, phase), las=-7, ras=-7, lean=5, up=0.05 * abs(swing(t, 0.8)))
     elif action == "point":
         p.update(ra=88 + 3 * swing(t, 1.2), lean=4)
     elif action == "hold":
@@ -172,7 +174,7 @@ FACES = {
 def face_parts(emotion, speaking, t, seed=0):
     """The face decals showing at time t."""
     eyes, rest, talk, brows, extras = FACES.get(emotion, FACES["calm"])
-    if eyes in ("dot", "wide") and blink(t, seed):
+    if eyes == "dot" and blink(t, seed):
         eyes = "shut"
     mouth = (talk if mouth_open(t, seed) > 0.45 else rest) if speaking else rest
     return {"eyes_" + eyes, "mouth_" + mouth, *(["brows_" + brows] if brows else []), *extras}

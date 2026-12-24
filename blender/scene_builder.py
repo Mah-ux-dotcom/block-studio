@@ -35,6 +35,7 @@ from mathutils import Vector  # type: ignore
 
 import lineart as LA  # noqa: E402
 import npr_logic as N  # noqa: E402
+import manhwa_paint as MP  # noqa: E402
 import mannequin as M  # noqa: E402
 import pose_logic as PO  # noqa: E402
 import set_library as S  # noqa: E402
@@ -402,6 +403,142 @@ def render_passes(scene, base, char_objs):
     return files
 
 
+def soften_textures():
+    """Painted backgrounds hint at bricks and slabs instead of printing them: pull the texture colours together."""
+    for mat in bpy.data.materials:
+        if not mat.use_nodes or mat.get("bt_soft"):
+            continue
+        mat["bt_soft"] = True
+        for n in mat.node_tree.nodes:
+            if n.type == "TEX_BRICK":
+                first = tuple(n.inputs["Color1"].default_value)
+                for key, keep in (("Color2", 0.55), ("Mortar", 0.3)):
+                    c = n.inputs[key].default_value
+                    n.inputs[key].default_value = tuple(a + (b - a) * keep for a, b in zip(first, c))
+
+
+def comic_sun(loc):
+    """The way sunlight travels over the floor (x, y per metre of height), the same in every panel of a
+    location: from the side of its default camera. Steeper outdoors, so it reaches between buildings."""
+    pos = Vector(loc.camera.get("pos", (0, -8, 1.7)))
+    to_cam = Vector((pos.x - loc.focus.x, pos.y - loc.focus.y, 0)).normalized()
+    a = math.radians(70)
+    side = Vector((to_cam.x * math.cos(a) - to_cam.y * math.sin(a), to_cam.x * math.sin(a) + to_cam.y * math.cos(a), 0))
+    return -side * (0.5 if loc.interior else 0.3)
+
+
+def paint_passes(scene, base, away, mood, interior):
+    """The plain pictures manhwa_paint builds on: flat colour, one hard sun, corners and distance,
+    self-lit surfaces and (dusk, night) the light of the location's lamps."""
+    np, layer = N.np, bpy.context.view_layer
+    soften_textures()
+    view = scene.view_settings
+    saved = (scene.cycles.samples, scene.cycles.use_denoising, scene.world, view.view_transform, view.look, view.exposure,
+             scene.render.film_transparent, scene.render.image_settings.color_mode, scene.cycles.diffuse_bounces)
+    lights = [(o, o.hide_render) for o in bpy.data.objects if o.type == "LIGHT"]
+    open_up = [(o, o.visible_shadow) for o in bpy.data.objects
+               if interior and o.name.split(".")[0] in ("Ceiling", "CeilingFixture", "WallBack", "WallLeft", "WallRight",
+                                                        "WallFront", "WindowGlass")]
+    mats = {s.material for o in bpy.data.objects if o.type in {"MESH", "CURVES", "CURVE"} for s in o.material_slots if s.material}
+    made, out = [], {}
+
+    def material(name, build):
+        mat = bpy.data.materials.new(name)
+        mat.use_nodes = True
+        mat.node_tree.nodes.clear()
+        end = mat.node_tree.nodes.new("ShaderNodeOutputMaterial")
+        mat.node_tree.links.new(build(mat.node_tree).outputs[0], end.inputs["Surface"])
+        made.append(mat)
+        return mat
+
+    def clay(nt):
+        n = nt.nodes.new("ShaderNodeBsdfDiffuse")
+        n.inputs["Color"].default_value = (1, 1, 1, 1)
+        return n
+
+    def geometry(nt):  # red: nearness, green: how open the corner is
+        ao, cam = nt.nodes.new("ShaderNodeAmbientOcclusion"), nt.nodes.new("ShaderNodeCameraData")
+        ao.samples = 8
+        ao.inputs["Distance"].default_value = 0.8
+        fall, both, em = (nt.nodes.new(t) for t in ("ShaderNodeMath", "ShaderNodeCombineColor", "ShaderNodeEmission"))
+        scaled = nt.nodes.new("ShaderNodeMath")
+        scaled.operation, scaled.inputs[1].default_value = "MULTIPLY", -1 / 18
+        fall.operation = "EXPONENT"
+        nt.links.new(cam.outputs["View Distance"], scaled.inputs[0])
+        nt.links.new(scaled.outputs[0], fall.inputs[0])
+        nt.links.new(fall.outputs[0], both.inputs[0])
+        nt.links.new(ao.outputs["AO"], both.inputs[1])
+        nt.links.new(both.outputs[0], em.inputs["Color"])
+        return em
+
+    def shoot(name, samples, transform="Raw", denoise=False):
+        scene.cycles.samples, scene.cycles.use_denoising, view.view_transform = samples, denoise, transform
+        scene.render.filepath = str(base) + f"-{name}.png"
+        bpy.ops.render.render(write_still=True)
+        out[name] = read_png(scene.render.filepath).copy()
+        if name != "albedo":
+            Path(scene.render.filepath).unlink(missing_ok=True)
+
+    sun = bpy.data.objects.new("BT_PaintSun", bpy.data.lights.new("BT_PaintSun", "SUN"))
+    try:
+        try:
+            view.look = "None"
+        except TypeError:
+            pass
+        view.exposure, scene.world = 0.0, None
+        scene.render.film_transparent, scene.render.image_settings.color_mode = True, "RGBA"
+        for o, _ in lights:
+            o.hide_render = True
+        glass = lambda m: m.name.split(".")[0].startswith("glass")  # noqa: E731
+        undo = swap_emission(mats, lambda m: (0.30, 0.47, 0.62, 1) if glass(m) else (surface_colour(m)[0] or surface_colour(m)[1]))
+        try:
+            shoot("albedo", 8, "Standard")
+        finally:
+            restore_materials(undo)
+        glowing = {m for m in mats if m.name.startswith(("glow", "screen"))}
+        if glowing:
+            undo = swap_emission(mats, lambda m: (1, 1, 1, 1) if m in glowing else (0, 0, 0, 1))
+            try:
+                shoot("glow", 6)
+            finally:
+                restore_materials(undo)
+        layer.material_override = material("BT_Geometry", geometry)
+        shoot("geometry", 12)
+        layer.material_override = material("BT_Clay", clay)
+        if mood != "day":
+            lamps = [o for o, hidden in lights if not hidden and not o.name.startswith(("BT_", "Sun", "Moon"))
+                     and o.data.type != "SUN" and o.data.color[0] >= o.data.color[2]]
+            for o in lamps:
+                o.hide_render = False
+            if lamps:
+                shoot("lamp", 24, denoise=True)
+            for o in lamps:
+                o.hide_render = True
+        scene.collection.objects.link(sun)
+        sun.data.energy, sun.data.angle = 25.0, 0.004
+        sun.rotation_euler = Vector((away.x, away.y, -1)).to_track_quat("-Z", "Y").to_euler()
+        for o, _ in open_up:
+            o.visible_shadow = False
+        scene.cycles.diffuse_bounces = 0
+        shoot("sun", 8)
+    finally:
+        layer.material_override = None
+        for o, was in open_up:
+            o.visible_shadow = was
+        for o, was in lights:
+            o.hide_render = was
+        bpy.data.objects.remove(sun)
+        for mat in made:
+            bpy.data.materials.remove(mat)
+        (scene.cycles.samples, scene.cycles.use_denoising, scene.world, view.view_transform, view.look, view.exposure,
+         scene.render.film_transparent, scene.render.image_settings.color_mode, scene.cycles.diffuse_bounces) = saved
+    k = max(out["sun"].shape[:2]) / 1280
+    return {"albedo": out["albedo"][..., :3], "sun": out["sun"][..., 0], "solid": out["sun"][..., 3],
+            "near": out["geometry"][..., 0], "ao": N.smoothstep(0.25, 0.95, N.blur(out["geometry"][..., 1], 1.6 * k)),
+            "glow": out["glow"][..., 0] if "glow" in out else None,
+            "lamp": out["lamp"][..., :3] / max(float(np.percentile(out["lamp"][..., :3].max(axis=2), 97)), 1e-3) if "lamp" in out else None}
+
+
 def comic_layers(scene, cam, base, placed, report, i):
     """Colour render, albedo and mask passes, and Line Art ink for one comic shot."""
     files = {}
@@ -567,7 +704,7 @@ def body_mask(scene, cam, placed, size=96):
     return (N.blur(m, 1.0) > 0.12).astype(N.np.float32)[1:-1, 1:-1]
 
 
-def floor_shadow(scene, cam, placed, size=360):
+def floor_shadow(scene, cam, placed, size=360, sun=None):
     """Coverage (h x w, 0..1) of the figures' shadows on the floor, falling away from the key light at a
     steep comic angle. Points hidden behind furniture are left out. Mannequins must be hidden."""
     from bpy_extras.object_utils import world_to_camera_view  # type: ignore
@@ -580,7 +717,7 @@ def floor_shadow(scene, cam, placed, size=360):
     for p in placed:
         x0, y0, z0 = p["at"]
         away = Vector((x0 - key.location.x, y0 - key.location.y, 0)) if key else Vector((0.5, 1, 0))
-        away = away.normalized() * 0.5  # half a metre of shadow for each metre of height
+        away = sun if sun is not None else away.normalized() * 0.5  # metres of shadow for each metre of height
         for o in p["objs"]:
             for v in o.data.vertices:
                 c = o.matrix_world @ v.co
@@ -596,7 +733,7 @@ def floor_shadow(scene, cam, placed, size=360):
     return N.smoothstep(0.1, 0.3, N.blur(m, 1.6))
 
 
-def drawn_layers(scene, cam, base, placed, style, kind, report, i):
+def drawn_layers(scene, cam, base, placed, style, kind, report, i, loc, tod):
     """A panel whose characters the artist draws: the finished background (tone + weighted line art,
     with the figures' shadows in it) and the layered drawing file with the posed mannequins."""
     import psd_writer
@@ -604,15 +741,17 @@ def drawn_layers(scene, cam, base, placed, style, kind, report, i):
     files = {}
     scene.render.film_transparent = False
     scene.render.image_settings.color_mode = "RGB"
-    scene.render.filepath = str(base) + "-render.png"
-    bpy.ops.render.render(write_still=True)
-    files["render"] = scene.render.filepath
-    passes = render_passes(scene, base, [])
-    lit, albedo = read_png(files["render"])[..., :3], read_png(passes["albedo"])[..., :3]
-    nobody = np.zeros(lit.shape[:2], dtype=np.float32)
+    nobody = np.zeros((scene.render.resolution_y, scene.render.resolution_x), dtype=np.float32)
+    sun = None
     if style == "manhwa":
-        art = N.manhwa_colour(lit, albedo, nobody, shot="medium" if kind == "close" else "wide")
+        sun = comic_sun(loc)
+        paint = paint_passes(scene, base, sun, tod, loc.interior)
     else:
+        scene.render.filepath = str(base) + "-render.png"
+        bpy.ops.render.render(write_still=True)
+        files["render"] = scene.render.filepath
+        passes = render_passes(scene, base, [])
+        lit, albedo = read_png(files["render"])[..., :3], read_png(passes["albedo"])[..., :3]
         art = N.manga_levels(lit, albedo, nobody, "medium")
     # line art at twice the panel's size: that is the size the artist draws at
     place, figures = LA.setup_drawn(scene, [p["col"] for p in placed])
@@ -620,12 +759,12 @@ def drawn_layers(scene, cam, base, placed, style, kind, report, i):
         p["col"].hide_viewport = True
     lines2, n = LA.draw(scene, cam, place, None, seed=i, scale=2)
     bpy.context.view_layer.update()
-    small = floor_shadow(scene, cam, placed)
+    small = floor_shadow(scene, cam, placed, sun=sun)
     ph, pw = nobody.shape
     shadow = small[np.ix_(np.arange(ph) * small.shape[0] // ph, np.arange(pw) * small.shape[1] // pw)]
     shadow = N.blur(shadow, max(1.0, max(ph, pw) / 500))
     if style == "manhwa":
-        art = art * (1 - shadow[..., None] * np.array([0.34, 0.4, 0.36], dtype=np.float32))
+        art = MP.paint(**paint, figures=shadow, mood=tod)
     else:  # dot tone, like the rest of the ink plan
         art = np.where((shadow > 0.5) & (art > 2 / 3), np.float32(2 / 3), art)
     files["tone"] = str(base) + "-tone.png"
@@ -648,7 +787,9 @@ def drawn_layers(scene, cam, base, placed, style, kind, report, i):
         guides.append(LA.draw(scene, cam, [obj], None, seed=i, scale=2, extra=face)[0])
     report.setdefault("lineArt", []).append({"shot": i, "strokes": n})
     ink = np.zeros(nobody.shape + (4,), dtype=np.float32)
-    ink[..., 3] = N.halve(lines2) * (0.8 if style == "manhwa" else 1.0)
+    ink[..., 3] = N.halve(lines2)
+    if style == "manhwa":  # coloured lines, as in webtoon backgrounds
+        ink[..., :3] = MP.ink_colour(art, paint["solid"], paint["near"])
     files["lines"] = str(base) + "-lines.png"
     write_png(files["lines"], ink)
 
@@ -656,7 +797,7 @@ def drawn_layers(scene, cam, base, placed, style, kind, report, i):
     write_png(files["figures"], body_mask(scene, cam, placed))
     rgb = art if art.ndim == 3 else np.dstack([art] * 3)
     files["flat"] = str(base) + "-flat.png"
-    write_png(files["flat"], rgb * (1 - ink[..., 3:4]))
+    write_png(files["flat"], rgb * (1 - ink[..., 3:4]) + ink[..., :3] * ink[..., 3:4])
 
     def layer(cov, colour):
         out = np.zeros(cov.shape + (4,), dtype=np.uint8)
@@ -847,7 +988,7 @@ def main():
             if shot.get("line"):
                 entry["line"] = shot["line"]
             if drawn and style:
-                entry.update(drawn_layers(scene, cam, out / f"shot-{i:02d}", placed, style, kind, report, i))
+                entry.update(drawn_layers(scene, cam, out / f"shot-{i:02d}", placed, style, kind, report, i, loc, tod))
                 entry.update({"style": style, "file": entry["flat"]})
             elif line_art:  # separate layers for pages, Krita and Clip Studio: tone, lines, and lines-over-tone
                 if style:

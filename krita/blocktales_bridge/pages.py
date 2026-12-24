@@ -141,10 +141,10 @@ def light_svg(page, dpi):
 
 
 FINISH_STEPS = {
-    "manhwa": ["Lines tinted dark brown (levels + colour balance)",
-               "Glow layer: brights blurred, Screen 45%",
+    "manhwa": ["Background lines keep their painted colour",
+               "Glow layer: brights blurred, Screen 18%",
                "Light layer: warm key / cool shade per panel, Overlay 55%",
-               "Colour grade filter layer (saturation +14)",
+               "Colour grade filter layer (saturation +4)",
                "Warm balance filter layer (colour balance)",
                "Sharpen filter layer (unsharp mask)"],
     "manga": ["Ink crisp filter layer (levels: true black, paper white)",
@@ -159,11 +159,7 @@ def finish_page(doc, root, nodes, page, dpi):
     base, lines = nodes.get("colour"), nodes.get("lines")
     top = base
     if mode == "manhwa" and base is not None:
-        if lines is not None:
-            # manhwa line colour: very dark warm brown instead of flat black
-            _apply(doc, lines, "levels", **_levels(black_out=0.15))
-            _apply(doc, lines, "colorbalance", cyan_red_shadows=14, yellow_green_shadows=-4, magenta_blue_shadows=-10,
-                   preserve_luminosity=False)
+        # the line art arrives already coloured (blender/manhwa_paint.py), so it is left alone
         glow = base.duplicate()
         glow.setName("Glow")
         root.addChildNode(glow, top)
@@ -171,7 +167,7 @@ def finish_page(doc, root, nodes, page, dpi):
         r = max(4, int(round(min(doc.width(), doc.height()) * 0.02)))
         _apply(doc, glow, "gaussian blur", horizRadius=r, vertRadius=r)
         glow.setBlendingMode("screen")
-        glow.setOpacity(int(255 * 0.45))
+        glow.setOpacity(int(255 * 0.18))  # the paint already has its bloom
         top = nodes.get("characters") or glow  # light and grade fall on the characters too; the glow stays behind them
         if page.get("panels"):
             light = doc.createVectorLayer("Light")
@@ -180,7 +176,7 @@ def finish_page(doc, root, nodes, page, dpi):
             light.setBlendingMode("overlay")
             light.setOpacity(int(255 * 0.55))
             top = light
-        for name, flt, props in (("Colour grade", "hsvadjustment", {"type": 1, "s": 14, "h": 0, "v": 0}),
+        for name, flt, props in (("Colour grade", "hsvadjustment", {"type": 1, "s": 4, "h": 0, "v": 0}),
                                  ("Warm balance", "colorbalance", {"cyan_red_midtones": 6, "magenta_blue_midtones": -8,
                                                                    "magenta_blue_highlights": -6, "preserve_luminosity": True}),
                                  ("Sharpen", "unsharp", {"amount": 0.35, "halfSize": 1, "lightnessOnly": True})):

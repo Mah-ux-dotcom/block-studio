@@ -56,7 +56,7 @@ export const ACTIONS: ActionDefinition[] = [
  { id:"krita.drawings", studio:"krita", title:"Bring in your drawings", heavy:true, destructive:false,
    summary:"Manga/manhwa: pauses for the artist. scene.render leaves one layered PSD per panel in the job's drawings folder (light background line art, posed mannequins, empty Line art and Colour layers). The user draws the characters in Clip Studio Paint or Krita, saves, and approves this step; Krita exports only the user's layers for pages.compose. Run after scene.render, before pages.compose.",
    params:'{}',
-   verified:"Waiting rules unit-tested. Import through Krita NOT run end to end yet; Clip Studio Paint NOT tested" },
+   verified:"Run end to end with Krita 5.2.2 (PSD and PNG drawings, blank panels waited for); Clip Studio Paint NOT tested" },
  { id:"krita.cover", studio:"krita", title:"Make the video cover / thumbnail in Krita", heavy:true, destructive:false,
    summary:"Take a frame from the first close-up of the animation and finish it in Krita: glow, vignette, colour grade and sharpen layers, and a big outlined title (editable text). Writes cover.png and the layered cover.kra.",
    params:'{"title":"optional; default: the first line","aspect":"vertical|wide"}', verified:"Run headless with kritarunner on Krita 5.2.2 (Linux)" },

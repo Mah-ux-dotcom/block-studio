@@ -213,6 +213,7 @@ def lines_material(name, lines_path):
     tex = nt.nodes.new("ShaderNodeTexImage")
     tex.image = image(lines_path)
     mix = nt.nodes.new("ShaderNodeMixShader")
+    nt.links.new(tex.outputs["Color"], em.inputs["Color"])  # black, or a manhwa background's coloured lines
     nt.links.new(tex.outputs["Alpha"], mix.inputs[0])
     nt.links.new(tr.outputs[0], mix.inputs[1])
     nt.links.new(em.outputs[0], mix.inputs[2])

@@ -89,6 +89,8 @@ test("each character gets a crop and a masked pass; the room is never redrawn",(
  const paper=castRedrawWorkflow({...o,blank:true}); // no scraps of the room left beside a redrawn face
  assert.deepEqual(paper.p1_put.inputs.destination,["paper",0]);assert.deepEqual(paper.c1_paste.inputs.destination,["p2_put",0]);
  for(const n of Object.values(paper))for(const v of Object.values(n.inputs))if(Array.isArray(v))assert.ok(paper[v[0] as string],"dangling "+v[0]);
+ const headed=castRedrawWorkflow({...o,passes:[{...o.passes[0],tight:true,head:{crop:small,size:640,positive:"h",denoise:0.5}}]});
+ assert.ok((headed.c1_h_feather.inputs.left as number)>140,"the face pass stays off a raised fist");
  const plain=castRedrawWorkflow({...o,lora:null,controlnet:null});
  assert.deepEqual(plain.c1_sample.inputs.model,["1",0]);assert.equal(plain["8"],undefined);assert.equal(plain.c1_sample.inputs.scheduler,"karras");
 });

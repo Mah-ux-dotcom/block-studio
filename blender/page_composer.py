@@ -147,9 +147,20 @@ def finish_redraw(panel, mode, dest, ink=None, enlarge=2):
         original = panel.get("blender") or {}
         room = N.luminance(pixels(original.get("tone") or panel["tone"], size)[..., :3])
         if original.get("lines"):
+            drawn = pixels(original["lines"], size)[..., 3] > 0.5
             # not the cast's own 3D outline: next to a redrawn face it would show as a second chin
-            room = np.where((pixels(original["lines"], size)[..., 3] > 0.5) & (cast < 0.05), N.BLACK, room)
+            room = np.where(drawn & (cast < 0.05), N.BLACK, room)
         plan = N.ink_redraw(art, room, cast, core, ink)
+        if original.get("lines") and panel.get("shot") in ("full", "wide"):
+            # small figures follow the 3D closely, and pale clothes on a pale wall need their outline;
+            # the faces stay as redrawn
+            free = np.ones(core.shape, dtype=bool)
+            yy, xx = np.mgrid[0:size[1], 0:size[0]]
+            for hd in panel.get("heads") or []:
+                r = 0.62 * float(hd.get("size") or 0) * size[1]
+                free &= np.hypot(xx - hd["x"] * size[0], yy - hd["y"] * size[1]) > r
+            plan = np.where(free & (core < 0.5), room, plan)   # one outline, not the redraw's edge beside it
+            plan = np.where(drawn & free & (cast >= 0.05), N.BLACK, plan)
         out = np.dstack([plan] * 3)
     else:
         out = N.ink_manhwa(art, cast, ink)

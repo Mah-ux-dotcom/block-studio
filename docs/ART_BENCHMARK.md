@@ -22,8 +22,11 @@ seeds are fixed in `scripts/artbench.json`, so two runs differ only by the chang
 | Haircuts picked by chance: quiff and fringe only | Judged on the 3D guide: both show the eyes and a natural hairline. Slick bared the forehead (the drawings looked balding), side covered an eye like a helmet. In the drawings: fuller hair, loose strands, no high forehead | yes |
 | Manga: the cast's 3D outline left out beside a redrawn face | It showed as a second chin in profile. Gone, but scraps of the room still clung to the face | yes |
 | Manga: focus lines only for strong feelings | They stood behind every close-up, calm ones too. Now only behind the angry one | yes |
-| Manga close-ups drawn on blank paper instead of in the 3D room | Meant to remove those scraps. Redraw pending | trial |
-| Garments pinned to one cut (tags, and a collar on shirts in the guide) | The bare neckline had turned shirts into a loose sheet. Redraw pending | trial |
+| Manga close-ups drawn on blank paper instead of in the 3D room | The scraps are gone; the profile and the calm faces stand clean on the page | yes |
+| Garments pinned to one cut (tags, and a collar on shirts in the guide) | The bare neckline had turned shirts into a loose sheet. Now the same collared, buttoned shirt in every manhwa panel, and a zipped jacket. The tank top still slips off one shoulder in the close-up | yes |
+| Face pass kept to the head on whole figures | It had painted over a raised fist beside the face; both fists are there now, one still a little pale in colour | yes |
+| Wider lens for whole figures in landscape panels | Head and feet were cut off; the whole pose fits | yes |
+| Manga whole figures outlined with Blender's lines, faces excepted | A white shirt no longer melts into a white wall | yes |
 
 First full nine-panel run against the baseline: expressions now differ, and the back view is a back view.
 Over-the-shoulder, extreme close-up, high angle and crossed arms all came out as proper drawings.

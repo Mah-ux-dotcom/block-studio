@@ -779,6 +779,8 @@ def main():
                     cam.location = clamp(moved)
                     report.setdefault("warnings", []).append(f"shot {i}: camera moved for a clear view")
             cam.data.lens = COMIC_WIDE_LENS if style and placed and kind == "wide" else SHOT_LENS[kind]
+            if kind == "full":  # the lens spans the longer side: in a landscape panel it would cut head and feet
+                cam.data.lens *= max(0.6, min(1.0, scene.render.resolution_y / scene.render.resolution_x))
             aim(cam, target)
             if style and placed:
                 comic_key_light(scene, target, cam.location, 1.0 if i % 2 else -1.0, cfg.get("light"))

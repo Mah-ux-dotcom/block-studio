@@ -300,7 +300,9 @@ export function castRedrawWorkflow(o: CastRedrawOptions): Nodes {
    w[id("h_mask")] = { class_type: "ImageToMask", inputs: { image: [id("h_masksmall"), 0], channel: "red" } };
    w[id("h_grown")] = { class_type: "GrowMask", inputs: { mask: [id("h_mask"), 0], expand: Math.round(h.size * 0.05), tapered_corners: true } };
    // fade out towards the crop's edge, so the redrawn head runs into the neck and shoulders
-   w[id("h_feather")] = { class_type: "FeatherMask", inputs: { mask: [id("h_grown"), 0], left: 48, top: 24, right: 48, bottom: 72 } };
+   // whole figures: keep to the head itself, or a raised fist beside it is painted over
+   const side = p.tight ? Math.round(h.size * 0.27) : 48;
+   w[id("h_feather")] = { class_type: "FeatherMask", inputs: { mask: [id("h_grown"), 0], left: side, top: 24, right: side, bottom: p.tight ? side : 72 } };
    w[id("h_latent")] = { class_type: "VAEEncode", inputs: { pixels: [id("h_small"), 0], vae: ["1", 2] } };
    w[id("h_masked")] = { class_type: "SetLatentNoiseMask", inputs: { samples: [id("h_latent"), 0], mask: [id("h_grown"), 0] } };
    w[id("h_pos")] = { class_type: "CLIPTextEncode", inputs: { text: h.positive, clip: ["1", 1] } };

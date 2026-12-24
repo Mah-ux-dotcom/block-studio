@@ -182,6 +182,40 @@ def stroke_widths(n, base, seed=0, taper=0.18, wobble=0.12):
     return (base * profile * wob).astype(np.float32)
 
 
+def joint_lines(x0, x1, y0, y1, width, row, offset=0.5, skip=0.0, seed=3, step=0.3):
+    """Polylines [(x, y), ...] for the joints between slabs, tiles or boards of width x row, on the same
+    grid as Blender's Brick Texture (even rows shifted by `offset`). skip: share of joint pieces the pen
+    leaves out. Points every `step`, so a line can get thinner as it runs away from the camera."""
+    rng = np.random.default_rng(seed)
+    out = []
+
+    def line(ax, ay, bx, by):
+        if rng.random() >= skip and math.hypot(bx - ax, by - ay) > 0.02:
+            n = max(3, int(math.hypot(bx - ax, by - ay) / step) + 1)
+            out.append([(ax + (bx - ax) * t, ay + (by - ay) * t) for t in np.linspace(0, 1, n)])
+
+    def cuts(lo, hi, size, shift=0.0):
+        k = math.ceil((lo - shift) / size + 1e-6)
+        inner = []
+        while k * size + shift < hi - 1e-6:
+            inner.append(k * size + shift)
+            k += 1
+        return inner
+
+    for y in cuts(y0, y1, row):
+        x = x0
+        while x < x1 - 1e-6:  # uneven lengths, as if ruled by hand
+            end = min(x1, x + width * rng.integers(2, 5))
+            line(x, y, end, y)
+            x = end
+    edges = [y0] + cuts(y0, y1, row) + [y1]
+    for a, b in zip(edges[:-1], edges[1:]):
+        even = math.floor((a + b) / 2 / row) % 2 == 0
+        for x in cuts(x0, x1, width, width * (1 - offset) if even and offset else 0.0):
+            line(x, a, x, b)
+    return out
+
+
 def draw_strokes(h, w, strokes, aa=0.75):
     """Rasterise ink strokes: each is (points N x 2 in pixels, radii N). Returns coverage H x W in 0..1."""
     cov = np.zeros((h, w), dtype=np.float32)

@@ -14,6 +14,7 @@ import type { IntegrationId, WorkspaceMode } from "../types";
 import type { StepInput } from "./planner";
 
 export const LOCATION_WORDS:[string,RegExp][]=[
+ ["alley",/\b(alley ?ways?|alleys?|back ?street)\b/],
  ["hallway",/\b(hallway|corridor|lockers?)\b/],
  ["classroom",/\b(classroom|class ?room|lesson|blackboard|school)\b/],
  ["cafe",/\b(caf[eé]|coffee ?shop|coffeehouse|bistro|bakery)\b/],
@@ -23,7 +24,7 @@ export const LOCATION_WORDS:[string,RegExp][]=[
  ["living_room",/\b(living ?room|lounge|sitting room|couch|sofa)\b/],
  ["bedroom",/\b(bedroom|(?:his|her|their|my) room|dorm)\b/],
  ["park",/\b(park|garden|playground|meadow|pond)\b/],
- ["street",/\b(street|road|city|town|downtown|sidewalk|avenue|alley|crossing|outside)\b/],
+ ["street",/\b(street|road|city|town|downtown|sidewalk|avenue|crossing|outside)\b/],
 ];
 const NIGHT=/\b(night|midnight|evening|dark|moonlight|late at night)\b/;
 const DUSK=/\b(sunset|dusk|twilight|golden hour|sundown)\b/;

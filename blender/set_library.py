@@ -15,6 +15,7 @@ from dataclasses import dataclass, field
 
 import bpy  # type: ignore
 import bmesh  # type: ignore
+from npr_logic import joint_lines
 from mathutils import Euler, Vector  # type: ignore
 
 
@@ -125,6 +126,21 @@ class Materials:
         nt.links.new(self._planar(nt), brick.inputs["Vector"])
         nt.links.new(brick.outputs["Color"], bsdf.inputs["Base Color"])
         bsdf.inputs["Roughness"].default_value = 0.2
+        return mat
+
+    def _pavers(self, hexcol="#8e8a82"):
+        """Concrete slabs 0.6 x 0.4 m in running bond."""
+        mat, nt, bsdf = self._new("pavers_" + hexcol)
+        base = self.rgb(hexcol)
+        brick = nt.nodes.new("ShaderNodeTexBrick")
+        for socket, value in (("Scale", 1.0), ("Brick Width", 0.6), ("Row Height", 0.4), ("Mortar Size", 0.006)):
+            brick.inputs[socket].default_value = value
+        brick.inputs["Color1"].default_value = (*base, 1)
+        brick.inputs["Color2"].default_value = (*(c * 0.78 for c in base), 1)
+        brick.inputs["Mortar"].default_value = (*(c * 0.35 for c in base), 1)
+        nt.links.new(self._planar(nt), brick.inputs["Vector"])
+        nt.links.new(brick.outputs["Color"], bsdf.inputs["Base Color"])
+        bsdf.inputs["Roughness"].default_value = 0.8
         return mat
 
     def _brick(self, hexcol="#8c4a32"):
@@ -354,6 +370,88 @@ class Kit:
         if not isinstance(size, (tuple, list)):
             size = (size, size, size)
         return self._obj("sphere", name, loc, size, mat, parent)
+
+    def custom(self, name, verts, faces, loc, mat, smooth=True):
+        me = bpy.data.meshes.new(name)
+        me.from_pydata(verts, [], faces)
+        me.materials.append(self.m.get(mat))
+        for p in me.polygons:
+            p.use_smooth = smooth
+        obj = bpy.data.objects.new(name, me)
+        obj.location = loc
+        self.coll.objects.link(obj)
+        self.count += 1
+        return obj
+
+    def puddle(self, loc, rx, ry):
+        a, b = self.rng.uniform(0, 6), self.rng.uniform(0, 6)
+        ring = []
+        for i in range(48):
+            t = i / 48 * math.tau
+            r = 1 + 0.16 * math.sin(2 * t + a) + 0.1 * math.sin(3 * t + b) + 0.05 * math.sin(5 * t + a)
+            ring.append((rx * r * math.cos(t), ry * r * math.sin(t), 0))
+        return self.custom("Puddle", ring, [tuple(range(48))], loc, "glass")
+
+    def trash_bag(self, loc, s):
+        """A slumped, tied bag: wide at the floor, gathered into folds under the knot."""
+        n, a = 32, self.rng.uniform(0, 6)
+        rings = [(0.0, 0.36), (0.06, 0.47), (0.2, 0.52), (0.38, 0.47), (0.54, 0.34), (0.66, 0.19), (0.74, 0.07),
+                 (0.79, 0.05), (0.87, 0.11), (0.93, 0.14)]
+        verts = []
+        for z, r in rings:
+            folds = 0.03 + 0.22 * max(0.0, z - 0.3)
+            for i in range(n):
+                t = i / n * math.tau
+                k = 1 + 0.07 * math.sin(2 * t + a) + folds * math.sin(7 * t + a) * (0.6 + 0.4 * math.sin(3 * t))
+                verts.append((s * r * k * math.cos(t), s * r * k * math.sin(t), s * z + (0.03 * s * math.sin(5 * t) if z > 0.9 else 0)))
+        faces = [(j * n + i, j * n + (i + 1) % n, (j + 1) * n + (i + 1) % n, (j + 1) * n + i)
+                 for j in range(len(rings) - 1) for i in range(n)]
+        bag = self.custom("TrashBag", verts, faces + [tuple(range(n))[::-1]], loc, "fabric:#34373d")
+        folds = []
+        for i in range(0, n, 3):  # pen folds running down from the knot
+            depth = self.rng.randint(3, 5)
+            folds.append([tuple(c * 1.01 + o for c, o in zip(verts[j * n + i], loc)) for j in range(6, depth - 1, -1)])
+        self.lines("BagFolds", folds)
+        return bag
+
+    def lines(self, name, polylines):
+        """Lines only the comic ink sees (floor joints, cracks, cables): loose edges never render in colour."""
+        coll = bpy.data.collections.get("BT_SetLines")
+        if coll is None:
+            coll = bpy.data.collections.new("BT_SetLines")
+            self.coll.children.link(coll)
+        verts, edges = [], []
+        for line in polylines:
+            first = len(verts)
+            verts += [tuple(p) for p in line]
+            edges += [(i, i + 1) for i in range(first, len(verts) - 1)]
+        me = bpy.data.meshes.new(name)
+        me.from_pydata(verts, edges, [])
+        obj = bpy.data.objects.new(name, me)
+        coll.objects.link(obj)
+        return obj
+
+    def joints(self, x0, x1, y0, y1, width, row, offset=0.5, z=0.003, skip=0.06):
+        """Ink the joints of a paved, tiled or boarded floor."""
+        flat = joint_lines(x0, x1, y0, y1, width, row, offset, skip, seed=self.rng.randint(1, 9999))
+        return self.lines("Joints", [[(x, y, z) for x, y in line] for line in flat])
+
+    def brick_patches(self, x, y0, y1, z0, z1, count, side):
+        """A few clusters of inked bricks on a wall facing +X (side -1) or -X (side 1), on the grid of the
+        brick material; the eye fills in the rest of the wall."""
+        out, at = [], x - side * 0.004
+        for _ in range(count):
+            cy, cz = self.rng.uniform(y0, y1), self.rng.uniform(z0, z1)
+            for r in range(-3, 4):
+                row = math.floor(cz / 0.15) * 2 + r
+                for b in range(-2, 3):
+                    if self.rng.random() < 0.25 + 0.16 * (abs(r) + abs(b)):
+                        continue
+                    a = (math.floor((x + cy) / 0.25) + b) * 0.25 + (0.125 if row % 2 == 0 else 0) - x
+                    lo, hi, i, j = row * 0.075, (row + 1) * 0.075, a + 0.012, a + 0.238
+                    if y0 < i and j < y1 and z0 < lo and hi < z1:
+                        out.append([(at, i, lo), (at, j, lo), (at, j, hi), (at, i, hi), (at, i, lo)])
+        return self.lines("BrickPatches", out)
 
     def group(self, name, loc, rot_z=0.0, parent=None):
         empty = bpy.data.objects.new(name, None)
@@ -761,6 +859,7 @@ class Location:
     spots: list = field(default_factory=list)  # (x, y, facing_degrees) where characters can stand
     camera: dict = field(default_factory=dict)  # default "pos" and "lens"
     interior: bool = False
+    enclosed: bool = False  # outdoors but walled in: the camera stays inside the "Floor" object
     notes: list = field(default_factory=list)
 
 
@@ -768,6 +867,10 @@ def room_shell(k, w, d, h=2.8, floor="floorboards", wall="plaster:#e8e2d6", wind
                door_right=True, ceiling_lights=1, night=False, front_open=True):
     """Box room centred on the origin, floor at z=0. The front wall (-Y) is left open for the camera."""
     k.box("Floor", (0, 0, -0.05), (w + 0.3, d + 0.3, 0.1), floor)
+    if floor.startswith("tiles"):
+        k.joints(-w / 2, w / 2, -d / 2, d / 2, 0.4, 0.4, 0.0)
+    elif floor.startswith("floorboards"):
+        k.joints(-w / 2, w / 2, -d / 2, d / 2, 1.2, 0.15)
     k.box("Ceiling", (0, 0, h + 0.05), (w + 0.3, d + 0.3, 0.1), "plaster:#f4f1ea")
     opens = []
     for i in range(windows_back):

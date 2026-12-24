@@ -45,7 +45,7 @@ def living_room(k, night):
     S.frame(k, (0, 2.42, 1.75), 1.2, 0.7)
     return S.Location("living_room", Vector((0, 0.3, 1.0)), [(0.6, -0.4, 0), (-0.6, -0.6, 15), (1.4, 0.4, -40)],
                       {"pos": (1.2, -2.3, 1.55), "lens": 18}, True,
-                      ["The TV is on the left wall, facing the sofa."])
+                      notes=["The TV is on the left wall, facing the sofa."])
 
 
 def kitchen(k, night):
@@ -207,6 +207,8 @@ def street(k, night):
     for side in (-1, 1):
         k.box("Sidewalk", (side * (road_w / 2 + 2.0), 0, 0.075), (4.0, length, 0.15), "concrete:#9a968e")
         k.box("Curb", (side * (road_w / 2 + 0.05), 0, 0.08), (0.15, length, 0.16), "concrete:#bdb8ae")
+        inner, outer = side * (road_w / 2 + 0.13), side * (road_w / 2 + 4.0)
+        k.joints(min(inner, outer), max(inner, outer), -length / 2, length / 2, 1.0, 1.0, 0.0, z=0.153)
         y = -length / 2 + 1
         while y < length / 2 - 8:
             depth = k.rng.uniform(7, 11)
@@ -230,6 +232,126 @@ def street(k, night):
                       {"pos": (1.5, -14, 1.7), "lens": 28}, False)
 
 
+def alley(k, night):
+    """Narrow back alley between two brick buildings, closed by a wall at the far end."""
+    r, half, y0, y1 = k.rng, 1.9, -7.5, 8.5
+    k.box("Floor", (0, (y0 + y1) / 2, -0.05), (half * 2 + 0.2, y1 - y0, 0.1), "pavers:#6d6962")
+    for x0, x1 in ((-half, -0.15), (0.15, half)):
+        k.joints(x0, x1, y0, y1, 0.6, 0.4)
+    # drain down the middle, manhole, cracks and a puddle
+    k.box("Drain", (0, (y0 + y1) / 2, 0.002), (0.3, y1 - y0, 0.01), "concrete:#57544f")
+    k.lines("DrainSlots", [[(-0.09, y0 + 0.1 * i, 0.011), (0, y0 + 0.1 * i, 0.011), (0.09, y0 + 0.1 * i, 0.011)]
+                           for i in range(int((y1 - y0) / 0.1)) if (i // 9) % 3 == 0])
+    k.cyl("Manhole", (-0.85, -1.9, 0.006), 0.36, 0.02, "metal:#55585c")
+    k.cyl("ManholeLid", (-0.85, -1.9, 0.014), 0.29, 0.02, "metal:#6a6e73")
+    k.puddle((1.15, -0.9, 0.006), 0.38, 0.62)
+    k.puddle((-0.75, 2.6, 0.006), 0.3, 0.4)
+    cracks = []
+    for _ in range(9):
+        x, y, a = r.uniform(-1.6, 1.6), r.uniform(-5, 6), r.uniform(0, 6.28)
+        pts = [(x, y, 0.004)]
+        for _ in range(r.randint(3, 6)):
+            a += r.uniform(-0.8, 0.8)
+            x, y = min(max(x + math.cos(a) * 0.13, -1.8), 1.8), y + math.sin(a) * 0.13
+            pts.append((x, y, 0.004))
+        cracks.append(pts)
+    k.lines("Cracks", cracks)
+
+    for side, h, brick in ((-1, 9.5, "brick:#8c4a32"), (1, 8.0, "brick:#7a5546")):
+        x = side * half
+        k.box("Building", (x + side * 2, (y0 + y1) / 2 + 0.5, h / 2), (4, y1 - y0 + 1, h), brick)
+        k.box("Plinth", (x - side * 0.02, (y0 + y1) / 2, 0.2), (0.08, y1 - y0, 0.4), "concrete:#77736c")
+        k.box("Cornice", (x - side * 0.08, (y0 + y1) / 2, h - 0.1), (0.3, y1 - y0, 0.25), "concrete:#a39d92")
+        k.brick_patches(x, y0, y1, 0.45, 4.5, 22, side)
+        for z in (3.6, 6.2):
+            for y in (-5.2, -2.2, 0.8, 3.8, 6.6):
+                lit = r.random() < (0.5 if night else 0.0)
+                k.box("Window", (x - side * 0.01, y, z), (0.05, 0.9, 1.3), "glow:#ffd7a0" if lit else "paint:#39434e")
+                for dy in (-0.45, 0, 0.45):
+                    k.box("WindowFrame", (x - side * 0.04, y + dy, z), (0.05, 0.05, 1.3), "paint:#cfc8ba")
+                for dz in (-0.65, 0, 0.65):
+                    k.box("WindowFrame", (x - side * 0.04, y, z + dz), (0.05, 0.95, 0.05), "paint:#cfc8ba")
+                k.box("Sill", (x - side * 0.08, y, z - 0.72), (0.18, 1.15, 0.08), "concrete:#a39d92")
+
+    # far end: a wall with a coping, and the back of another building behind it
+    k.box("EndWall", (0, y1 + 0.1, 1.5), (half * 2, 0.2, 3.0), "brick:#6e3b2a")
+    k.box("Coping", (0, y1 + 0.1, 3.05), (half * 2, 0.32, 0.12), "concrete:#a39d92")
+    k.box("FarBuilding", (0, y1 + 7, 4), (14, 4, 8), "plaster:#b9b3a6")
+    for x in (-1.2, 0.2, 1.6):
+        k.box("FarWindow", (x, y1 + 4.98, 5.4), (0.8, 0.05, 1.2), "glow:#ffd7a0" if night else "paint:#4b5662")
+
+    # left wall: fire escape
+    metal = "metal:#3a3d41"
+    for z in (2.9, 5.5):
+        k.box("EscapeFloor", (-half + 0.45, 2.2, z), (0.9, 3.0, 0.06), metal)
+        for zz in (0.5, 0.95):
+            k.box("EscapeRail", (-half + 0.88, 2.2, z + zz), (0.035, 3.0, 0.035), metal)
+        for i in range(9):
+            k.box("EscapePost", (-half + 0.88, 0.72 + i * 0.37, z + 0.48), (0.025, 0.025, 0.95), metal)
+        for y in (0.9, 3.5):
+            k.box("EscapeBrace", (-half + 0.4, y, z - 0.35), (1.05, 0.04, 0.04), metal, rot=(0, -42, 0))
+    for dy in (-0.2, 0.2):
+        k.box("Ladder", (-half + 0.7, 0.95 + dy, 4.0), (0.04, 0.04, 3.2), metal)
+    for i in range(10):
+        k.box("Rung", (-half + 0.7, 0.95, 2.6 + i * 0.3), (0.03, 0.4, 0.03), metal)
+
+    # right wall: steel door with a lamp, pipes, air conditioners, meter box
+    k.box("DoorFrame", (half - 0.03, 1.2, 1.08), (0.1, 1.1, 2.16), "paint:#5a5f63")
+    k.box("Door", (half - 0.07, 1.2, 1.04), (0.06, 0.94, 2.0), "paint:#4f6b62")
+    k.box("DoorPlate", (half - 0.11, 1.2, 0.3), (0.02, 0.8, 0.35), "metal:#8a8f94")
+    k.box("DoorHandle", (half - 0.13, 0.84, 1.05), (0.06, 0.04, 0.2), "metal:#c0c4c8")
+    k.box("Step", (half - 0.25, 1.2, 0.06), (0.5, 1.3, 0.12), "concrete:#8d897f")
+    k.box("LampArm", (half - 0.15, 1.2, 2.55), (0.3, 0.05, 0.05), metal)
+    k.cyl("LampShade", (half - 0.32, 1.2, 2.5), 0.16, 0.12, metal)
+    k.ball("LampBulb", (half - 0.32, 1.2, 2.43), 0.12, "glow:#ffe2b0")
+    k.light("AlleyLamp", "POINT", (half - 0.4, 1.2, 2.3), 160 if night else 15, (1.0, 0.82, 0.55), 0.2)
+    if night:
+        k.light("AlleyFar", "AREA", (0, 6.5, 4.5), 220, (0.55, 0.68, 1.0), 2.0)
+        k.light("AlleyNear", "AREA", (0, -5.5, 4.5), 160, (0.6, 0.72, 1.0), 2.0)
+    for y, rad in ((-0.4, 0.06), (-0.2, 0.04), (5.4, 0.07)):
+        k.cyl("Pipe", (half - 0.1, y, 4.0), rad, 8.0, "metal:#7c7468")
+        for z in (0.7, 2.4, 4.1, 5.8):
+            k.cyl("PipeRing", (half - 0.1, y, z), rad + 0.02, 0.07, "metal:#5f594f")
+    for side, y, z in ((1, 3.2, 2.55), (1, -3.4, 2.5), (-1, -2.6, 2.6)):
+        x = side * half
+        k.box("AirCon", (x - side * 0.22, y, z), (0.4, 0.85, 0.6), "paint:#d5d3cb")
+        k.cyl("AirConFan", (x - side * 0.43, y - 0.12, z), 0.22, 0.02, "paint:#4a4d50", rot=(0, 90, 0))
+        k.cyl("AirConHub", (x - side * 0.445, y - 0.12, z), 0.06, 0.02, "paint:#d5d3cb", rot=(0, 90, 0))
+        k.box("AirConFeet", (x - side * 0.2, y, z - 0.35), (0.4, 0.7, 0.05), metal)
+    k.box("MeterBox", (half - 0.08, -1.3, 1.4), (0.16, 0.45, 0.6), "paint:#8c9195")
+
+    # things against the walls; the middle stays free for the cast
+    g = k.group("Dumpster", (-half + 0.5, 4.0, 0))
+    k.box("Body", (0, 0, 0.65), (0.85, 1.7, 0.95), "paint:#3f6b57", g)
+    k.box("Lid", (0.02, 0, 1.17), (0.95, 1.76, 0.07), "paint:#2c4a3d", g, rot=(0, 6, 0))
+    for dy in (-0.6, -0.2, 0.2, 0.6):
+        k.box("Rib", (0.44, dy, 0.65), (0.05, 0.07, 0.9), "paint:#35594a", g)
+    for dy in (-0.7, 0.7):
+        for dx in (-0.3, 0.3):
+            k.cyl("Wheel", (dx, dy, 0.09), 0.09, 0.06, "plastic:#1d1d1f", g, rot=(0, 90, 0))
+    for x, y, s in ((-1.45, 2.75, 0.55), (-1.2, 2.45, 0.42), (1.45, 4.3, 0.5)):
+        k.trash_bag((x, y, 0), s * 1.15)
+    for x, y, z, rot in ((1.5, 2.45, 0, 4), (1.48, 2.45, 0.42, -7), (1.45, 3.0, 0, 12), (-1.55, -3.6, 0, -6)):
+        c = k.group("Crate", (x, y, z), rot)
+        k.box("CrateCore", (0, 0, 0.21), (0.44, 0.44, 0.38), "wood:#7a5a36", c)
+        for dz in (0.06, 0.21, 0.36):
+            k.box("Slat", (0, 0, dz), (0.5, 0.5, 0.09), "wood:#a67c4b", c)
+    p = k.group("Pallet", (-half + 0.24, -0.9, 0.56))
+    p.rotation_euler.y = math.radians(14)
+    for i in range(6):
+        k.box("PalletBoard", (0.05, 0, -0.5 + i * 0.2), (0.025, 1.1, 0.12), "wood:#a67c4b", p)
+    for dy in (-0.5, 0, 0.5):
+        k.box("PalletBeam", (0, dy, 0), (0.08, 0.08, 1.12), "wood:#8a6438", p)
+    S.bin_(k, (-1.55, 0.6, 0))
+    for y, z, tilt, col in ((-2.0, 1.6, 2, "#e8dcc0"), (-1.55, 1.5, -3, "#c9553f"), (6.2, 1.6, 1, "#e8dcc0")):
+        k.box("Poster", (-half + 0.01, y, z), (0.02, 0.4, 0.58), "paint:" + col, rot=(tilt, 0, 0))
+    # cables across the gap, sagging
+    k.lines("Cables", [[(-half + 2 * half * t, y + dy * t, z - 0.5 * math.sin(math.pi * t)) for t in (i / 14 for i in range(15))]
+                       for y, dy, z in ((3.5, 0.8, 5.2), (3.7, 0.6, 5.0), (6.8, -0.7, 4.4), (-0.5, 0.9, 5.6))])
+    return S.Location("alley", Vector((0, 1.5, 1.4)), [(0.0, 0.0, 0), (0.5, 1.4, 20), (-0.4, 2.0, -20)],
+                      {"pos": (0.25, -6.2, 1.55), "lens": 24}, False, True)
+
+
 def park(k, night):
     k.box("Grass", (0, 0, -0.05), (90, 90, 0.1), "grass")
     k.box("Path", (0, 0, 0.0), (3, 90, 0.06), "concrete:#b3a58c")
@@ -251,7 +373,7 @@ def park(k, night):
 
 
 LOCATIONS = {
-    "street": street, "park": park, "bedroom": bedroom, "living_room": living_room, "kitchen": kitchen,
+    "street": street, "alley": alley, "park": park, "bedroom": bedroom, "living_room": living_room, "kitchen": kitchen,
     "classroom": classroom, "office": office, "cafe": cafe, "shop": shop, "hallway": hallway,
 }
 ALIASES = {"room": "bedroom"}

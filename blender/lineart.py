@@ -3,6 +3,7 @@
 Three Grease Pencil Line Art objects are added to the scene:
   BT_Ink_CastOuter  characters' outer contour (bold)
   BT_Ink_CastInner  characters' creases, material boundaries and intersections (fine)
+  BT_Ink_SetFloor   (artist-drawn comics) drawn-on lines: floor joints, brick patches, cracks, cables
   BT_Ink_Set        the location: contours, creases, material boundaries, intersections (medium)
 Line Art finds the edges with correct occlusion for the shot camera. The strokes are read back
 and drawn as tapered, weighted ink by npr_logic.draw_strokes, so the result does not depend on a
@@ -20,7 +21,8 @@ import numpy as np
 import npr_logic as N
 
 # line weights in pixels at 1280 px across, scaled with the image
-WEIGHT = {"BT_Ink_CastOuter": 3.0, "BT_Ink_CastInner": 1.6, "BT_Ink_Set": 2.0, "BT_Ink_SetOuter": 2.9, "BT_Ink_SetDetail": 1.3}
+WEIGHT = {"BT_Ink_CastOuter": 3.0, "BT_Ink_CastInner": 1.6, "BT_Ink_Set": 2.0, "BT_Ink_SetOuter": 2.9, "BT_Ink_SetDetail": 1.3,
+          "BT_Ink_SetFloor": 1.5}
 GUIDE = 1.7  # mannequin lines
 
 
@@ -79,6 +81,11 @@ def setup_drawn(scene, guides):
     empty = bpy.data.collections.get("BT_Cast") or bpy.data.collections.new("BT_Cast")
     place = [_lineart_object(scene, "BT_Ink_SetOuter", empty, True, True, False),
              _lineart_object(scene, "BT_Ink_SetDetail", empty, True, False, True)]
+    drawn_on = bpy.data.collections.get("BT_SetLines")  # Kit.lines
+    if drawn_on:
+        floor = _lineart_object(scene, "BT_Ink_SetFloor", drawn_on, False, False, False)
+        floor.modifiers["LineArt"].use_loose = True
+        place.append(floor)
     figures = []
     for col in guides:
         obj = _lineart_object(scene, "BT_Guide_" + col.name, col, False, True, False)
@@ -139,6 +146,8 @@ def draw(scene, cam, objs, mask=None, seed=7, scale=1, extra=()):
             x = (c[:, 0] / c[:, 3] * 0.5 + 0.5) * W
             y = (1 - (c[:, 1] / c[:, 3] * 0.5 + 0.5)) * H
             near = np.clip(2.2 / np.maximum(depth, 0.3), 0.55, 1.6)   # nearer lines are heavier
+            if name == "BT_Ink_SetFloor":  # joints crowd together far away, so they fade out much sooner
+                near = np.clip(2.2 / np.maximum(depth, 0.3), 0.08, 1.4)
             rng += 1
             radii = N.stroke_widths(len(x), base * 0.5, seed=seed * 1000 + rng) * near
             strokes.append((np.c_[x, y], radii))

@@ -5,7 +5,7 @@ import { PageShell, Notice, QualitySelect, card, input, label, primary, useJobLa
 import { POSES } from "@/lib/comicPoses";
 
 type Panel={shot:string;yaw:number;angle:string;pose:string};
-const PLACES=["street","park","bedroom","living_room","kitchen","classroom","office","cafe","shop","hallway"],TIMES=["day","dusk","night"];
+const PLACES=["street","park","bedroom","living_room","kitchen","classroom","office","cafe","shop","hallway","alley"],TIMES=["day","dusk","night"];
 const SHOTS=["wide","medium","close"],ANGLES=["eye","low","high"];
 export default function MangaPage(){
  const [characters,setCharacters]=useState<{id:string;name:string}[]>([]),[characterId,setCharacterId]=useState("");

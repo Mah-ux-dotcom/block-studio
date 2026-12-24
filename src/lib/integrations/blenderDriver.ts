@@ -103,7 +103,7 @@ async function renderPanels(context:DriverContext){
  await context.log("Rendered "+report.panels.length+" panel(s) as line, tone and preview layers.");
 }
 
-export const LOCATIONS=["street","park","bedroom","living_room","kitchen","classroom","office","cafe","shop","hallway"] as const;
+export const LOCATIONS=["street","park","bedroom","living_room","kitchen","classroom","office","cafe","shop","hallway","alley"] as const;
 
 /** Scene shots join the job's panel list, so pages.assemble, krita.compose and handoff.prepare use them. */
 export interface PanelHead{name:string;x:number;y:number;mouthX:number;mouthY:number;visible:boolean}

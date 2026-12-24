@@ -125,6 +125,7 @@ const SETS: Record<string, { floor: string; floorColor: V3; interior: boolean; w
  cafe: { floor: "WoodPlanks", floorColor: [0.5, 0.33, 0.2], interior: true, wall: "Brick", wallColor: [0.65, 0.35, 0.28], props: "tables" },
  shop: { floor: "SmoothPlastic", floorColor: [0.85, 0.85, 0.85], interior: true, wall: "SmoothPlastic", wallColor: [0.95, 0.95, 0.95], props: "shelves" },
  hallway: { floor: "Marble", floorColor: [0.8, 0.8, 0.78], interior: true, wall: "SmoothPlastic", wallColor: [0.8, 0.85, 0.9], props: "lockers" },
+ alley: { floor: "Cobblestone", floorColor: [0.5, 0.49, 0.46], interior: false, props: "alley" },
  street: { floor: "Concrete", floorColor: [0.62, 0.62, 0.62], interior: false, props: "buildings" },
  park: { floor: "Grass", floorColor: [0.3, 0.55, 0.25], interior: false, props: "trees" },
 };
@@ -161,6 +162,10 @@ function setLuau(location: string): string[] {
   buildings: ["block(\"Road\", Vector3.new(160, 0.2, 16), Vector3.new(0, 0.05, -14), Color3.new(0.2, 0.2, 0.22), Enum.Material.Asphalt)",
    "for i = -4, 4 do block(\"Building\", Vector3.new(16, 20 + (i % 3) * 8, 14), Vector3.new(i * 18, 10 + (i % 3) * 4, 26), Color3.fromHSV(((i + 5) * 0.11) % 1, 0.35, 0.8), Enum.Material.Brick) end",
    "for i = -4, 4 do local post = block(\"LampPost\", Vector3.new(0.6, 12, 0.6), Vector3.new(i * 18 + 9, 6, -5), Color3.new(0.15, 0.15, 0.15), Enum.Material.Metal); local l = Instance.new(\"PointLight\"); l.Range = 24; l.Parent = post end"],
+  alley: ["block(\"WallBack\", Vector3.new(70, 30, 2), Vector3.new(0, 15, 28), Color3.new(0.5, 0.28, 0.2), Enum.Material.Brick)",
+   "for _, s in ipairs({-1, 1}) do block(\"Building\", Vector3.new(4, 36, 40), Vector3.new(s * 32, 18, 10), Color3.new(0.45, 0.3, 0.24), Enum.Material.Brick) end",
+   "block(\"Dumpster\", Vector3.new(9, 5, 5), Vector3.new(-20, 2.5, 23), Color3.new(0.22, 0.42, 0.34), Enum.Material.Metal)",
+   "for i = 0, 2 do block(\"Crate\", Vector3.new(3, 3, 3), Vector3.new(20 + (i % 2) * 3.4, 1.5 + math.floor(i / 2) * 3, 24), Color3.new(0.6, 0.45, 0.28), Enum.Material.WoodPlanks) end"],
   trees: ["for i = 1, 14 do local x, z = math.cos(i * 2.4) * (22 + i * 2), 18 + math.sin(i * 2.4) * (12 + i)",
    "  block(\"Trunk\", Vector3.new(1.4, 8, 1.4), Vector3.new(x, 4, z), Color3.new(0.4, 0.27, 0.15), Enum.Material.Wood)",
    "  local leaves = block(\"Leaves\", Vector3.new(8, 8, 8), Vector3.new(x, 10, z), Color3.new(0.2, 0.5, 0.2), Enum.Material.Grass); leaves.Shape = Enum.PartType.Ball end",

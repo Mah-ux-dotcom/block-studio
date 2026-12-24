@@ -132,7 +132,8 @@ def build(name, height, pose, at, facing, build_type="male"):
     for o in objs:
         o.data.materials.append(mat)
         col.objects.link(o)
-        o.visible_camera = o.visible_glossy = o.visible_transmission = False  # only its shadow is rendered
+        # never in the picture; scene_builder.floor_shadow draws one clean shadow per figure
+        o.visible_camera = o.visible_glossy = o.visible_transmission = o.visible_shadow = o.visible_diffuse = False
     return col, objs, lines
 
 

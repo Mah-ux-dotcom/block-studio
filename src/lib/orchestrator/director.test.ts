@@ -88,3 +88,8 @@ test("comics open with the narration on the establishing panel and give later na
  const shots=(r.steps.find(s=>s.action==="scene.render")!.params as {shots:{shot:string;line?:{speaker:string}}[]}).shots;
  assert.deepEqual(shots.map(s=>[s.shot,s.line?.speaker]),[["wide","Narrator"],["close","Mara"],["medium","Narrator"]]);
 });
+
+test("an alleyway is its own location, also behind a school",()=>{
+ const r=direct({prompt:'Kai and Mara stand in an alleyway behind the school. Mara: "Move, Grey."',mode:"manhwa",allowed:ALL,saved:[],built:new Set()});
+ assert.deepEqual(r.scenes.map(s=>s.preset),["alley"]);
+});

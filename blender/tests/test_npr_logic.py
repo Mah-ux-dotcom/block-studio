@@ -99,6 +99,16 @@ class DrawnFigureTest(unittest.TestCase):
         self.assertFalse(inside[50, 8] or inside[8, 40] or inside[50, 72])
         self.assertFalse(N.enclosed(N.np.zeros((20, 20), dtype=N.np.float32)).any())
 
+    def test_joint_lines_follow_the_slab_grid(self):
+        lines = N.joint_lines(0, 2.4, 0, 1.2, 0.6, 0.4)
+        flat = sorted({round(l[0][1], 3) for l in lines if l[0][1] == l[-1][1]})
+        self.assertEqual(flat, [0.4, 0.8])
+        def across(y):
+            return sorted({round(l[0][0], 3) for l in lines if l[0][0] == l[-1][0] and abs(l[0][1] - y) < 1e-6})
+        self.assertEqual(across(0), [0.3, 0.9, 1.5, 2.1])
+        self.assertEqual(across(0.4), [0.6, 1.2, 1.8])
+        self.assertTrue(all(len(l) >= 3 for l in lines))
+
     def test_a_figure_cut_off_at_the_side_is_covered_where_the_mannequin_stands(self):
         a = N.np.zeros((80, 80), dtype=N.np.float32)
         a[20:22, :30] = a[20:, 28:30] = 1  # body leaving the panel at the left and the bottom

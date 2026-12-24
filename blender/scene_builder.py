@@ -3,7 +3,7 @@
 blender --background --python scene_builder.py -- <scene.json> <output_dir>
 
 scene.json:
-  {"preset": "street|park|bedroom|living_room|kitchen|classroom|office|cafe|shop|hallway",
+  {"preset": "street|park|bedroom|living_room|kitchen|classroom|office|cafe|shop|hallway|alley",
    "timeOfDay": "day|dusk|night", "quality": "standard", "width": 1280, "height": 720,
    "seed": 7, "lineArt": false, "style": "manga|manhwa|null",
    "angles": [0, 45],                       # establishing shots around the location
@@ -332,7 +332,7 @@ def write_png(path, arr):
     bpy.data.images.remove(img)
 
 
-def comic_key_light(scene, target, cam_loc, side=1.0):
+def comic_key_light(scene, target, cam_loc, side=1.0, bounds=None):
     """A strong side key (and a cool rim from behind) for comic shots, so light and shadow split
     cleanly across faces the way inked and cel-shaded art draws them."""
     key = bpy.data.objects.get("BT_ComicKey")
@@ -358,6 +358,11 @@ def comic_key_light(scene, target, cam_loc, side=1.0):
     a = math.radians(70 * side)
     side_dir = Vector((to_cam.x * math.cos(a) - to_cam.y * math.sin(a), to_cam.x * math.sin(a) + to_cam.y * math.cos(a), 0))
     key.location = target + side_dir * 2.2 + Vector((0, 0, 1.1))
+    full = (key.location - target).length
+    if bounds:  # a lamp behind the wall of a narrow place lights nothing
+        x0, x1, y0, y1 = bounds
+        key.location.x, key.location.y = min(max(key.location.x, x0), x1), min(max(key.location.y, y0 - 2.0), y1)
+    key.data.energy = 420.0 * ((key.location - target).length / full) ** 2
     rim.location = target - to_cam * 1.8 - side_dir * 0.6 + Vector((0, 0, 0.9))
     for light in (key, rim):
         light.rotation_euler = (target - light.location).to_track_quat("-Z", "Y").to_euler()
@@ -771,7 +776,7 @@ def main():
         cam = bpy.data.objects.new("BT_Cam", bpy.data.cameras.new("BT_Cam"))
         scene.collection.objects.link(cam)
         scene.camera = cam
-        bounds = room_bounds() if loc.interior else None
+        bounds = room_bounds() if loc.interior or loc.enclosed else None
 
         def clamp(p):
             if not bounds:
@@ -833,7 +838,7 @@ def main():
             cam.data.lens = SHOT_LENS[kind]
             aim(cam, target)
             if style and placed:  # drawn comics keep one light side: the artist shades to match it
-                comic_key_light(scene, target, cam.location, 1.0 if drawn or i % 2 else -1.0)
+                comic_key_light(scene, target, cam.location, 1.0 if drawn or i % 2 else -1.0, bounds)
             path = out / f"shot-{i:02d}.png"
             entry = {"file": str(path), "shot": kind, "target": shot.get("target", 0),
                      "heads": head_positions(scene, cam, placed)}

@@ -27,10 +27,20 @@ seeds are fixed in `scripts/artbench.json`, so two runs differ only by the chang
 | Face pass kept to the head on whole figures | It had painted over a raised fist beside the face; both fists are there now, one still a little pale in colour | yes |
 | Wider lens for whole figures in landscape panels | Head and feet were cut off; the whole pose fits | yes |
 | Manga whole figures outlined with Blender's lines, faces excepted | A white shirt no longer melts into a white wall | yes |
-| Manhwa rooms as flat colour with ink edges (`painted_room`) instead of a blur | Reads as a drawn background, not a 3D render. Full redraw pending | yes |
+| Manhwa rooms as flat colour with ink edges (`painted_room`) instead of a blur | Reads as a drawn background, not a 3D render, and the hair strands lie cleanly over it | yes |
 | 3D shadow laid over the redrawn face | Looks like bruises: the drawn face does not sit exactly on the 3D one | no |
 
 First full nine-panel run against the baseline: expressions now differ, and the back view is a back view.
 Over-the-shoulder, extreme close-up, high angle and crossed arms all came out as proper drawings.
 Still behind the references: bolder light and shadow on faces, hair in clear flowing strands from every angle, and
 small clothing details in manga close-ups (an invented choker or lace collar).
+
+## The selectable art directions
+
+One portrait each (same face, same seed), looked at side by side:
+
+- `action_ink`: warm colour, solid blacks. The default for manhwa and the only one run on all nine panels.
+- `soft_drama`: paler and calmer, but close to `action_ink`; the difference is colour more than drawing.
+- `noir_wash`: grey, with the richest hair strands. Closest to the monochrome references. The half-black face its prompt asks for does not appear.
+- `seinen_ink`: the manga default, run on all nine panels.
+- `fine_pen`: mostly white, thin line, hair in grey tone. Clearly different; clothes are only hinted at.

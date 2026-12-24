@@ -15,7 +15,7 @@
    "ink": { "contour": 0.35, "inner": 0.7, "line": 0.5, "black": 0.05, "room": 0.45, "saturation": 0.62, "warmth": 0.0 }, "light": { "side": 45, "key": 0.75, "rim": 0.8 }
   },
   "noir_wash": {
-   "label": "Noir: near-monochrome wash, light only on the edge", "mode": "manhwa",
+   "label": "Noir: near-monochrome grey wash, deep blacks", "mode": "manhwa",
    "positive": "manhwa, noir comic, monochrome grey wash, cold muted palette, deep black shadow covering half the face, strong rim light, sharp ink lineart",
    "negative": "bright colours, oversaturated, flat lighting, sparkling eyes, blush, moe",
    "ink": { "contour": 0.8, "inner": 0.8, "line": 0.85, "black": 0.12, "room": 0.2, "saturation": 0.22, "warmth": 0.0 }, "light": { "side": 115, "key": 0.8, "rim": 2.4 }

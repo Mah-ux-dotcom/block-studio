@@ -88,11 +88,54 @@ def _scale(shape):
     return max(shape[0], shape[1]) / 1280.0
 
 
-ROOM_BLUR = {"close": 11.0, "medium": 6.0, "wide": 2.5}
+# the room as drawn: brush size of the flat colour, strength of its ink edges, colour kept (closer = calmer)
+ROOM_PAINT = {"extreme": (6.0, 0.25, 0.7), "close": (5.0, 0.35, 0.75), "medium": (4.0, 0.45, 0.85), "wide": (3.0, 0.55, 0.9)}
+
+
+def flat_paint(img, r):
+    """Kuwahara filter: each pixel takes the calmest of its four neighbouring squares, which turns render
+    grain and texture into flat patches of colour with crisp edges."""
+    n = r + 1
+    h, w = img.shape[:2]
+
+    def sums(a):
+        a = np.pad(a, ((r, r), (r, r), (0, 0)), mode="edge")
+        c = np.cumsum(np.cumsum(a, 0, dtype=np.float64), 1)
+        return np.pad(c, ((1, 0), (1, 0), (0, 0)))
+
+    y = luminance(img)[..., None]
+    c = sums(np.concatenate([img, y, y * y], axis=2))
+    best, low = None, None
+    for y0 in (np.arange(h), np.arange(h) + r):
+        for x0 in (np.arange(w), np.arange(w) + r):
+            q = ((c[y0 + n][:, x0 + n] - c[y0][:, x0 + n] - c[y0 + n][:, x0] + c[y0][:, x0]) / n ** 2).astype(np.float32)
+            var = q[..., 4] - q[..., 3] ** 2
+            if best is None:
+                best, low = q[..., :3], var
+            else:
+                better = var < low
+                best, low = np.where(better[..., None], q[..., :3], best), np.where(better, var, low)
+    return best
+
+
+def painted_room(lit, mask, shot="medium"):
+    """The location as a drawn background: flat colour with ink along its edges, instead of a blurred render."""
+    k = _scale(mask.shape)
+    brush, ink, keep = ROOM_PAINT.get(shot, ROOM_PAINT["wide" if shot == "full" else "medium"])
+    m = (blur(mask, 1.5 * k) > 0.02).astype(np.float32)[..., None]
+    # behind the cast: the room's own colours carried inwards, so nobody leaves a halo
+    fill = blur(lit * (1 - m), 14.0 * k) / np.maximum(blur(1 - m, 14.0 * k), 1e-3)
+    room = lit * (1 - m) + fill * m
+    r = max(2, int(round(brush * k)))
+    room = flat_paint(flat_paint(room, r), r)
+    gy, gx = np.gradient(blur(luminance(room), k))
+    edge = smoothstep(0.018, 0.06, np.hypot(gx, gy) * k)[..., None] * (1 - m)
+    grey = luminance(room)[..., None]
+    return np.clip((grey + (room - grey) * keep) * (1 - ink * edge), 0, 1).astype(np.float32)
 
 
 def manhwa_colour(lit, albedo, mask, threshold=0.5, shot="medium"):
-    """Cel-shaded characters (flat colour, tinted two-tone shadow, highlight) over a blurred room."""
+    """Cel-shaded characters (flat colour, tinted two-tone shadow, highlight) over a drawn room."""
     k = _scale(mask.shape)
     s = shade(lit, albedo, mask, 0.8 * k)
     lit_part = smoothstep(threshold - 0.04, threshold + 0.04, s)[..., None]
@@ -102,13 +145,9 @@ def manhwa_colour(lit, albedo, mask, threshold=0.5, shot="medium"):
     col = col * (1 - 0.28 * deep)
     gloss = (smoothstep(1.25, 1.4, s) * smoothstep(0.45, 0.6, luminance(lit)))[..., None]
     col = col + (np.minimum(base * 1.25 + 0.25, 1.0) - col) * gloss * 0.85
-    # room: soft focus, weighted by the background only so characters don't bleed into it
     m = mask[..., None].astype(np.float32)
-    sig = ROOM_BLUR.get(shot, 6.0) * k
-    room = blur(lit * (1 - m), sig) / np.maximum(blur(1 - m, sig), 1e-3)
-    grey = luminance(room)[..., None]
-    room = np.clip(grey + (room - grey) * 1.15, 0, 1)   # a touch more saturated, like painted bgs
-    glow = blur(np.maximum(luminance(lit) - 0.72, 0)[..., None] * lit, 18.0 * k) * 0.9
+    room = painted_room(lit, mask, shot)
+    glow = blur(np.maximum(luminance(lit) - 0.72, 0)[..., None] * lit, 18.0 * k) * 0.35
     out = room * (1 - m) + col * m + glow * (1 - 0.6 * m)
     return np.clip(out, 0, 1).astype(np.float32)
 

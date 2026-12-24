@@ -46,6 +46,20 @@ class NprTests(unittest.TestCase):
         self.assertGreater(ratio[0], ratio[1])
         self.assertGreater(ratio[2], ratio[1])
 
+    def test_the_room_is_flat_colour_with_crisp_edges(self):
+        rng = np.random.default_rng(1)
+        lit = np.full((120, 200, 3), 0.7, dtype=np.float32)
+        lit[:, 100:] = 0.3
+        lit += rng.normal(0, 0.03, lit.shape).astype(np.float32)
+        mask = np.zeros((120, 200), dtype=np.float32)
+        mask[40:80, 20:50] = 1
+        lit[40:80, 20:50] = (1, 0, 0)
+        out = N.painted_room(lit, mask, "close")
+        self.assertLess(out[5:35, 5:90].std(), lit[5:35, 5:90].std() * 0.7)   # grain gone
+        self.assertGreater(out[20, 90, 0] - out[20, 110, 0], 0.3)              # the edge is still sharp
+        around = out[34:38, 25:45]
+        self.assertLess(float(np.abs(around[..., 0] - around[..., 1]).max()), 0.1)  # nobody's colour leaks into the wall
+
     def test_manga_levels(self):
         lit, albedo, mask = scene()
         albedo[20:40, 60:140] = 0.05   # black hair band

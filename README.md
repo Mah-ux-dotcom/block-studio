@@ -63,4 +63,4 @@ Settings, character specifications and production jobs are stored locally under 
 
 ## Verification status
 
-CI runs typecheck, 85 TypeScript tests, 52 Python tests and the Next.js build. Real Blender 5.3 + MPFB2 and FFmpeg runs were done in a Linux container (see IMPLEMENTATION_STATUS.md). Nothing has been run on Windows yet, nor with the MakeHuman asset pack or Roblox Studio, Krita, Clip Studio Paint or Ollama: NEXT_STEPS.md is the checklist for that first real run.
+CI runs typecheck, 85 TypeScript tests, 53 Python tests and the Next.js build. Real Blender 5.3 + MPFB2 and FFmpeg runs were done in a Linux container (see IMPLEMENTATION_STATUS.md). Nothing has been run on Windows yet, nor with the MakeHuman asset pack or Roblox Studio, Krita, Clip Studio Paint or Ollama: NEXT_STEPS.md is the checklist for that first real run.

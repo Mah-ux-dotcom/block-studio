@@ -23,6 +23,9 @@ export interface IntegrationDriver { execute(context: DriverContext): Promise<vo
 const ROOT=path.resolve(process.env.BLOCKTALES_DATA_DIR||path.join(process.cwd(),"data"));
 const LOCK=path.join(ROOT,"jobs",".heavy-worker.lock");
 
+/** Autopilot covers the machine's own steps. Your drawings and anything destructive still wait for you. */
+const runsOnAutopilot=(plan:JobRecord["plan"],step:JobRecord["plan"]["steps"][number])=>plan.autopilot===true&&!step.destructive&&step.action!=="krita.drawings";
+
 async function appendLog(id:string,message:string,level:"info"|"warn"|"error"="info"){
  const current=await getJob(id);if(!current)return;
  await updateJob(id,{logs:[...current.logs,{at:new Date().toISOString(),level,message}]});
@@ -48,7 +51,7 @@ export async function runApprovedJob(id:string,approveCurrentStep=false):Promise
    job=await getJob(id) as JobRecord;
    if(job.status==="cancelled")return job;
    const step=job.plan.steps[i];
-   if(step.requiresApproval&&!job.approvedSteps.includes(i)){
+   if(step.requiresApproval&&!job.approvedSteps.includes(i)&&!runsOnAutopilot(job.plan,step)){
     return updateJob(id,{status:"awaiting_step_approval",currentStep:i,progress:Math.round((i/job.plan.steps.length)*100),logs:[...job.logs,{at:new Date().toISOString(),level:"warn",message:"Approval required before step "+(i+1)+": "+step.title}]});
    }
    const settings=await readIntegrationSettings();

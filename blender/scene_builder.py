@@ -31,11 +31,12 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import bpy  # type: ignore
-from mathutils import Vector  # type: ignore
+from mathutils import Quaternion, Vector  # type: ignore
 
 import lineart as LA  # noqa: E402
 import npr_logic as N  # noqa: E402
 import manhwa_paint as MP  # noqa: E402
+import art_check as AC  # noqa: E402
 import mannequin as M  # noqa: E402
 import pose_logic as PO  # noqa: E402
 import set_library as S  # noqa: E402
@@ -490,14 +491,24 @@ def paint_passes(scene, base, away, mood, interior):
         for o, _ in lights:
             o.hide_render = True
         glass = lambda m: m.name.split(".")[0].startswith("glass")  # noqa: E731
-        undo = swap_emission(mats, lambda m: (0.30, 0.47, 0.62, 1) if glass(m) else (surface_colour(m)[0] or surface_colour(m)[1]))
+        wet = {m for m in mats if m.name.startswith("water")}  # keeps its own mirror surface: it reflects the flat colours
+        sky_world = bpy.data.worlds.new("BT_PaintSky")
+        sky_world.use_nodes = True
+        sky_world.node_tree.nodes["Background"].inputs["Color"].default_value = (*(c ** 2.2 for c in np.mean(MP.MOODS[mood]["sky"], axis=0)), 1)
+        for m in wet:
+            surface = next(n for n in m.node_tree.nodes if n.type == "BSDF_PRINCIPLED").inputs
+            surface["Metallic"].default_value, surface["Base Color"].default_value = 1.0, (0.9, 0.9, 0.9, 1)
+        scene.world = sky_world
+        undo = swap_emission(mats - wet, lambda m: (0.30, 0.47, 0.62, 1) if glass(m) else (surface_colour(m)[0] or surface_colour(m)[1]))
         try:
             shoot("albedo", 8, "Standard")
         finally:
             restore_materials(undo)
+            scene.world = None
+            bpy.data.worlds.remove(sky_world)
         glowing = {m for m in mats if m.name.startswith(("glow", "screen"))}
-        if glowing:
-            undo = swap_emission(mats, lambda m: (1, 1, 1, 1) if m in glowing else (0, 0, 0, 1))
+        if glowing or wet:  # red: self-lit, green: water
+            undo = swap_emission(mats, lambda m: (1, 0, 0, 1) if m in glowing else (0, 1, 0, 1) if m in wet else (0, 0, 0, 1))
             try:
                 shoot("glow", 6)
             finally:
@@ -535,7 +546,7 @@ def paint_passes(scene, base, away, mood, interior):
     k = max(out["sun"].shape[:2]) / 1280
     return {"albedo": out["albedo"][..., :3], "sun": out["sun"][..., 0], "solid": out["sun"][..., 3],
             "near": out["geometry"][..., 0], "ao": N.smoothstep(0.25, 0.95, N.blur(out["geometry"][..., 1], 1.6 * k)),
-            "glow": out["glow"][..., 0] if "glow" in out else None,
+            "glow": out["glow"][..., 0] if glowing else None, "water": out["glow"][..., 1] if wet else None,
             "lamp": out["lamp"][..., :3] / max(float(np.percentile(out["lamp"][..., :3].max(axis=2), 97)), 1e-3) if "lamp" in out else None}
 
 
@@ -672,6 +683,49 @@ def head_positions(scene, cam, placed):
     return out
 
 
+def heads_in_frame(scene, cam, placed):
+    """Every head as {x, y, r, ry, front}: centre and half size as shares of the frame, y down."""
+    from bpy_extras.object_utils import world_to_camera_view  # type: ignore
+    scene.view_layers[0].update()
+    out = []
+    side = cam.matrix_world.to_quaternion() @ Vector((1, 0, 0))
+    ratio = scene.render.resolution_x / scene.render.resolution_y
+    for p in placed:
+        tall = p.get("height") or 1.7
+        middle = p["head"] + Vector((0, 0, 0.075 * tall))
+        a, b = world_to_camera_view(scene, cam, middle), world_to_camera_view(scene, cam, middle + side * 0.06 * tall)
+        r = math.hypot(b.x - a.x, (b.y - a.y) / ratio)
+        out.append({"x": a.x, "y": 1 - a.y, "r": r, "ry": r * ratio * 1.25, "front": a.z > 0})
+    return out
+
+
+def examine_framing(scene, cam, target, placed, main, tilt, clamp, is_cast):
+    """Try small camera moves and keep the one that shows the cast best: nobody cut by the edge, no
+    overlapping heads, nothing in front of a face. Returns what was wrong with the first framing."""
+    start = cam.location.copy()
+    rel = start - target
+    graph = bpy.context.evaluated_depsgraph_get()
+    best = first = None
+    for k in (1.0, 1.12, 0.9, 1.25):
+        for deg in (0, 8, -8, 15, -15, 22, -22, 30, -30):
+            a = math.radians(deg)
+            spot = clamp(target + Vector((rel.x * math.cos(a) - rel.y * math.sin(a), rel.x * math.sin(a) + rel.y * math.cos(a), rel.z)) * k)
+            cam.location = spot
+            aim(cam, target, tilt)
+            heads = heads_in_frame(scene, cam, placed)
+            cost, why = AC.frame_cost(heads, main)
+            seen = [p["head"] + Vector((0, 0, 0.1)) for i, p in enumerate(placed) if i in main]
+            if any(_blocked(scene, graph, t, spot, is_cast) for t in seen):
+                cost, why = cost + 5, why + ["something stood in front of a face"]
+            cost += abs(deg) / 45 + abs(k - 1) * 2
+            first = first if first is not None else (cost, why)
+            if best is None or cost < best[0] - 1e-6:
+                best = (cost, spot, why)
+    cam.location = best[1]
+    aim(cam, target, tilt)
+    return sorted(set(first[1]) - set(best[2])), sorted(set(best[2]))
+
+
 GUIDE_COLOURS = [(96, 176, 255), (255, 150, 130), (120, 205, 140), (200, 150, 240), (240, 190, 90), (110, 200, 210)]
 PLACE_COLOUR = (158, 172, 190)  # the place in the drawing file: light, so new ink reads on top
 
@@ -733,7 +787,7 @@ def floor_shadow(scene, cam, placed, size=360, sun=None):
     return N.smoothstep(0.1, 0.3, N.blur(m, 1.6))
 
 
-def drawn_layers(scene, cam, base, placed, style, kind, report, i, loc, tod):
+def drawn_layers(scene, cam, base, placed, style, kind, report, i, loc, tod, look=None, heads=()):
     """A panel whose characters the artist draws: the finished background (tone + weighted line art,
     with the figures' shadows in it) and the layered drawing file with the posed mannequins."""
     import psd_writer
@@ -752,7 +806,13 @@ def drawn_layers(scene, cam, base, placed, style, kind, report, i, loc, tod):
         files["render"] = scene.render.filepath
         passes = render_passes(scene, base, [])
         lit, albedo = read_png(files["render"])[..., :3], read_png(passes["albedo"])[..., :3]
-        art = N.manga_levels(lit, albedo, nobody, "medium")
+        art, seen = AC.refine_ink(lambda g: N.manga_levels(np.clip(lit, 0, 1) ** g, albedo, nobody, "medium"), look, tod)
+        shown = [p for p in heads if p["front"] and 0 < p["x"] < 1 and 0 < p["y"] < 1]
+        if shown and MP.impact_lines(look, kind):
+            hh, ww = nobody.shape
+            art = np.where(N.focus_lines(hh, ww, shown[0]["x"] * ww, shown[0]["y"] * hh, i, 130, 0.42), np.float32(0), art)
+            seen["added"] = "speed lines"
+        report.setdefault("examined", []).append({"shot": i, **seen})
     # line art at twice the panel's size: that is the size the artist draws at
     place, figures = LA.setup_drawn(scene, [p["col"] for p in placed])
     for p in placed:
@@ -764,7 +824,19 @@ def drawn_layers(scene, cam, base, placed, style, kind, report, i, loc, tod):
     shadow = small[np.ix_(np.arange(ph) * small.shape[0] // ph, np.arange(pw) * small.shape[1] // pw)]
     shadow = N.blur(shadow, max(1.0, max(ph, pw) / 500))
     if style == "manhwa":
-        art = MP.paint(**paint, figures=shadow, mood=tod)
+        art = MP.paint(**paint, figures=shadow, mood=tod, look=look)
+        ink_rgb = MP.ink_colour(art, paint["solid"], paint["near"])
+        shown = [p for p in heads if p["front"] and 0 < p["x"] < 1 and 0 < p["y"] < 1]
+        focus = (sum(p["x"] for p in shown) / len(shown), sum(p["y"] for p in shown) / len(shown)) if shown else (0.5, 0.45)
+        flat_ink = N.halve(lines2)
+        art, line_alpha, seen = AC.refine(art, flat_ink, shown, look, tod, focus)
+        # lines follow the grade: always clearly darker than the paint they sit on
+        ink_rgb = np.minimum(ink_rgb, N.blur(art, max(1.0, max(ph, pw) / 500)) * 0.5)
+        if MP.impact_lines(look, kind):
+            art = MP.add_impact(art, focus, seed=i)
+            line_alpha = line_alpha * 0.6
+            seen["added"] = "speed lines"
+        report.setdefault("examined", []).append({"shot": i, **seen})
     else:  # dot tone, like the rest of the ink plan
         art = np.where((shadow > 0.5) & (art > 2 / 3), np.float32(2 / 3), art)
     files["tone"] = str(base) + "-tone.png"
@@ -789,7 +861,7 @@ def drawn_layers(scene, cam, base, placed, style, kind, report, i, loc, tod):
     ink = np.zeros(nobody.shape + (4,), dtype=np.float32)
     ink[..., 3] = N.halve(lines2)
     if style == "manhwa":  # coloured lines, as in webtoon backgrounds
-        ink[..., :3] = MP.ink_colour(art, paint["solid"], paint["near"])
+        ink[..., :3], ink[..., 3] = ink_rgb, line_alpha
     files["lines"] = str(base) + "-lines.png"
     write_png(files["lines"], ink)
 
@@ -827,8 +899,12 @@ def drawn_layers(scene, cam, base, placed, style, kind, report, i, loc, tod):
     return files
 
 
-def aim(cam, target):
-    cam.rotation_euler = (target - Vector(cam.location)).to_track_quat("-Z", "Y").to_euler()
+def aim(cam, target, tilt=0.0):
+    """Look at the target; tilt rolls the camera (degrees) for tense panels."""
+    turn = (target - Vector(cam.location)).to_track_quat("-Z", "Y")
+    if tilt:
+        turn = turn @ Quaternion((0, 0, 1), math.radians(tilt))
+    cam.rotation_euler = turn.to_euler()
 
 
 def main():
@@ -967,7 +1043,7 @@ def main():
             yaw = math.radians(base_dir + float(shot.get("yaw", 15)))
             dist = SHOT_DISTANCE[kind]
             front = Vector((math.sin(yaw), -math.cos(yaw), 0))
-            cam.location = clamp(target + front * dist + Vector((0, 0, ANGLE_HEIGHT.get(shot.get("angle", "eye"), 0.0))))
+            cam.location = clamp(target + front * dist + Vector((0, 0, ANGLE_HEIGHT.get(shot.get("angle", "eye"), 0.0) * (0.55 if drawn and kind == "close" else 1.0))))
             if placed:
                 # poles, trees and walls must not hide the faces: swing the camera until they are clear
                 cast_names = {o.name for p in placed for o in p["objs"]} | {p["rig"].name for p in placed if p["rig"]}
@@ -977,7 +1053,13 @@ def main():
                     cam.location = clamp(moved)
                     report.setdefault("warnings", []).append(f"shot {i}: camera moved for a clear view")
             cam.data.lens = SHOT_LENS[kind]
-            aim(cam, target)
+            tilt = max(-15.0, min(15.0, float(shot.get("tilt") or 0)))
+            aim(cam, target, tilt)
+            if drawn and placed:
+                main = set(range(len(placed))) if kind == "wide" else {placed.index(tgt)}
+                fixed, left = examine_framing(scene, cam, target, placed, main, tilt, clamp, lambda o: o.name in cast_names)
+                if fixed or left:
+                    report.setdefault("framing", []).append({"shot": i, "fixed": fixed, "left": left})
             if style and placed:  # drawn comics keep one light side: the artist shades to match it
                 comic_key_light(scene, target, cam.location, 1.0 if drawn or i % 2 else -1.0, bounds)
             path = out / f"shot-{i:02d}.png"
@@ -988,7 +1070,7 @@ def main():
             if shot.get("line"):
                 entry["line"] = shot["line"]
             if drawn and style:
-                entry.update(drawn_layers(scene, cam, out / f"shot-{i:02d}", placed, style, kind, report, i, loc, tod))
+                entry.update(drawn_layers(scene, cam, out / f"shot-{i:02d}", placed, style, kind, report, i, loc, tod, shot.get("look"), heads_in_frame(scene, cam, placed)))
                 entry.update({"style": style, "file": entry["flat"]})
             elif line_art:  # separate layers for pages, Krita and Clip Studio: tone, lines, and lines-over-tone
                 if style:

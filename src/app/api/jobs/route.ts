@@ -2,6 +2,8 @@ import { NextResponse } from "next/server";
 import fs from "node:fs/promises";
 import path from "node:path";
 import { createProductionPlan, validateSteps, buildPlan } from "@/lib/orchestrator/planner";
+import { reviewWithModel } from "@/lib/orchestrator/storyReader";
+import { generate } from "@/lib/ollama";
 import { direct } from "@/lib/orchestrator/director";
 import { createJob, listJobs } from "@/lib/jobs/store";
 import { readIntegrationSettings } from "@/lib/integrations/settings";
@@ -34,10 +36,19 @@ if(body.planner==="ollama"){const plan=await createProductionPlan({prompt,mode,q
 const allowed=allowedIntegrations(enabled,mode);if(!allowed.length)return NextResponse.json({error:"Enable at least one studio allowed in this workspace mode (Integrations tab)."},{status:400});
 const saved=await savedCharacters();const built=new Set<string>();
 for(const c of saved)if(await latestCharacterBlend(c.id))built.add(c.id);
-const result=direct({prompt,mode,allowed,saved,built});
+const genre=typeof body.genre==="string"?body.genre:undefined;
+let result=direct({prompt,mode,allowed,saved,built,genre});
+// optional second opinion from a local language model: it judges the story, it never makes a picture
+if(body.review===true&&result.readings.length){
+ const model=String(body.model||"llama3.2");const readings=[];const told:string[]=[];
+ for(let i=0;i<result.readings.length;i++){const r=await reviewWithModel(result.readings[i],{prompt,lines:result.scenes[i].lines},(p,s)=>generate(model,p,s));readings.push(r.reading);if(!told.includes(r.note))told.push(r.note);}
+ const before=result;result=direct({prompt,mode,allowed,saved:[...saved,...before.newCharacters.filter(c=>!saved.some(s=>s.id===c.id))],built,genre,readings});
+ // keep the characters of the first pass: the second one sees them as saved
+ result={...result,newCharacters:before.newCharacters};result.notes.push(...told);
+}
 if(!result.steps.length)return NextResponse.json({error:"The director found nothing to make. "+result.notes.join(" ")},{status:400});
 const steps=validateSteps(result.steps,allowed,mode);
 for(const spec of result.newCharacters)await saveCharacter(spec);
-const plan=buildPlan({prompt,mode,quality,summary:"Director: "+result.summary+". "+result.notes.join(" "),steps});
-const job=await createJob(plan);return NextResponse.json({job,director:{summary:result.summary,notes:result.notes,characters:result.characters,scenes:result.scenes}},{status:201});
+const plan=buildPlan({prompt,mode,quality,summary:"Director: "+result.summary+". "+result.notes.join(" "),steps});if(body.autopilot===true)plan.autopilot=true;
+const job=await createJob(plan);return NextResponse.json({job,director:{summary:result.summary,notes:result.notes,characters:result.characters,scenes:result.scenes,readings:result.readings}},{status:201});
 }catch(e){return NextResponse.json({error:e instanceof Error?e.message:"Planning failed."},{status:500});}}

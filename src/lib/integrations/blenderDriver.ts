@@ -171,9 +171,14 @@ async function renderScene(context:DriverContext){
  const cfgPath=path.join(out,"scene-config.json");await writeJson(cfgPath,config);
  await context.log("Building location '"+preset+"' ("+config.timeOfDay+") with "+characters.length+(comic?" posed mannequin(s), ":" character(s), ")+config.angles.length+" establishing angle(s) and "+config.shots.length+" shot(s).");
  await runBlender(context,["--python",script("scene_builder.py"),"--",cfgPath,out],"environment render",60*60*1000);
- const report=await readJson<{status:string;errors:string[];warnings?:string[];renders:string[];shots?:ShotOut[];blend?:string;objects?:number}>(path.join(out,"scene-report.json"));
+ const report=await readJson<{status:string;errors:string[];warnings?:string[];renders:string[];shots?:ShotOut[];blend?:string;objects?:number;framing?:{shot:number;fixed:string[];left:string[]}[];examined?:{shot:number;looks:number;fixed:string[];left:string[];added?:string}[]}>(path.join(out,"scene-report.json"));
  if(report.status!=="succeeded")throw new Error("Environment render failed: "+report.errors.join("; "));
  for(const w of report.warnings||[])await context.log(w,"warn");
+ // the engine's own review: what it saw in each panel and corrected before handing it over
+ for(const e of report.examined||[]){
+  const f=report.framing?.find(x=>x.shot===e.shot);const fixed=[...(f?.fixed||[]),...e.fixed],left=[...(f?.left||[]),...e.left];
+  await context.log("Checked panel "+e.shot+": "+(fixed.length?"fixed "+fixed.join("; ")+".":"nothing to fix.")+(e.added?" Added "+e.added+".":"")+(left.length?" Please look at: "+left.join("; ")+".":""),left.length?"warn":"info");
+ }
  await context.addOutputs("backgrounds",report.renders);
  if(report.shots?.length){
   await context.addOutputs("shots",report.shots.map(s=>s.file));

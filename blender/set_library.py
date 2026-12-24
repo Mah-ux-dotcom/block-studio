@@ -214,6 +214,13 @@ class Materials:
         bsdf.inputs["IOR"].default_value = 1.45
         return mat
 
+    def _water(self):
+        """Standing water: dark and mirror-smooth."""
+        mat, nt, bsdf = self._new("water")
+        bsdf.inputs["Base Color"].default_value = (0.03, 0.045, 0.055, 1)
+        bsdf.inputs["Roughness"].default_value = 0.03
+        return mat
+
     def _glow(self, hexcol="#fff2d0"):
         mat, nt, bsdf = self._new("glow_" + hexcol)
         bsdf.inputs["Base Color"].default_value = (*self.rgb(hexcol), 1)
@@ -390,7 +397,12 @@ class Kit:
             t = i / 48 * math.tau
             r = 1 + 0.16 * math.sin(2 * t + a) + 0.1 * math.sin(3 * t + b) + 0.05 * math.sin(5 * t + a)
             ring.append((rx * r * math.cos(t), ry * r * math.sin(t), 0))
-        return self.custom("Puddle", ring, [tuple(range(48))], loc, "glass")
+        ripples = []  # short pen arcs that say "water" in the line art
+        for t0, r in ((3.6, 0.72), (0.7, 0.62), (4.3, 0.42)):
+            ripples.append([(loc[0] + rx * r * math.cos(t0 + i * 0.11), loc[1] + ry * r * math.sin(t0 + i * 0.11), loc[2] + 0.002)
+                            for i in range(9)])
+        self.lines("Ripples", ripples)
+        return self.custom("Puddle", ring, [tuple(range(48))], loc, "water")
 
     def trash_bag(self, loc, s):
         """A slumped, tied bag: wide at the floor, gathered into folds under the knot."""

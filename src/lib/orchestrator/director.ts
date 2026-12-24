@@ -12,6 +12,7 @@ import { parseCharacterSpec, type CharacterSpec } from "../characters/characterS
 import { isNarrator } from "../script";
 import type { IntegrationId, WorkspaceMode } from "../types";
 import type { StepInput } from "./planner";
+import { describeReading, directShots, readStory, type Reading } from "./storyReader";
 
 export const LOCATION_WORDS:[string,RegExp][]=[
  ["alley",/\b(alley ?ways?|alleys?|back ?street)\b/],
@@ -43,6 +44,8 @@ export interface DirectorResult{
  lines:{speaker:string;text:string}[];
  steps:StepInput[];
  notes:string[];
+ /** Comics: how each scene was understood (genre, feeling and tension of every line). */
+ readings:Reading[];
 }
 
 const QUOTE=/["“]([^"”]{1,400})["”]/g;
@@ -118,7 +121,7 @@ function locationOf(sentence:string):string|null{
  return null;
 }
 
-export function direct(input:{prompt:string;mode:WorkspaceMode;allowed:IntegrationId[];saved:CharacterSpec[];built:Set<string>}):DirectorResult{
+export function direct(input:{prompt:string;mode:WorkspaceMode;allowed:IntegrationId[];saved:CharacterSpec[];built:Set<string>;genre?:string;readings?:Reading[]}):DirectorResult{
  const {prompt,mode,allowed}=input;
  const notes:string[]=[];
  const has=(id:IntegrationId)=>allowed.includes(id);
@@ -202,6 +205,9 @@ export function direct(input:{prompt:string;mode:WorkspaceMode;allowed:Integrati
  const steps:StepInput[]=[];
  const comic=mode==="manga"||mode==="manhwa";
  const roblox=mode==="roblox";
+ // understand each scene first; the shots below are directed from it
+ const readings:Reading[]=comic?scenes.map((sc,i)=>input.readings?.[i]?.beats.length===sc.lines.length?input.readings[i]:readStory({prompt,text:sc.text,lines:sc.lines,genre:input.genre})):[];
+ readings.forEach((r,i)=>notes.push((readings.length>1?"Scene "+(i+1)+": ":"")+describeReading(r)));
  const allLines=scenes.length?scenes.flatMap(s=>s.lines):lines;
  let cue=0;const sceneCues=scenes.map(sc=>sc.lines.map(()=>++cue));
  const castOf=(sc:DirectedScene)=>sc.characters.map(n=>byName(n)).filter((c):c is {name:string;id:string;isNew:boolean}=>!!c);
@@ -227,7 +233,7 @@ export function direct(input:{prompt:string;mode:WorkspaceMode;allowed:Integrati
     if(cast.length)shots.push({shot:"close",target:0,yaw:10});
    }
    steps.push({action:"scene.render",title:comic?"Make the backgrounds and mannequin guides of scene "+(i+1)+" in Blender: "+sc.preset.replace("_"," "):"Shoot scene "+(i+1)+": "+sc.preset.replace("_"," ")+(cast.length?" with "+cast.map(c=>c.name).join(" & "):""),
-    params:{preset:sc.preset,timeOfDay:sc.timeOfDay,angles:cast.length?(comic?[]:[0]):[0,45,90],characters:cast.map(c=>({characterId:c.id,name:c.name})),shots}});
+    params:{preset:sc.preset,timeOfDay:sc.timeOfDay,angles:cast.length?(comic?[]:[0]):[0,45,90],characters:cast.map(c=>({characterId:c.id,name:c.name})),shots:comic?directShots(shots,sc.lines,readings[i]):shots}});
   });
  }
  if(comic&&scenes.length){
@@ -264,5 +270,5 @@ export function direct(input:{prompt:string;mode:WorkspaceMode;allowed:Integrati
  const summary=[characters.length?characters.length+" character(s): "+characters.map(c=>c.name).join(", "):"",
   scenes.length?scenes.length+" scene(s): "+scenes.map(s=>s.preset.replace("_"," ")+" ("+s.timeOfDay+")").join(", "):"",
   allLines.length?allLines.length+" dialogue line(s)":""].filter(Boolean).join(" · ")||"No characters or places recognised";
- return {summary,newCharacters,characters,scenes,lines:allLines,steps,notes};
+ return {summary,newCharacters,characters,scenes,lines:allLines,steps,notes,readings};
 }

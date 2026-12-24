@@ -3,6 +3,7 @@ import { useEffect, useState } from "react";
 import { PageShell, Notice, QualitySelect, card, input, label, primary, useJobLauncher } from "@/components/ui";
 
 import { POSES } from "@/lib/comicPoses";
+import { GENRES } from "@/lib/orchestrator/storyReader";
 
 type Panel={shot:string;yaw:number;angle:string;pose:string};
 const PLACES=["street","park","bedroom","living_room","kitchen","classroom","office","cafe","shop","hallway","alley"],TIMES=["day","dusk","night"];
@@ -12,14 +13,14 @@ export default function MangaPage(){
  const [mode,setMode]=useState("manga"),[quality,setQuality]=useState("standard");
  const [panels,setPanels]=useState<Panel[]>([{shot:"wide",yaw:0,angle:"eye",pose:"relaxed"},{shot:"medium",yaw:-30,angle:"low",pose:"relaxed"},{shot:"close",yaw:15,angle:"eye",pose:"relaxed"},{shot:"medium",yaw:40,angle:"high",pose:"relaxed"}]);
  const [assemble,setAssemble]=useState(true),[clip,setClip]=useState(true),[krita,setKrita]=useState(true);
- const [place,setPlace]=useState("street"),[timeOfDay,setTimeOfDay]=useState("day");
+ const [place,setPlace]=useState("street"),[timeOfDay,setTimeOfDay]=useState("day"),[genre,setGenre]=useState("drama"),[tension,setTension]=useState(5);
  const job=useJobLauncher();
  useEffect(()=>{fetch("/api/characters").then(r=>r.json()).then(d=>{setCharacters(d.characters||[]);if(d.characters?.[0])setCharacterId(d.characters[0].id);});},[]);
  const setPanel=(i:number,p:Partial<Panel>)=>setPanels(ps=>ps.map((x,k)=>k===i?{...x,...p}:x));
  async function go(){
   const steps:{action:string;title:string;params:Record<string,unknown>}[]=[];
   const name=characters.find(c=>c.id===characterId)?.name||"Character";const cast=[{characterId,name}];
-  steps.push({action:"scene.render",title:"Make "+panels.length+" background(s) and mannequin guide(s) in Blender: "+place.replace("_"," "),params:{preset:place,timeOfDay,angles:[],characters:cast,shots:panels.map(({pose,...p})=>({...p,target:0,poses:{[name]:pose}}))}});
+  steps.push({action:"scene.render",title:"Make "+panels.length+" background(s) and mannequin guide(s) in Blender: "+place.replace("_"," "),params:{preset:place,timeOfDay,angles:[],characters:cast,shots:panels.map(({pose,...p})=>({...p,target:0,look:{genre,emotion:"calm",tension:tension/10},poses:{[name]:pose}}))}});
   steps.push({action:"krita.drawings",title:"Your turn: draw "+name+" over the mannequins, save the files, then approve",params:{}});
   if(assemble)steps.push({action:"pages.compose",title:mode==="manhwa"?"Compose the vertical strip":"Compose the pages",params:{layout:mode}});
   if(krita)steps.push({action:"krita.compose",title:"Finish the pages in Krita",params:{}});
@@ -36,6 +37,8 @@ export default function MangaPage(){
    <div className="mt-3 grid gap-3 sm:grid-cols-3">
     <label className={label}>Place<select value={place} onChange={e=>setPlace(e.target.value)} className={input}>{PLACES.map(x=><option key={x} value={x}>{x.replace("_"," ")}</option>)}</select></label>
     <label className={label}>Time of day<select value={timeOfDay} onChange={e=>setTimeOfDay(e.target.value)} className={input}>{TIMES.map(x=><option key={x}>{x}</option>)}</select></label>
+    <label className={label}>Genre look<select value={genre} onChange={e=>setGenre(e.target.value)} className={input}>{GENRES.map(x=><option key={x} value={x}>{x.replace(/_/g," ")}</option>)}</select></label>
+    <label className={label}>Tension: {tension} of 10<input type="range" min={0} max={10} value={tension} onChange={e=>setTension(Number(e.target.value))} className="mt-3 block w-full"/></label>
    </div>
    <h2 className="mt-5 text-sm font-semibold">Panels</h2>
    {panels.map((p,i)=><div key={i} className="mt-2 grid grid-cols-[40px_1fr_1fr_1fr_100px_auto] items-center gap-2"><span className="font-mono text-xs text-monitor">{String(i+1).padStart(2,"0")}</span>

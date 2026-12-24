@@ -7,7 +7,9 @@ export interface IntegrationConfig { id: IntegrationId; enabled: boolean; execut
 export interface WorkspaceConfig { mode: WorkspaceMode; quality: QualityLevel; integrations: Record<IntegrationId, IntegrationConfig>; }
 /** action names a registered driver operation (see src/lib/integrations/actions.ts); params are validated by the driver. */
 export interface PlanStep { id: string; title: string; studio: IntegrationId; description: string; requiresApproval: boolean; destructive: boolean; action?: string; params?: Record<string, unknown>; }
-export interface ProductionPlan { id: string; prompt: string; mode: WorkspaceMode; quality: QualityLevel; summary: string; steps: PlanStep[]; createdAt: string; }
+export interface ProductionPlan { id: string; prompt: string; mode: WorkspaceMode; quality: QualityLevel; summary: string; steps: PlanStep[]; createdAt: string;
+  /** Approving the plan approves its steps too, except destructive ones and your own drawing step. */
+  autopilot?: boolean; }
 export interface JobRecord {
   id: string; plan: ProductionPlan; status: JobStatus; currentStep: number; approvedSteps: number[]; progress: number;
   logs: { at: string; level: "info" | "warn" | "error"; message: string }[];

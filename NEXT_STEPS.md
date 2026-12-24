@@ -31,31 +31,36 @@ npm run dev         # open http://127.0.0.1:3000
    - `.blend` opens in Blender with the rig; `.fbx` imports.
    - Note every `partial`/`failed` stage message.
 3. Repeat with skin = `mpfb` (uses a MakeHuman skin texture) and pose = `walking`.
-4. Manga page → 4 panels → tick pages + Clip Studio handoff → approve. Open the handoff folder and follow IMPORT_GUIDE.md once in Clip Studio.
+4. After section 3b: Manga page → place, 4 panels → tick pages + Clip Studio → approve. Open the handoff folder and follow IMPORT_GUIDE.md once in Clip Studio.
 5. Backgrounds → street / night → approve.
 6. Audio page → default script → approve. Listen to `dialogue.wav`; check the `.srt` lines up.
 7. Roblox story page with Studio open → approve. In Studio: folder `BlockTales_Scene1`, camera marker, dialogue values.
 8. Record 10 s of Studio (Win+Alt+R), then Audio page with that recording path → check `final.mp4`.
 9. Production desk, planner = built-in director, mode custom, quality draft. Paste the example from the prompt box (Mara and Kai in the school hallway, then the cafe). Check the plan lists 2 character builds, 2 location shoots, voices and the dialogue track; approve and look at the `shots` outputs.
-10. Same prompt in manga mode: the plan adds pages and the Clip Studio handoff; the builds are reused.
+10. Same prompt in manga mode (after section 3b): the plan has backgrounds, drawn characters, pages and Clip Studio, and no character builds.
 11. **The three productions.** Production desk, built-in director, quality draft, the Mara and Kai prompt, once per mode:
     - **Roblox**: plan = voices, dialogue track, one Blender animation per scene, the finished cut, one Studio cutscene per scene. Check `final/blender/animation.mp4` (vertical 9:16, warm golden light, cuts about every 2 s, big word-by-word captions, smiles on happy lines; avatars walk in, you hear the Piper voices, not a tone; heads stay level; mouths move with the voices, subtitles in sync, a cut per line) and that `final/roblox/Scene1_hallway.luau` runs in Studio: folder `BlockTales_Scene1_hallway` with the set and two rigs, `BlockTalesActors_…` in ServerScriptService and `BlockTalesCamera_…` in StarterPlayerScripts. Press Play: they walk in, bubbles appear, the camera cuts. Record it if you want the Roblox-rendered cut.
-    - **Manga**: plan ends with pages.compose, krita.compose and handoff.prepare. Check `final/blender/page-01.png` (right-to-left; black ink outlines from Line Art on characters and set; black hair and clothes solid black, hatched shadows, dot tone, focus lines behind close-ups; balloons pointing at the speakers), open `final/krita/page-01.kra` in Krita (balloons and lettering editable), open `final/clip-studio/page-01.psd` in Clip Studio (five layers).
-    - Characters in manga/manhwa jobs are built with the comic sculpt: check the V jaw, long neck, dense hair in locks with a fringe, strand eyebrows and lashes in the portrait render.
-    - **Manhwa**: the same with a colour vertical strip: cel-shaded characters (flat colour, warm red-brown shadow, bold outlines) over a soft-focus room.
+    - **Manga**: plan ends with pages.compose, krita.compose and handoff.prepare. Check `final/blender/page-01.png` (right-to-left; drawn characters over inked backgrounds with dot tone, focus lines behind close-ups; balloons pointing at the speakers), open `final/krita/page-01.kra` in Krita (balloons and lettering editable), open `final/clip-studio/page-01.psd` in Clip Studio (six layers, Characters on its own).
+    - **Manhwa**: the same with a colour vertical strip: drawn characters in colour over a soft-focus room.
     - Krita: in `final/krita/page-01.kra` you should see the finishing layers (Glow, Light, Colour grade, Warm balance, Sharpen) between Colour and Lines; toggle them to compare. Roblox: `final/krita/cover.png` / `cover.kra`.
     - Clip Studio automation: record an Auto Action once (IMPORT_GUIDE.md, "Automatic finishing"), give it a shortcut, set *Open pages = yes* and the shortcut in Studios & integrations → Clip Studio Paint, run a manga job, and check that the pages open and the action runs on each.
     - In Blender, open `backgrounds/NN-*/scene.blend`: the `BT_Ink_*` Grease Pencil objects are the Line Art; they should draw in the viewport on your GPU and can be edited or baked.
     - Note render times on your PC: the animation uses EEVEE on your iGPU; if the log says it fell back to Cycles, report that.
 12. Optional: Production desk with Ollama running, planner = Ollama: “Render a street at dusk from two angles” → plan uses `scene.render`.
 
-## 3b. AI redraw in Krita (optional, the step that redraws the panels)
+## 3b. Drawn characters (needed for manga and manhwa)
+In manga and manhwa, Blender only makes the backgrounds. Krita draws the characters with an AI drawing engine, because
+neither Krita nor Clip Studio Paint can draw a figure by itself. Set it up once:
 1. Krita → Settings → Manage Resources → Open Resource Folder; install the **Krita AI Diffusion** plugin from its releases page (github.com/Acly/krita-ai-diffusion), restart Krita.
-2. Open its docker (Settings → Dockers → AI Image Generation) → Configure → Connection → *Local managed server* → install. Pick the backend its installer offers for your graphics (DirectML for AMD/Intel graphics, or CPU), the **SD 1.5** workload, and in the optional models tick the **Line art** control model. It downloads several GB.
-3. Optional but recommended for the comic look: put an anime/comic SD 1.5 checkpoint (.safetensors) into the server's `models/checkpoints` folder.
-4. Start the server from the plugin and note its URL (usually http://127.0.0.1:8188).
-5. BlockTales → Studios & integrations → Krita: AI redraw = on, AI engine URL = that URL (model fields can stay empty: an anime model and a line-art ControlNet are picked by name).
-6. Run a manhwa job (draft). The plan shows "Redraw the panels in Krita's AI engine" before the pages. Check the log for seconds per panel, open `final/krita/panels/panel-01.kra` (three layers) and the finished strip. If it is too far from the render, lower Redraw strength (e.g. 0.45); if it still looks 3D, raise it (0.7).
+2. Open its docker (Settings → Dockers → AI Image Generation) → Configure → Connection → *Local managed server* → install. Pick the backend its installer offers for your graphics and the **SD 1.5** workload. In the optional models tick the **Pose** control model. It downloads several GB.
+3. Put an anime SD 1.5 model (`.safetensors`) into the server's `models/checkpoints` folder. It sets your art style. The sample pages used `AAM_anylora_animemix.safetensors` from huggingface.co/Lykon/AAM_AnyLora_AnimeMix. Read a model's licence before you sell work made with it.
+4. Recommended, for speed and sharpness: `Hyper-SD15-8steps-CFG-lora.safetensors` (huggingface.co/ByteDance/Hyper-SD) in `models/loras`, and `RealESRGAN_x4plus_anime_6B.pth` in `models/upscale_models`. BlockTales finds both by name.
+5. Install the cutout tool (needs Python): `pip install "rembg[cpu,cli]"`. It downloads its anime model on first use.
+6. Start the server from the plugin and note its URL (usually http://127.0.0.1:8188).
+7. BlockTales → Studios & integrations → Krita: set Drawing engine URL, and Cutout tool to the full path of `rembg.exe` if it is not on PATH. The model fields can stay empty.
+8. Run a manhwa job (draft). The plan reads: backgrounds in Blender → draw the characters in Krita → pages → Krita finish → Clip Studio. The log gives seconds per figure. Then open `final/krita/panels/panel-01.kra` (every character on its own layer) and `final/clip-studio/page-01.psd` (a Characters layer above the background).
+
+Each character gets a reference sheet in `data/characters/sheets/<id>/`, which keeps them looking the same in every panel and every job. Delete a sheet to have the character redesigned. If a job stops, start it again: finished drawings are kept.
 
 ## 4. Send back
 - Any failed stage text from the job logs or `character-stage-report.json`.

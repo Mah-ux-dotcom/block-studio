@@ -18,7 +18,7 @@ export async function POST(req:Request){
   const quality=(["draft","standard","high","maximum"].includes(body.quality)?body.quality:"standard") as QualityLevel;
   const settings=await readIntegrationSettings();
   const enabled=Object.values(settings).filter(x=>x.enabled).map(x=>x.id) as IntegrationId[];
-  const steps=validateSteps(body.steps,allowedIntegrations(enabled,mode));
+  const steps=validateSteps(body.steps,allowedIntegrations(enabled,mode),mode);
   const summary=String(body.summary||steps.map(s=>s.title).join(" → ")).slice(0,300);
   const job=await createJob(buildPlan({prompt:String(body.prompt||summary).slice(0,12000),mode,quality,summary,steps}));
   return NextResponse.json({job},{status:201});

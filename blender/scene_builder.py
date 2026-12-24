@@ -35,6 +35,7 @@ from mathutils import Vector  # type: ignore
 
 import lineart as LA  # noqa: E402
 import npr_logic as N  # noqa: E402
+import pose_logic as PO  # noqa: E402
 import set_library as S  # noqa: E402
 import set_locations as L  # noqa: E402
 
@@ -408,7 +409,7 @@ def comic_layers(scene, cam, base, placed, report, i):
     files["flat"] = str(base) + "-flat.png"
     mask = N.luminance(read_png(files["mask"])[..., :3])
     try:
-        objs = LA.setup(scene, [p["rig"].users_collection[0] for p in placed])
+        objs = LA.setup(scene, [p["rig"].users_collection[0] for p in placed if p["rig"]])
         cov, n = LA.draw(scene, cam, objs, mask, seed=i)
         report.setdefault("lineArt", []).append({"shot": i, "strokes": n})
     except Exception as exc:  # Line Art unavailable: fall back to the cast silhouette only
@@ -472,8 +473,9 @@ def unblock_camera(scene, target, pos, is_cast, also=()):
     return pos
 
 
-def stylize(layers, passes, style, shot_kind, heads, seed):
-    """Replace the shot's tone layer with the comic look; mask manhwa lines to the cast."""
+def stylize(layers, passes, style, shot_kind, heads, seed, drawn=False):
+    """Replace the shot's tone layer with the comic look; mask manhwa lines to the cast.
+    drawn: the frame holds only the place, so wide manhwa shots keep its lines, lightly."""
     import shutil
     tone = Path(layers["tone"])
     plain = tone.with_name(tone.name.replace("-tone.png", "-render.png"))
@@ -490,7 +492,10 @@ def stylize(layers, passes, style, shot_kind, heads, seed):
         art = N.manga_levels(lit, albedo, mask, shot_kind, focus, seed)
     write_png(tone, art)
     lines = read_png(layers["lines"]) if layers.get("lines") else None
-    if lines is not None and (style == "manhwa" or shot_kind == "close"):
+    if lines is not None and drawn and style == "manhwa" and shot_kind == "wide":
+        lines[..., 3] *= 0.55
+        write_png(layers["lines"], lines)
+    elif lines is not None and (style == "manhwa" or shot_kind == "close"):
         lines[..., 3] *= N.line_mask(mask, 3.0 * max(h, w) / 1280)  # backgrounds stay soft / clean
         write_png(layers["lines"], lines)
     if lines is not None:  # preview: lines over the styled art
@@ -523,6 +528,25 @@ def head_positions(scene, cam, placed):
         visible = v.z > 0 and -0.05 <= v.x <= 1.05 and -0.05 <= v.y <= 1.05
         out.append({"name": p["name"], "x": round(v.x, 4), "y": round(1 - v.y, 4),
                     "mouthX": round(mouth.x, 4), "mouthY": round(1 - mouth.y, 4), "visible": bool(visible)})
+    return out
+
+
+def cast_points(scene, cam, placed, poses):
+    """Each stand-in's 18 skeleton points in the frame (x, y from the top-left, 0..1; None when the
+    camera cannot see that side of the face) and its distance, for the drawing step."""
+    from bpy_extras.object_utils import world_to_camera_view  # type: ignore
+    scene.view_layers[0].update()
+    out = []
+    for p in placed:
+        pose = poses.get(p["name"], "relaxed")
+        world = PO.place(PO.skeleton(p["height"], pose), *p["at"], p["facing"])
+        gone = PO.hidden(p["facing"], p["at"][0], p["at"][1], cam.location.x, cam.location.y)
+        pts = {j: world_to_camera_view(scene, cam, Vector(w)) for j, w in world.items()}
+        if pts["neck"].z <= 0:
+            continue
+        out.append({"name": p["name"], "pose": pose, "depth": round(pts["neck"].z, 3),
+                    "points": [None if j in gone or pts[j].z <= 0 else [round(pts[j].x, 4), round(1 - pts[j].y, 4)]
+                               for j in PO.JOINTS]})
     return out
 
 
@@ -566,7 +590,17 @@ def main():
         layout = stage_characters(loc, chars, cam_pos, cfg.get("staging", "conversation"))
         report["staging"] = cfg.get("staging", "conversation") if len(chars) > 1 else "single"
         placed = []
+        drawn = bool(cfg.get("drawnCast"))  # manga / manhwa: only the place is made in 3D
         for i, ch in enumerate(chars):
+            if drawn:
+                x, y, facing = layout[i]
+                facing = float(ch["facing"]) if ch.get("facing") is not None else facing
+                height = float(ch.get("height") or 1.7)
+                z = floor_height(x, y)
+                placed.append({"rig": None, "head": Vector((x, y, z + PO.NECK * height)), "facing": facing, "objs": [],
+                               "name": ch.get("name") or f"Character {i + 1}", "at": (x, y, z), "height": height})
+                report["characters"].append({"name": ch.get("name"), "at": [round(x, 2), round(y, 2)], "facing": facing})
+                continue
             try:
                 rig, objs = append_character(ch["blend"], ch.get("name"))
             except Exception as exc:
@@ -656,7 +690,7 @@ def main():
             cam.location = clamp(target + front * dist + Vector((0, 0, ANGLE_HEIGHT.get(shot.get("angle", "eye"), 0.0))))
             if placed:
                 # poles, trees and walls must not hide the faces: swing the camera until they are clear
-                cast_names = {o.name for p in placed for o in p["objs"]} | {p["rig"].name for p in placed}
+                cast_names = {o.name for p in placed for o in p["objs"]} | {p["rig"].name for p in placed if p["rig"]}
                 heads = [p["head"] for p in placed] if kind == "wide" else []
                 moved = unblock_camera(scene, target, cam.location.copy(), lambda o: o.name in cast_names, heads)
                 if (moved - cam.location).length > 1e-4:
@@ -664,11 +698,13 @@ def main():
                     report.setdefault("warnings", []).append(f"shot {i}: camera moved for a clear view")
             cam.data.lens = SHOT_LENS[kind]
             aim(cam, target)
-            if style and placed:
+            if style and placed and not drawn:
                 comic_key_light(scene, target, cam.location, 1.0 if i % 2 else -1.0)
             path = out / f"shot-{i:02d}.png"
             entry = {"file": str(path), "shot": kind, "target": shot.get("target", 0),
                      "heads": head_positions(scene, cam, placed)}
+            if drawn and placed:
+                entry["cast"] = cast_points(scene, cam, placed, shot.get("poses") or {})
             if shot.get("line"):
                 entry["line"] = shot["line"]
             if line_art:  # separate layers for pages, Krita and Clip Studio: tone, lines, and lines-over-tone
@@ -680,7 +716,7 @@ def main():
                     try:
                         passes = {"albedo": layers.pop("albedo"), "mask": layers.pop("mask")}
                         entry.update(stylize(layers, passes, style, kind, entry["heads"],
-                                             int(cfg.get("seed", 7)) + i))
+                                             int(cfg.get("seed", 7)) + i, drawn))
                         entry["style"] = style
                     except Exception as exc:  # keep the plain layers rather than lose the shot
                         report["warnings"].append(f"Shot {i}: {style} styling failed ({exc}); kept the plain render.")

@@ -16,6 +16,7 @@ then all together:
 
   <out>/page-NN/colour.png   manhwa colour or manga screentone, on white
   <out>/page-NN/lines.png    line art (transparent)
+  <out>/page-NN/characters.png the drawn characters (transparent), when krita.characters ran
   <out>/page-NN/frames.png   panel borders (transparent)
   <out>/page-NN/balloons.png balloon shapes (transparent)
   <out>/page-NN/text.png     lettering (transparent)
@@ -123,7 +124,7 @@ def image(path):
     return img
 
 
-def art_material(name, tone_path, mode, page_w, page_h, cell=7.0, ink=False, drawn=False):
+def art_material(name, tone_path, mode, page_w, page_h, cell=7.0, ink=False):
     """Manhwa: the colour art as is. Manga: B/W at page resolution. With ink=True the art is an
     ink plan from scene_builder (grey levels: 0 solid black, 1/3 hatching, 2/3 dot tone, 1 paper);
     otherwise screentone steps are cut from the render's brightness."""
@@ -139,12 +140,6 @@ def art_material(name, tone_path, mode, page_w, page_h, cell=7.0, ink=False, dra
     nt.links.new(em.outputs[0], out.inputs["Surface"])
     if mode != "manga":
         nt.links.new(tex.outputs["Color"], em.inputs["Color"])
-        return mat
-    if drawn:
-        # a redrawn manga panel already has its inks and tones: keep it, in grey
-        bw = nt.nodes.new("ShaderNodeRGBToBW")
-        nt.links.new(tex.outputs["Color"], bw.inputs[0])
-        nt.links.new(bw.outputs[0], em.inputs["Color"])
         return mat
     tex.image.colorspace_settings.name = "Non-Color" if ink else "sRGB"
 
@@ -225,6 +220,27 @@ def lines_material(name, lines_path):
     return mat
 
 
+def cutout_material(name, path):
+    """A transparent picture shown as it is: the drawn characters over the background."""
+    mat = bpy.data.materials.new(name)
+    mat.use_nodes = True
+    nt = mat.node_tree
+    nt.nodes.clear()
+    out = nt.nodes.new("ShaderNodeOutputMaterial")
+    em = nt.nodes.new("ShaderNodeEmission")
+    tr = nt.nodes.new("ShaderNodeBsdfTransparent")
+    mix = nt.nodes.new("ShaderNodeMixShader")
+    tex = nt.nodes.new("ShaderNodeTexImage")
+    tex.image = image(path)
+    tex.interpolation = "Cubic"
+    nt.links.new(tex.outputs["Color"], em.inputs["Color"])
+    nt.links.new(tex.outputs["Alpha"], mix.inputs[0])
+    nt.links.new(tr.outputs[0], mix.inputs[1])
+    nt.links.new(em.outputs[0], mix.inputs[2])
+    nt.links.new(mix.outputs[0], out.inputs["Surface"])
+    return mat
+
+
 def text_object(name, lines, cx, cy, font_px, font, z, mat, col):
     curve = bpy.data.curves.new(name, "FONT")
     curve.body = "\n".join(lines)
@@ -295,7 +311,8 @@ def compose_page(cfg, page, n, out):
     scene.collection.objects.link(cam)
     scene.camera = cam
 
-    art, lines_col, frames, balloons, text = (collection(n_) for n_ in ("Art", "Lines", "Frames", "Balloons", "Text"))
+    art, lines_col, cast, frames, balloons, text = (
+        collection(n_) for n_ in ("Art", "Lines", "Characters", "Frames", "Balloons", "Text"))
     white, black = emission("White", (1, 1, 1)), emission("Black", (0, 0, 0))
     quad("Paper", 0, 0, W, H, 0.0, white, art)
     border = 6 if mode == "manga" else 0
@@ -306,21 +323,20 @@ def compose_page(cfg, page, n, out):
         x, y, w, h = slot["rect"]
         src = panel.get("tone") if mode == "manga" else (panel.get("tone") if panel.get("lines") else panel.get("flat"))
         src = src or panel.get("flat")
-        redrawn = bool(panel.get("redraw"))
-        if redrawn:  # krita.redraw: the AI-redrawn panel replaces the 3D art
-            src = panel["redraw"]
         img = image(src)
         focus = [(hd["x"], hd["y"]) for hd in panel.get("heads") or [] if hd.get("visible")]
         crop = P.cover_crop(img.size[0], img.size[1], w, h, focus)
-        quad(f"Panel{k}", x, y, w, h, 0.01, art_material(f"Art{k}", src, mode, W, H, ink=panel.get("style") == "manga" and not redrawn,
-                                                         drawn=redrawn), art, crop)
-        if panel.get("lines") and (not redrawn or panel.get("redrawKeepLines")):
+        quad(f"Panel{k}", x, y, w, h, 0.01, art_material(f"Art{k}", src, mode, W, H, ink=panel.get("style") == "manga"), art, crop)
+        if panel.get("characters"):
+            quad(f"Characters{k}", x, y, w, h, 0.025, cutout_material(f"Cast{k}", panel["characters"]), cast, crop)
+        if panel.get("lines"):
             quad(f"Lines{k}", x, y, w, h, 0.02, lines_material(f"LinesMat{k}", panel["lines"]), lines_col, crop)
         if border:
             for bx, by, bw, bh in ((x - border, y - border, w + 2 * border, border), (x - border, y + h, w + 2 * border, border),
                                    (x - border, y, border, h), (x + w, y, border, h)):
                 quad(f"Frame{k}", bx, by, bw, bh, 0.03, black, frames)
-        layout["panels"].append({"index": slot["index"], "rect": [x, y, w, h], "crop": crop, "source": src, "lines": panel.get("lines") if (not redrawn or panel.get("redrawKeepLines")) else None,
+        layout["panels"].append({"index": slot["index"], "rect": [x, y, w, h], "crop": crop, "source": src, "lines": panel.get("lines"),
+                                 "characters": panel.get("characters"),
                                  "style": panel.get("style")})
         line = panel.get("line")
         if not line or not line.get("text"):
@@ -369,15 +385,17 @@ def compose_page(cfg, page, n, out):
         "frames": render(scene, d / "frames.png", {"Frames"}, True),
         "balloons": render(scene, d / "balloons.png", {"Balloons"}, True),
         "text": render(scene, d / "text.png", {"Text"}, True),
-        "page": render(scene, out / f"page-{n:02d}.png", {"Art", "Lines", "Frames", "Balloons", "Text"}, False),
+        "page": render(scene, out / f"page-{n:02d}.png", {"Art", "Lines", "Characters", "Frames", "Balloons", "Text"}, False),
     }
+    if cast.objects:
+        files["characters"] = render(scene, d / "characters.png", {"Characters"}, True)
     layout["files"] = files
     # the same layers as one layered PSD (opens in Clip Studio Paint with names and blend modes)
     try:
         import psd_writer
-        names = [("Screentone" if mode == "manga" else "Colour", "colour", "norm"), ("Lines", "lines", "mul "),
+        names = [("Screentone" if mode == "manga" else "Colour", "colour", "norm"), ("Lines", "lines", "mul "), ("Characters", "characters", "norm"),
                  ("Frames", "frames", "norm"), ("Balloons", "balloons", "norm"), ("Lettering", "text", "norm")]
-        layers = [{"name": nm, "rgba": load_rgba(files[key], W, H), "blend": blend} for nm, key, blend in names]
+        layers = [{"name": nm, "rgba": load_rgba(files[key], W, H), "blend": blend} for nm, key, blend in names if key in files]
         psd = out / f"page-{n:02d}.psd"
         psd_writer.write_psd(str(psd), W, H, layers, load_rgba(files["page"], W, H))
         files["psd"] = str(psd)

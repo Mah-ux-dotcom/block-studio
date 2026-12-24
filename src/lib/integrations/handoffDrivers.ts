@@ -6,11 +6,9 @@ import { readIntegrationSettings } from "./settings";
 import { dataRoot, ensureDir, exists, readJson, writeJson } from "../jobs/workspace";
 import { runProcess, tail } from "./proc";
 import type { DriverContext } from "../jobs/worker";
-import { ComfyClient, pngSize } from "./comfyClient";
-import { panelPrompt, pickModel, redrawQuality, redrawWorkflow, workingSize, type ComicMode } from "./comfyPlan";
-import type { PanelEntry as JobPanel } from "./blenderDriver";
+import { drawCharacters } from "./characterDrawing";
 
-interface PanelEntry{index:number;lines:string|null;tone:string;flat:string;redraw?:string;blender?:{tone:string;lines:string|null}}
+interface PanelEntry{index:number;lines:string|null;tone:string;flat:string;characters?:string}
 async function panelLayers(context:DriverContext){
  const manifest=path.join(context.workspace,"panels","panels.json");
  if(!await exists(manifest))throw new Error("This step needs rendered panels: run a Blender panels.render step first.");
@@ -56,8 +54,7 @@ async function clipHandoff(context:DriverContext){
  const files:string[]=[];
  for(const p of panels){
   const dir=await ensureDir(path.join(target,"panel-"+String(p.index).padStart(2,"0")));
-  const tone=p.blender?.tone||p.tone,lines=p.blender?.lines??p.lines;
-  for(const [layer,src] of [["1-tone",tone],["2-lines",lines],["3-redraw",p.redraw]] as const){if(!src||!await exists(src))continue;const dst=path.join(dir,layer+".png");await fs.copyFile(src,dst);files.push(dst);}
+  for(const [layer,src] of [["1-tone",p.tone],["2-lines",p.lines],["3-characters",p.characters]] as const){if(!src||!await exists(src))continue;const dst=path.join(dir,layer+".png");await fs.copyFile(src,dst);files.push(dst);}
  }
  // composed pages (pages.compose): one layered PSD per page opens directly in Clip Studio Paint
  const comic=path.join(context.workspace,"comic");const psds:string[]=[];
@@ -72,7 +69,7 @@ async function clipHandoff(context:DriverContext){
   "Prepared by BlockTales Studio. Clip Studio Paint has no scripting API, so these steps are manual.","",
   "## Canvas",`- ${canvas.kind}: ${canvas.width} × ${canvas.height} px at ${canvas.dpi} dpi (${canvas.colour}).`,
   "- File → New → choose " + (vertical?"Webtoon":"Comic") + " and enter the size above.","",
-  ...(psds.length?["## Finished pages (folder pages-psd) — start here","1. File → Open → `pages-psd/page-NN.psd`. Each page opens with its layers: Screentone/Colour, Lines (Multiply), Frames, Balloons, Lettering.",
+  ...(psds.length?["## Finished pages (folder pages-psd) — start here","1. File → Open → `pages-psd/page-NN.psd`. Each page opens with its layers: Screentone/Colour (background), Lines (Multiply), Characters, Frames, Balloons, Lettering.",
    "2. Convert to a Clip Studio file (File → Save As → .clip). Re-letter with the Text tool on a new layer if you want editable text (the Lettering layer is raster; the Krita file has editable text).",
    "3. Ink and tone on NEW layers above the rendered ones.",""]:[]),
   "## Automatic finishing with an Auto Action (set up once)",
@@ -82,7 +79,7 @@ async function clipHandoff(context:DriverContext){
   "3. File → Shortcut settings → Auto actions → give `Finish` a shortcut, e.g. Ctrl+Shift+F9.",
   "4. In BlockTales, Studios & integrations → Clip Studio Paint: set Open pages = yes and Auto Action shortcut = Ctrl+Shift+F9.",
   "Next jobs open the pages in Clip Studio and press the shortcut once per page. Save each page yourself (.clip) after checking it.","",
-  "## Per panel (folder panel-NN)","With AI redraw on, `3-redraw.png` is the redrawn panel (the pages already use it); `1-tone.png` and `2-lines.png` are Blender's originals for reference or to paint details back.","1. File → Import → Image… → `1-tone.png`. Set the layer's Expression colour to Gray; use it as the tone base.",
+  "## Per panel (folder panel-NN)","`1-tone.png` and `2-lines.png` are the background; `3-characters.png` is the drawn characters on transparency, so they can be moved or repainted without touching the background.","1. File → Import → Image… → `1-tone.png`. Set the layer's Expression colour to Gray; use it as the tone base.",
   "2. File → Import → Image… → `2-lines.png` (transparent). Keep it above the tone layer; set blending to Multiply.",
   "3. Group the two layers, then position and scale the group inside your panel border (Frame Border tools).",
   "4. Ink over the line layer on a NEW layer; never paint on the imported layers so they can be re-rendered.","",
@@ -244,81 +241,9 @@ async function kritaCover(context:DriverContext){
  await context.addOutputs("krita",[res.cover.png,res.cover.kra]);
  await context.log("Krita cover: frame "+pick.frame+", title \""+title+"\", layers "+res.cover.layers.join(", ")+".");
 }
-/** Line-art ControlNets that fit the checkpoint family (SDXL vs SD 1.5), best first. */
-export function compatibleControlNets(controlnets:string[],checkpoint:string){
- const xl=/xl|illustrious|pony/i.test(checkpoint);
- return controlnets.filter(c=>xl?/xl|union/i.test(c):!/xl|union_sdxl|flux/i.test(c));
-}
-/**
- * Manga/manhwa: redraw every panel with the AI engine of Krita (the local ComfyUI server of the
- * Krita AI Diffusion plugin): img2img from Blender's render, guided by Blender's Line Art through a
- * line-art ControlNet. Each panel also gets a layered .kra (Blender render, Blender lines, Redraw).
- * pages.compose then lays out the redrawn art, so Krita's pages and the Clip Studio PSD carry it.
- * UNTESTED against a real ComfyUI with models (tested with a fake server).
- */
-async function kritaRedraw(context:DriverContext){
- const settings=await readIntegrationSettings();const o=settings.krita.options||{};
- const p=context.step.params||{};
- const manifest=path.join(context.workspace,"panels","panels.json");
- if(!await exists(manifest))throw new Error("krita.redraw needs rendered panels: run scene.render (manga/manhwa mode) first.");
- const doc=await readJson<{panels:JobPanel[]}>(manifest);
- if(!doc.panels.length)throw new Error("krita.redraw: the job has no panels.");
- const mode:ComicMode=p.layout==="manhwa"||(!p.layout&&context.job.plan.mode==="manhwa")?"manhwa":"manga";
- const client=new ComfyClient(String(p.comfyUrl||o.comfyUrl||"http://127.0.0.1:8188"));
- await client.ping();
- const checkpoint=pickModel(await client.options("CheckpointLoaderSimple","ckpt_name"),String(p.checkpoint||o.redrawCheckpoint||"")||undefined,
-  ["anime","manhwa","manga","webtoon","anything","counterfeit","meina","illustrious","dreamshaper"]);
- if(!checkpoint)throw new Error("ComfyUI has no checkpoint installed. In Krita: AI Image Generation docker → Configure → Styles, or put a .safetensors model in ComfyUI/models/checkpoints.");
- const controlnet=pickModel(compatibleControlNets(await client.options("ControlNetLoader","control_net_name"),checkpoint),
-  String(o.redrawControlNet||"")||undefined,["lineart","line_art","scribble","canny"]);
- if(!controlnet)await context.log("No line-art ControlNet installed for "+checkpoint+": panels are redrawn from the render only, without following Blender's lines.","warn");
- const q=redrawQuality(context.job.plan.quality);
- const denoise=Math.min(0.9,Math.max(0.2,Number(p.strength||o.redrawStrength)||(mode==="manga"?0.62:0.58)));
- const cast:Record<string,string>={};
- for(const c of (Array.isArray(p.characters)?p.characters:[]) as {name?:string;tags?:string}[])if(c.name&&c.tags)cast[c.name]=c.tags;
- const keepLines=o.redrawKeepLines==="yes";
- await context.log("Redrawing "+doc.panels.length+" panel(s) in Krita's AI engine ("+client.base+"): "+checkpoint+(controlnet?" + "+controlnet:"")+", strength "+denoise+", "+q.steps+" steps at "+q.longSide+" px.");
- const dir=await ensureDir(path.join(context.workspace,"panels","redraw"));
- const stacks:{index:number;render:string;lines:string|null;redraw:string;kra:string}[]=[];
- const kraDir=await ensureDir(path.join(context.workspace,"final","krita","panels"));
- for(const [k,panel] of doc.panels.entries()){
-  if(await context.isCancelled())throw new Error("Cancelled.");
-  const base=panel.blender||{tone:panel.tone,lines:panel.lines};
-  const colour=mode==="manga"?(panel.render||panel.flat||base.tone):base.tone;
-  const size=await pngSize(colour);const ws=workingSize(size.width,size.height,q.longSide);
-  const tag="bt-"+context.job.id.slice(0,8)+"-"+String(panel.index).padStart(2,"0");
-  const colourName=await client.upload(colour,tag+"-colour.png");
-  const linesName=controlnet&&base.lines&&await exists(base.lines)?await client.upload(base.lines,tag+"-lines.png"):null;
-  const prompt=panelPrompt(mode,panel,cast,String(o.redrawPrompt||""));
-  const wf=redrawWorkflow({checkpoint,controlnet,colourImage:colourName,linesImage:linesName,positive:prompt.positive,negative:prompt.negative,
-   width:ws.width,height:ws.height,outWidth:size.width,outHeight:size.height,seed:1000+panel.index,steps:q.steps,cfg:6.5,denoise,
-   lineStrength:0.85,prefix:tag});
-  const started=Date.now();
-  const id=await client.queue(wf);
-  const images=await client.wait(id,{timeoutMs:45*60*1000,isCancelled:()=>context.isCancelled()});
-  const dest=path.join(dir,"panel-"+String(panel.index).padStart(2,"0")+".png");
-  await client.download(images[images.length-1],dest);
-  await context.log("Panel "+(k+1)+"/"+doc.panels.length+" redrawn in "+Math.round((Date.now()-started)/1000)+" s.");
-  doc.panels[k]={...panel,blender:base,redraw:dest,redrawKeepLines:keepLines};
-  stacks.push({index:panel.index,render:base.tone,lines:base.lines,redraw:dest,kra:path.join(kraDir,"panel-"+String(panel.index).padStart(2,"0")+".kra")});
- }
- await writeJson(manifest,doc);
- await context.addOutputs("redraw",stacks.map(s=>s.redraw));
- // one layered .kra per panel (Blender render, Blender lines, Redraw) for touch-ups in Krita
- const req=path.join(kraDir,"krita-redraw-request.json");
- await writeJson(req,{panels:stacks});
- try{
-  const r=await runKrita(context,"kritarunner_redraw",req,"Layering the redrawn panels in Krita");
-  const resPath=path.join(kraDir,"krita-redraw-result.json");
-  const res=await exists(resPath)?await readJson<{ok:boolean;error?:string}>(resPath):{ok:false,error:"no result ("+r.code+"): "+tail(r.stdout+r.stderr)};
-  if(res.ok)await context.addOutputs("krita",stacks.map(s=>s.kra));
-  else await context.log("Krita panel files not written: "+res.error,"warn");
- }catch(e){await context.log("Krita panel files not written: "+(e instanceof Error?e.message:String(e)),"warn");}
- await context.log("Redrew "+stacks.length+" panel(s); pages.compose will use them"+(keepLines?" with Blender's lines on top":"")+".");
-}
 registerIntegrationDriver("krita",{async execute(context){
- if(context.step.action==="krita.redraw")return kritaRedraw(context);
+ if(context.step.action==="krita.characters")return drawCharacters(context,runKrita);
  if(context.step.action==="krita.compose")return kritaCompose(context);
  if(context.step.action==="krita.cover")return kritaCover(context);
- throw new Error("Krita step has no supported action. Supported: krita.redraw, krita.compose, krita.cover.");
+ throw new Error("Krita step has no supported action. Supported: krita.characters, krita.compose, krita.cover.");
 }});

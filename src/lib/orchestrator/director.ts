@@ -8,7 +8,6 @@
  * The rules are deliberately simple and predictable; everything it decided is listed in
  * `notes`, so the plan can be checked before anything runs.
  */
-import { characterTags } from "../integrations/comfyPlan";
 import { parseCharacterSpec, type CharacterSpec } from "../characters/characterSpec";
 import { isNarrator } from "../script";
 import type { IntegrationId, WorkspaceMode } from "../types";
@@ -118,7 +117,7 @@ function locationOf(sentence:string):string|null{
  return null;
 }
 
-export function direct(input:{prompt:string;mode:WorkspaceMode;allowed:IntegrationId[];saved:CharacterSpec[];built:Set<string>;redraw?:boolean}):DirectorResult{
+export function direct(input:{prompt:string;mode:WorkspaceMode;allowed:IntegrationId[];saved:CharacterSpec[];built:Set<string>}):DirectorResult{
  const {prompt,mode,allowed}=input;
  const notes:string[]=[];
  const has=(id:IntegrationId)=>allowed.includes(id);
@@ -196,7 +195,8 @@ export function direct(input:{prompt:string;mode:WorkspaceMode;allowed:Integrati
 
  // ---- steps: three finished productions
  //  roblox:        voices -> Blender-rendered animation per scene -> finished MP4; Roblox Studio cutscene per scene
- //  manga/manhwa:  MPFB characters -> shots per scene -> Blender page composer -> Krita pages + Clip Studio PSDs
+ //  manga/manhwa:  Blender backgrounds per scene -> characters drawn in Krita -> page composer -> Krita pages + Clip Studio PSDs
+ //                 (Blender never makes a character here)
  //  custom:        characters, shots, voices
  const steps:StepInput[]=[];
  const comic=mode==="manga"||mode==="manhwa";
@@ -206,7 +206,7 @@ export function direct(input:{prompt:string;mode:WorkspaceMode;allowed:Integrati
  const castOf=(sc:DirectedScene)=>sc.characters.map(n=>byName(n)).filter((c):c is {name:string;id:string;isNew:boolean}=>!!c);
  if(!has("blender"))notes.push("Blender is not enabled in this mode, so no characters, locations or renders can be made.");
  if(has("blender")&&!roblox){
-  for(const c of characters){
+  if(!comic)for(const c of characters){
    if(c.isNew||!input.built.has(c.id))steps.push({action:"character.build",title:"Build "+c.name+" in Blender",params:{characterId:c.id,pose:"relaxed",rig:"default",skin:"procedural"}});
    else notes.push(c.name+" already has a build; reusing it.");
   }
@@ -225,16 +225,15 @@ export function direct(input:{prompt:string;mode:WorkspaceMode;allowed:Integrati
     cast.slice(0,3).forEach((_,t)=>shots.push({shot:"medium",target:t,yaw:t%2?-20:20}));
     if(cast.length)shots.push({shot:"close",target:0,yaw:10});
    }
-   steps.push({action:"scene.render",title:"Shoot scene "+(i+1)+": "+sc.preset.replace("_"," ")+(cast.length?" with "+cast.map(c=>c.name).join(" & "):""),
-    params:{preset:sc.preset,timeOfDay:sc.timeOfDay,angles:cast.length?[0]:[0,45,90],characters:cast.map(c=>({characterId:c.id,name:c.name})),shots}});
+   steps.push({action:"scene.render",title:comic?"Make the backgrounds of scene "+(i+1)+" in Blender: "+sc.preset.replace("_"," "):"Shoot scene "+(i+1)+": "+sc.preset.replace("_"," ")+(cast.length?" with "+cast.map(c=>c.name).join(" & "):""),
+    params:{preset:sc.preset,timeOfDay:sc.timeOfDay,angles:cast.length?(comic?[]:[0]):[0,45,90],characters:cast.map(c=>({characterId:c.id,name:c.name})),shots}});
   });
  }
  if(comic&&scenes.length){
-  if(input.redraw&&has("krita")&&has("blender")){
-   const specs=[...input.saved,...newCharacters];
-   const tagsOf=(id:string)=>{const sp=specs.find(x=>x.id===id);return sp?characterTags(sp):"";};
-   steps.push({action:"krita.redraw",title:"Redraw the panels in Krita's AI engine (guided by Blender's line art)",
-    params:{layout:mode,characters:characters.map(c=>({name:c.name,tags:tagsOf(c.id)}))}});
+  if(characters.length&&has("blender")){
+   if(has("krita"))steps.push({action:"krita.characters",title:"Draw "+characters.map(c=>c.name).join(" & ")+" in Krita (AI drawing engine, one layer per character)",
+    params:{layout:mode,characters:characters.map(c=>({characterId:c.id,name:c.name}))}});
+   else notes.push("Krita is off, so the panels will have backgrounds and balloons but no characters: in manga and manhwa the characters are drawn in Krita, not made in Blender.");
   }
   if(has("blender"))steps.push({action:"pages.compose",title:mode==="manhwa"?"Compose the manhwa strip in Blender (balloons + lettering)":"Compose manga pages in Blender (screentone, balloons, lettering)",params:{layout:mode}});
   else if(has("ffmpeg"))steps.push({action:"pages.assemble",title:mode==="manhwa"?"Assemble vertical strip":"Assemble manga pages",params:{layout:mode}});

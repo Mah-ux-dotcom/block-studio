@@ -34,10 +34,9 @@ if(body.planner==="ollama"){const plan=await createProductionPlan({prompt,mode,q
 const allowed=allowedIntegrations(enabled,mode);if(!allowed.length)return NextResponse.json({error:"Enable at least one studio allowed in this workspace mode (Integrations tab)."},{status:400});
 const saved=await savedCharacters();const built=new Set<string>();
 for(const c of saved)if(await latestCharacterBlend(c.id))built.add(c.id);
-const redraw=settings.krita?.enabled===true&&settings.krita.options?.redraw==="on";
-const result=direct({prompt,mode,allowed,saved,built,redraw});
+const result=direct({prompt,mode,allowed,saved,built});
 if(!result.steps.length)return NextResponse.json({error:"The director found nothing to make. "+result.notes.join(" ")},{status:400});
-const steps=validateSteps(result.steps,allowed);
+const steps=validateSteps(result.steps,allowed,mode);
 for(const spec of result.newCharacters)await saveCharacter(spec);
 const plan=buildPlan({prompt,mode,quality,summary:"Director: "+result.summary+". "+result.notes.join(" "),steps});
 const job=await createJob(plan);return NextResponse.json({job,director:{summary:result.summary,notes:result.notes,characters:result.characters,scenes:result.scenes}},{status:201});

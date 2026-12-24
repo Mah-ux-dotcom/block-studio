@@ -172,7 +172,7 @@ def finish_page(doc, root, nodes, page, dpi):
         _apply(doc, glow, "gaussian blur", horizRadius=r, vertRadius=r)
         glow.setBlendingMode("screen")
         glow.setOpacity(int(255 * 0.45))
-        top = glow
+        top = nodes.get("characters") or glow  # light and grade fall on the characters too; the glow stays behind them
         if page.get("panels"):
             light = doc.createVectorLayer("Light")
             root.addChildNode(light, top)
@@ -188,6 +188,7 @@ def finish_page(doc, root, nodes, page, dpi):
             root.addChildNode(layer, top)
             top = layer
     elif base is not None:
+        top = nodes.get("characters") or base
         for name, flt, props in (("Ink crisp", "levels", _levels(0.09, 0.91)),
                                  ("Sharpen", "unsharp", {"amount": 0.4, "halfSize": 1, "lightnessOnly": True})):
             layer = _filter_layer(doc, name, flt, **props)
@@ -216,7 +217,7 @@ def compose_page(page, out_dir, font_family="Comic Neue, Comic Sans MS, sans-ser
     below = None
     nodes = {}
     for layer_name, key, blending in (("Screentone" if mode == "manga" else "Colour", "colour", None),
-                                      ("Lines", "lines", "multiply"), ("Frames", "frames", None)):
+                                      ("Lines", "lines", "multiply"), ("Characters", "characters", None), ("Frames", "frames", None)):
         if files.get(key) and os.path.exists(files[key]):
             node = _paint_layer(doc, layer_name, files[key], blending)
             root.addChildNode(node, below)
@@ -225,7 +226,7 @@ def compose_page(page, out_dir, font_family="Comic Neue, Comic Sans MS, sans-ser
             nodes[key] = node
     finished = []
     if finish and nodes.get("colour") is not None:
-        # finishing layers sit between the colour and the line art
+        # finishing layers sit over the art and under the frames, balloons and lettering
         top, finished = finish_page(doc, root, nodes, page, dpi)
         _log("finished: %d steps" % len(finished))
     balloons = doc.createVectorLayer("Balloons")

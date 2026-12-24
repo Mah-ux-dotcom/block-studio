@@ -16,7 +16,7 @@ then all together:
 
   <out>/page-NN/colour.png   manhwa colour or manga screentone, on white
   <out>/page-NN/lines.png    line art (transparent)
-  <out>/page-NN/characters.png the drawn characters (transparent), when krita.characters ran
+  <out>/page-NN/characters.png the drawn characters (transparent), when krita.drawings brought them in
   <out>/page-NN/frames.png   panel borders (transparent)
   <out>/page-NN/balloons.png balloon shapes (transparent)
   <out>/page-NN/text.png     lettering (transparent)
@@ -241,6 +241,33 @@ def cutout_material(name, path):
     return mat
 
 
+def covered(path, dst):
+    """The artist's drawing with paper white inside its outlines, so the background does not show
+    through uncoloured line art. The artist's own pixels stay exactly as drawn."""
+    import numpy as np
+    import npr_logic as N
+    img = bpy.data.images.load(str(path))
+    w, h = img.size
+    buf = np.empty(w * h * 4, dtype=np.float32)
+    img.pixels.foreach_get(buf)
+    bpy.data.images.remove(img)
+    px = buf.reshape(h, w, 4)[::-1].copy()
+    a = px[..., 3]
+    under = N.enclosed(a, gap=max(3, round(max(w, h) / 500)))
+    under |= (N.blur(under.astype(np.float32), 1.2) > 0.05) & (a > 0)  # also behind the soft edge of the line
+    fill = under.astype(np.float32)[..., None]
+    px[..., :3] = px[..., :3] * a[..., None] + fill * (1 - a[..., None])
+    px[..., 3] = np.maximum(a, fill[..., 0])
+    px[..., :3] = np.where(px[..., 3:4] > 0, px[..., :3] / np.maximum(px[..., 3:4], 1e-6), 0)
+    res = bpy.data.images.new("BT_Drawing", w, h, alpha=True)
+    res.pixels.foreach_set(np.ascontiguousarray(px[::-1], dtype=np.float32).ravel())
+    res.filepath_raw = str(dst)
+    res.file_format = "PNG"
+    res.save()
+    bpy.data.images.remove(res)
+    return dst
+
+
 def text_object(name, lines, cx, cy, font_px, font, z, mat, col):
     curve = bpy.data.curves.new(name, "FONT")
     curve.body = "\n".join(lines)
@@ -328,7 +355,8 @@ def compose_page(cfg, page, n, out):
         crop = P.cover_crop(img.size[0], img.size[1], w, h, focus)
         quad(f"Panel{k}", x, y, w, h, 0.01, art_material(f"Art{k}", src, mode, W, H, ink=panel.get("style") == "manga"), art, crop)
         if panel.get("characters"):
-            quad(f"Characters{k}", x, y, w, h, 0.025, cutout_material(f"Cast{k}", panel["characters"]), cast, crop)
+            drawing = covered(panel["characters"], out / f"drawing-{slot['index'] + 1:02d}.png")
+            quad(f"Characters{k}", x, y, w, h, 0.025, cutout_material(f"Cast{k}", drawing), cast, crop)
         if panel.get("lines"):
             quad(f"Lines{k}", x, y, w, h, 0.02, lines_material(f"LinesMat{k}", panel["lines"]), lines_col, crop)
         if border:

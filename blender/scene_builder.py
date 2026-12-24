@@ -35,6 +35,7 @@ from mathutils import Vector  # type: ignore
 
 import lineart as LA  # noqa: E402
 import npr_logic as N  # noqa: E402
+import mannequin as M  # noqa: E402
 import pose_logic as PO  # noqa: E402
 import set_library as S  # noqa: E402
 import set_locations as L  # noqa: E402
@@ -473,9 +474,8 @@ def unblock_camera(scene, target, pos, is_cast, also=()):
     return pos
 
 
-def stylize(layers, passes, style, shot_kind, heads, seed, drawn=False):
-    """Replace the shot's tone layer with the comic look; mask manhwa lines to the cast.
-    drawn: the frame holds only the place, so wide manhwa shots keep its lines, lightly."""
+def stylize(layers, passes, style, shot_kind, heads, seed):
+    """Replace the shot's tone layer with the comic look; mask manhwa lines to the cast."""
     import shutil
     tone = Path(layers["tone"])
     plain = tone.with_name(tone.name.replace("-tone.png", "-render.png"))
@@ -492,10 +492,7 @@ def stylize(layers, passes, style, shot_kind, heads, seed, drawn=False):
         art = N.manga_levels(lit, albedo, mask, shot_kind, focus, seed)
     write_png(tone, art)
     lines = read_png(layers["lines"]) if layers.get("lines") else None
-    if lines is not None and drawn and style == "manhwa" and shot_kind == "wide":
-        lines[..., 3] *= 0.55
-        write_png(layers["lines"], lines)
-    elif lines is not None and (style == "manhwa" or shot_kind == "close"):
+    if lines is not None and (style == "manhwa" or shot_kind == "close"):
         lines[..., 3] *= N.line_mask(mask, 3.0 * max(h, w) / 1280)  # backgrounds stay soft / clean
         write_png(layers["lines"], lines)
     if lines is not None:  # preview: lines over the styled art
@@ -531,23 +528,100 @@ def head_positions(scene, cam, placed):
     return out
 
 
-def cast_points(scene, cam, placed, poses):
-    """Each stand-in's 18 skeleton points in the frame (x, y from the top-left, 0..1; None when the
-    camera cannot see that side of the face) and its distance, for the drawing step."""
-    from bpy_extras.object_utils import world_to_camera_view  # type: ignore
-    scene.view_layers[0].update()
-    out = []
+GUIDE_COLOURS = [(96, 176, 255), (255, 150, 130), (120, 205, 140), (200, 150, 240), (240, 190, 90), (110, 200, 210)]
+PLACE_COLOUR = (158, 172, 190)  # the place in the drawing file: light, so new ink reads on top
+
+
+def pose_mannequins(placed, poses):
+    """Stand a fresh mannequin, in this panel's pose, on every character's mark."""
     for p in placed:
+        if p.get("col"):
+            M.remove(p["col"])
         pose = poses.get(p["name"], "relaxed")
-        world = PO.place(PO.skeleton(p["height"], pose), *p["at"], p["facing"])
-        gone = PO.hidden(p["facing"], p["at"][0], p["at"][1], cam.location.x, cam.location.y)
-        pts = {j: world_to_camera_view(scene, cam, Vector(w)) for j, w in world.items()}
-        if pts["neck"].z <= 0:
-            continue
-        out.append({"name": p["name"], "pose": pose, "depth": round(pts["neck"].z, 3),
-                    "points": [None if j in gone or pts[j].z <= 0 else [round(pts[j].x, 4), round(1 - pts[j].y, 4)]
-                               for j in PO.JOINTS]})
-    return out
+        p["pose"] = pose if pose in PO.POSES else "relaxed"
+        p["col"], p["objs"], p["face"] = M.build(p["name"], p["height"], p["pose"], p["at"], p["facing"], p["build"])
+        p["head"] = Vector(PO.to_world(PO.head_base(p["height"], p["pose"]), *p["at"], p["facing"]))
+    bpy.context.view_layer.update()
+
+
+def drawn_layers(scene, cam, base, placed, style, kind, report, i):
+    """A panel whose characters the artist draws: the finished background (tone + weighted line art,
+    with the figures' shadows in it) and the layered drawing file with the posed mannequins."""
+    import psd_writer
+    np = N.np
+    files = {}
+    scene.render.film_transparent = False
+    scene.render.image_settings.color_mode = "RGB"
+    scene.render.filepath = str(base) + "-render.png"
+    bpy.ops.render.render(write_still=True)
+    files["render"] = scene.render.filepath
+    passes = render_passes(scene, base, [])
+    lit, albedo = read_png(files["render"])[..., :3], read_png(passes["albedo"])[..., :3]
+    nobody = np.zeros(lit.shape[:2], dtype=np.float32)
+    if style == "manhwa":
+        art = N.manhwa_colour(lit, albedo, nobody, shot="medium" if kind == "close" else "wide")
+    else:
+        art = N.manga_levels(lit, albedo, nobody, "medium")
+    files["tone"] = str(base) + "-tone.png"
+    write_png(files["tone"], art)
+
+    # line art at twice the panel's size: that is the size the artist draws at
+    place, figures = LA.setup_drawn(scene, [p["col"] for p in placed])
+    for p in placed:
+        p["col"].hide_viewport = True
+    lines2, n = LA.draw(scene, cam, place, None, seed=i, scale=2)
+    for p in placed:
+        p["col"].hide_viewport = False
+    guides = []
+    eye = np.array(cam.matrix_world.translation)
+    for p, obj in zip(placed, figures):
+        face = []
+        for line in p["face"]:  # only the side of the head that the camera sees
+            run = []
+            for pt, normal in line + [(None, None)]:
+                if pt is not None and float(np.dot(np.array(normal), eye - np.array(pt))) > 0:
+                    run.append(tuple(pt))
+                else:
+                    if len(run) > 1:
+                        face.append(np.array(run))
+                    run = []
+        guides.append(LA.draw(scene, cam, [obj], None, seed=i, scale=2, extra=face)[0])
+    report.setdefault("lineArt", []).append({"shot": i, "strokes": n})
+    ink = np.zeros(nobody.shape + (4,), dtype=np.float32)
+    ink[..., 3] = N.halve(lines2) * (0.8 if style == "manhwa" else 1.0)
+    files["lines"] = str(base) + "-lines.png"
+    write_png(files["lines"], ink)
+
+    rgb = art if art.ndim == 3 else np.dstack([art] * 3)
+    files["flat"] = str(base) + "-flat.png"
+    write_png(files["flat"], rgb * (1 - ink[..., 3:4]))
+
+    def layer(cov, colour):
+        out = np.zeros(cov.shape + (4,), dtype=np.uint8)
+        out[..., :3] = colour
+        out[..., 3] = (np.clip(cov, 0, 1) * 255 + 0.5).astype(np.uint8)
+        return out
+
+    H, W = lines2.shape
+    paper = np.full((H, W, 4), 255, dtype=np.uint8)
+    colour = np.full((H, W, 4), 255, dtype=np.uint8)
+    colour[..., :3] = (np.clip(rgb, 0, 1) * 255 + 0.5).astype(np.uint8).repeat(2, 0).repeat(2, 1)
+    empty = np.zeros((H, W, 4), dtype=np.uint8)
+    layers = [{"name": "GUIDE Paper", "rgba": paper}, {"name": "GUIDE Background colour", "rgba": colour, "hidden": True},
+              {"name": "GUIDE Background lines", "rgba": layer(lines2, PLACE_COLOUR)}]
+    for k, (p, cov) in enumerate(zip(placed, guides)):
+        layers.append({"name": "GUIDE Mannequin " + p["name"], "rgba": layer(cov, GUIDE_COLOURS[k % len(GUIDE_COLOURS)])})
+    layers += [{"name": "Colour", "rgba": empty}, {"name": "Line art", "rgba": empty}]
+    view = np.full((H, W, 3), 255, dtype=np.float32)
+    for ly in layers[2:-2]:
+        al = ly["rgba"][..., 3:4].astype(np.float32) / 255
+        view = view * (1 - al) + ly["rgba"][..., :3] * al
+    view = (view + 0.5).astype(np.uint8)
+    files["drawing"] = str(base) + "-draw.psd"
+    psd_writer.write_psd(files["drawing"], W, H, layers, view)
+    files["guide"] = str(base) + "-guide.png"
+    write_png(files["guide"], view.astype(np.float32) / 255)
+    return files
 
 
 def aim(cam, target):
@@ -590,7 +664,7 @@ def main():
         layout = stage_characters(loc, chars, cam_pos, cfg.get("staging", "conversation"))
         report["staging"] = cfg.get("staging", "conversation") if len(chars) > 1 else "single"
         placed = []
-        drawn = bool(cfg.get("drawnCast"))  # manga / manhwa: only the place is made in 3D
+        drawn = bool(cfg.get("drawnCast"))  # manga / manhwa: the artist draws the characters
         for i, ch in enumerate(chars):
             if drawn:
                 x, y, facing = layout[i]
@@ -598,7 +672,8 @@ def main():
                 height = float(ch.get("height") or 1.7)
                 z = floor_height(x, y)
                 placed.append({"rig": None, "head": Vector((x, y, z + PO.NECK * height)), "facing": facing, "objs": [],
-                               "name": ch.get("name") or f"Character {i + 1}", "at": (x, y, z), "height": height})
+                               "name": ch.get("name") or f"Character {i + 1}", "at": (x, y, z), "height": height,
+                               "build": ch.get("gender") or "male"})
                 report["characters"].append({"name": ch.get("name"), "at": [round(x, 2), round(y, 2)], "facing": facing})
                 continue
             try:
@@ -664,6 +739,8 @@ def main():
         # character shots
         for i, shot in enumerate(cfg.get("shots", []) or [], start=1):
             kind = shot.get("shot", "medium") if shot.get("shot") in SHOT_DISTANCE else "medium"
+            if drawn and placed:
+                pose_mannequins(placed, shot.get("poses") or {})
             if placed:
                 tgt = placed[int(shot.get("target", 0) or 0) % len(placed)]
                 if kind == "close":
@@ -704,10 +781,13 @@ def main():
             entry = {"file": str(path), "shot": kind, "target": shot.get("target", 0),
                      "heads": head_positions(scene, cam, placed)}
             if drawn and placed:
-                entry["cast"] = cast_points(scene, cam, placed, shot.get("poses") or {})
+                entry["cast"] = [{"name": p["name"], "pose": p["pose"]} for p in placed]
             if shot.get("line"):
                 entry["line"] = shot["line"]
-            if line_art:  # separate layers for pages, Krita and Clip Studio: tone, lines, and lines-over-tone
+            if drawn and style:
+                entry.update(drawn_layers(scene, cam, out / f"shot-{i:02d}", placed, style, kind, report, i))
+                entry.update({"style": style, "file": entry["flat"]})
+            elif line_art:  # separate layers for pages, Krita and Clip Studio: tone, lines, and lines-over-tone
                 if style:
                     layers = comic_layers(scene, cam, out / f"shot-{i:02d}", placed, report, i)
                 else:
@@ -716,7 +796,7 @@ def main():
                     try:
                         passes = {"albedo": layers.pop("albedo"), "mask": layers.pop("mask")}
                         entry.update(stylize(layers, passes, style, kind, entry["heads"],
-                                             int(cfg.get("seed", 7)) + i, drawn))
+                                             int(cfg.get("seed", 7)) + i))
                         entry["style"] = style
                     except Exception as exc:  # keep the plain layers rather than lose the shot
                         report["warnings"].append(f"Shot {i}: {style} styling failed ({exc}); kept the plain render.")

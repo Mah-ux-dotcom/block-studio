@@ -8,7 +8,7 @@ const SYSTEM=`You are BlockTales Studio's local production planner, not a conten
 {"summary":"...","steps":[{"title":"...","action":"<action id>","params":{...},"description":"...","requiresApproval":true}]}
 Rules: use ONLY the action ids listed in availableActions, with params shaped like each action's "params" example.
 Order steps so later steps can use earlier outputs (e.g. tts.lines before audio.assemble; character.build before panels.render; panels.render before pages.assemble, handoff.prepare or krita.compose).
-Manga and manhwa: scene.render makes backgrounds only; then krita.characters draws the characters, then pages.compose, krita.compose, handoff.prepare.
+Manga and manhwa: scene.render makes backgrounds and posed mannequin guides; the user draws the characters and krita.drawings brings the drawings in; then pages.compose, krita.compose, handoff.prepare.
 Never invent actions, files, characters or installed tools. If the instruction needs something no action can do, say so in "summary" and leave it out.
 Clip Studio Paint has no scripting API: only handoff.prepare. Roblox recording is manual: video.assemble needs a recording path from the user.`;
 
@@ -22,7 +22,7 @@ export function validateSteps(input:StepInput[],allowed:IntegrationId[],mode?:Wo
   const def=actionById(s.action);
   if(!def)throw new Error("Step "+(i+1)+" uses unknown action: "+String(s.action));
   if(!allowed.includes(def.studio))throw new Error("Step "+(i+1)+" needs "+def.studio+", which is disabled or not available in this workspace mode.");
-  if(!actionInMode(def.id,mode))throw new Error("Step "+(i+1)+" ("+def.title+") makes characters in Blender. In manga and manhwa, Blender makes the backgrounds and krita.characters draws the characters.");
+  if(!actionInMode(def.id,mode))throw new Error("Step "+(i+1)+" ("+def.title+") makes characters in Blender. In manga and manhwa, Blender makes the backgrounds and mannequins, and you draw the characters.");
   const params=(s.params&&typeof s.params==="object"&&!Array.isArray(s.params)?s.params:{}) as Record<string,unknown>;
   return {id:randomUUID(),title:String(s.title||def.title).slice(0,200),studio:def.studio,action:def.id,params,
    description:String(s.description||def.summary).slice(0,2000),

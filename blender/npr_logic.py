@@ -207,6 +207,39 @@ def draw_strokes(h, w, strokes, aa=0.75):
     return cov
 
 
+def halve(a):
+    """2x2 box average (H x W): a drawing made at twice the size, brought to panel size."""
+    return (a[0::2, 0::2] + a[1::2, 0::2] + a[0::2, 1::2] + a[1::2, 1::2]) / 4
+
+
+def _spread(free, seen):
+    """Extend `seen` along each row's unbroken free run."""
+    walls = ~free
+    walls = np.concatenate([np.ones((free.shape[0], 1), bool), walls], axis=1)
+    ids = np.cumsum(walls.ravel()).reshape(walls.shape)[:, 1:]
+    hit = np.bincount(ids.ravel(), weights=(seen & free).ravel()) > 0
+    return hit[ids] & free
+
+
+def enclosed(alpha, gap=3):
+    """What lies inside drawn outlines (H x W bool), so line art covers the background behind it.
+    Reached from the top and both sides = outside. The bottom edge does not count, because figures are
+    often cut off there. gap: openings in the line up to about this many pixels still count as closed."""
+    ink = alpha > 0.35
+    wall = blur(ink.astype(np.float32), max(gap * 0.6, 0.6)) > 0.12 if gap else ink
+    free = ~wall
+    seen = np.zeros_like(free)
+    seen[0], seen[:, 0], seen[:, -1] = free[0], free[:, 0], free[:, -1]
+    while True:
+        new = _spread(free, seen)
+        new = _spread(free.T, new.T).T
+        if (new == seen).all():
+            break
+        seen = new
+    outside = blur(seen.astype(np.float32), max(gap * 0.6, 0.6)) > 0.02 if gap else seen  # back up to the line itself
+    return ~outside & ~ink
+
+
 def silhouette(mask, width):
     """Outer contour of a mask as ink coverage about `width` pixels thick (bold cast outline)."""
     m = (mask > 0.5).astype(np.float32)

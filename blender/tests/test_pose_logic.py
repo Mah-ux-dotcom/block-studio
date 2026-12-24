@@ -7,24 +7,22 @@ import pose_logic as P  # noqa: E402
 
 
 class PoseLogicTest(unittest.TestCase):
-    def test_every_pose_has_all_18_points_inside_the_body_height(self):
+    def test_every_pose_keeps_the_same_proportions(self):
+        want = P.limb_lengths(P.skeleton(1.8))
         for pose in P.POSES:
             pts = P.skeleton(1.8, pose)
             self.assertEqual(tuple(pts), P.JOINTS)
-            self.assertTrue(all(0 <= p[2] <= 1.8 for p in pts.values()))
+            for a, b in zip(P.limb_lengths(pts), want):
+                self.assertAlmostEqual(a, b, places=6, msg=pose)
 
     def test_facing_zero_looks_toward_minus_y_with_the_right_hand_at_minus_x(self):
-        pts = P.place(P.skeleton(1.7), 2, 3, 0, 0)
-        self.assertLess(pts["nose"][1], pts["neck"][1])
-        self.assertLess(pts["r_shoulder"][0], pts["l_shoulder"][0])
-        turned = P.place(P.skeleton(1.7), 0, 0, 0, 90)  # now looks toward +X
-        self.assertGreater(turned["nose"][0], turned["neck"][0])
+        self.assertAlmostEqual(P.to_world((0, 1, 0), 0, 0, 0, 0)[1], -1)
+        self.assertAlmostEqual(P.to_world((1, 0, 0), 0, 0, 0, 0)[0], -1)
+        self.assertAlmostEqual(P.to_world((0, 1, 0), 0, 0, 0, 90)[0], 1)  # turned: looks toward +X
 
-    def test_the_far_ear_and_a_turned_away_face_are_hidden(self):
-        self.assertEqual(P.hidden(0, 0, 0, 0, -3), set())
-        self.assertEqual(P.hidden(0, 0, 0, 3, -3), {"r_ear"})   # camera on the character's left
-        self.assertEqual(P.hidden(0, 0, 0, -3, -3), {"l_ear"})
-        self.assertIn("nose", P.hidden(0, 0, 0, 0, 3))
+    def test_the_aim_point_follows_a_leaning_body(self):
+        self.assertEqual(P.head_base(1.7, "relaxed")[1], 0)
+        self.assertGreater(P.head_base(1.7, "run")[1], 0.1)
 
 
 if __name__ == "__main__":

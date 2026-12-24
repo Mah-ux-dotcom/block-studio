@@ -2,13 +2,15 @@
 import { useEffect, useState } from "react";
 import { PageShell, Notice, QualitySelect, card, input, label, primary, useJobLauncher } from "@/components/ui";
 
-type Panel={shot:string;yaw:number;angle:string};
+import { POSES } from "@/lib/comicPoses";
+
+type Panel={shot:string;yaw:number;angle:string;pose:string};
 const PLACES=["street","park","bedroom","living_room","kitchen","classroom","office","cafe","shop","hallway"],TIMES=["day","dusk","night"];
 const SHOTS=["wide","medium","close"],ANGLES=["eye","low","high"];
 export default function MangaPage(){
  const [characters,setCharacters]=useState<{id:string;name:string}[]>([]),[characterId,setCharacterId]=useState("");
  const [mode,setMode]=useState("manga"),[quality,setQuality]=useState("standard");
- const [panels,setPanels]=useState<Panel[]>([{shot:"wide",yaw:0,angle:"eye"},{shot:"medium",yaw:-30,angle:"low"},{shot:"close",yaw:15,angle:"eye"},{shot:"medium",yaw:40,angle:"high"}]);
+ const [panels,setPanels]=useState<Panel[]>([{shot:"wide",yaw:0,angle:"eye",pose:"relaxed"},{shot:"medium",yaw:-30,angle:"low",pose:"relaxed"},{shot:"close",yaw:15,angle:"eye",pose:"relaxed"},{shot:"medium",yaw:40,angle:"high",pose:"relaxed"}]);
  const [assemble,setAssemble]=useState(true),[clip,setClip]=useState(true),[krita,setKrita]=useState(true);
  const [place,setPlace]=useState("street"),[timeOfDay,setTimeOfDay]=useState("day");
  const job=useJobLauncher();
@@ -16,15 +18,15 @@ export default function MangaPage(){
  const setPanel=(i:number,p:Partial<Panel>)=>setPanels(ps=>ps.map((x,k)=>k===i?{...x,...p}:x));
  async function go(){
   const steps:{action:string;title:string;params:Record<string,unknown>}[]=[];
-  const cast=[{characterId,name:characters.find(c=>c.id===characterId)?.name}];
-  steps.push({action:"scene.render",title:"Make "+panels.length+" background(s) in Blender: "+place.replace("_"," "),params:{preset:place,timeOfDay,angles:[],characters:cast,shots:panels.map(p=>({...p,target:0}))}});
-  steps.push({action:"krita.characters",title:"Draw the character in Krita",params:{layout:mode,characters:cast}});
+  const name=characters.find(c=>c.id===characterId)?.name||"Character";const cast=[{characterId,name}];
+  steps.push({action:"scene.render",title:"Make "+panels.length+" background(s) and mannequin guide(s) in Blender: "+place.replace("_"," "),params:{preset:place,timeOfDay,angles:[],characters:cast,shots:panels.map(({pose,...p})=>({...p,target:0,poses:{[name]:pose}}))}});
+  steps.push({action:"krita.drawings",title:"Your turn: draw "+name+" over the mannequins, save the files, then approve",params:{}});
   if(assemble)steps.push({action:"pages.compose",title:mode==="manhwa"?"Compose the vertical strip":"Compose the pages",params:{layout:mode}});
   if(krita)steps.push({action:"krita.compose",title:"Finish the pages in Krita",params:{}});
   if(clip)steps.push({action:"handoff.prepare",title:"Prepare Clip Studio Paint pages",params:{launch:false}});
   await job.launch({mode,quality,summary:(mode==="manhwa"?"Manhwa":"Manga")+" panels for "+(characters.find(c=>c.id===characterId)?.name||"character"),steps});
  }
- return <PageShell kicker="Manga / Manhwa mode / Blender backgrounds + Krita characters + Clip Studio" title="Panels and pages" intro="Blender makes the background of each panel. Your character is drawn over it in Krita by its AI drawing engine, on a separate layer, and the panels are laid out as manga pages or a manhwa strip with layered Krita and Clip Studio Paint files. The drawing engine and the cutout tool are set up in Studios and integrations, Krita.">
+ return <PageShell kicker="Manga / Manhwa mode / Blender backgrounds + your drawings + Clip Studio / Krita" title="Panels and pages" intro="Blender makes the background of each panel in weighted line art and stands a posed mannequin in it. You get one layered file per panel, with light guides and empty Line art and Colour layers. Draw your character in Clip Studio Paint or Krita, save, and approve the job: your drawings go into the finished pages with frames, balloons and lettering.">
   <section className={card+" mt-7"}>
    <div className="grid gap-3 sm:grid-cols-3">
     <label className={label}>Character<select value={characterId} onChange={e=>setCharacterId(e.target.value)} className={input}>{characters.map(c=><option key={c.id} value={c.id}>{c.name}</option>)}{!characters.length&&<option value="">No saved characters — create one first</option>}</select></label>
@@ -36,12 +38,13 @@ export default function MangaPage(){
     <label className={label}>Time of day<select value={timeOfDay} onChange={e=>setTimeOfDay(e.target.value)} className={input}>{TIMES.map(x=><option key={x}>{x}</option>)}</select></label>
    </div>
    <h2 className="mt-5 text-sm font-semibold">Panels</h2>
-   {panels.map((p,i)=><div key={i} className="mt-2 grid grid-cols-[40px_1fr_1fr_100px_auto] items-center gap-2"><span className="font-mono text-xs text-monitor">{String(i+1).padStart(2,"0")}</span>
+   {panels.map((p,i)=><div key={i} className="mt-2 grid grid-cols-[40px_1fr_1fr_1fr_100px_auto] items-center gap-2"><span className="font-mono text-xs text-monitor">{String(i+1).padStart(2,"0")}</span>
     <select value={p.shot} onChange={e=>setPanel(i,{shot:e.target.value})} className={input}>{SHOTS.map(s=><option key={s}>{s}</option>)}</select>
     <select value={p.angle} onChange={e=>setPanel(i,{angle:e.target.value})} className={input}>{ANGLES.map(s=><option key={s} value={s}>{s} angle</option>)}</select>
+    <select value={p.pose} onChange={e=>setPanel(i,{pose:e.target.value})} className={input} aria-label="Mannequin pose">{POSES.map(s=><option key={s}>{s}</option>)}</select>
     <input type="number" value={p.yaw} onChange={e=>setPanel(i,{yaw:Number(e.target.value)})} className={input} aria-label="Turn in degrees" title="Camera turn around the character (degrees)"/>
     <button onClick={()=>setPanels(ps=>ps.filter((_,k)=>k!==i))} className="text-xs text-mist-500">remove</button></div>)}
-   <button onClick={()=>setPanels(ps=>[...ps,{shot:"medium",yaw:0,angle:"eye"}])} className="mt-2 text-xs text-monitor">+ add panel</button>
+   <button onClick={()=>setPanels(ps=>[...ps,{shot:"medium",yaw:0,angle:"eye",pose:"relaxed"}])} className="mt-2 text-xs text-monitor">+ add panel</button>
    <div className="mt-5 space-y-2 text-sm">
     {([["Compose the pages / strip",assemble,setAssemble],["Prepare layered Clip Studio Paint pages",clip,setClip],["Finish the pages in Krita",krita,setKrita]] as const).map(([t,v,set])=><label key={t} className="flex items-center gap-2"><input type="checkbox" checked={v} onChange={e=>set(e.target.checked)}/> {t}</label>)}
    </div>

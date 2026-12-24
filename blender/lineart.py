@@ -20,7 +20,8 @@ import numpy as np
 import npr_logic as N
 
 # line weights in pixels at 1280 px across, scaled with the image
-WEIGHT = {"BT_Ink_CastOuter": 3.0, "BT_Ink_CastInner": 1.6, "BT_Ink_Set": 2.0}
+WEIGHT = {"BT_Ink_CastOuter": 3.0, "BT_Ink_CastInner": 1.6, "BT_Ink_Set": 2.0, "BT_Ink_SetOuter": 2.9, "BT_Ink_SetDetail": 1.3}
+GUIDE = 1.7  # mannequin lines
 
 
 def _lineart_object(scene, name, collection, invert, contour, detail):
@@ -72,6 +73,23 @@ def setup(scene, cast_collections):
     return objs
 
 
+def setup_drawn(scene, guides):
+    """Line Art for panels whose characters are drawn by the artist: the place in two line weights
+    (bold outer contours, fine detail) and one object per mannequin collection in `guides`."""
+    empty = bpy.data.collections.get("BT_Cast") or bpy.data.collections.new("BT_Cast")
+    place = [_lineart_object(scene, "BT_Ink_SetOuter", empty, True, True, False),
+             _lineart_object(scene, "BT_Ink_SetDetail", empty, True, False, True)]
+    figures = []
+    for col in guides:
+        obj = _lineart_object(scene, "BT_Guide_" + col.name, col, False, True, False)
+        obj.modifiers["LineArt"].use_intersection = True
+        obj.modifiers["LineArt"].source_collection = col  # a new mannequin for every panel
+        figures.append(obj)
+    for o in place + figures:
+        o.hide_render = True
+    return place, figures
+
+
 def _strokes(obj, depsgraph):
     """[(N x 3 world points)] from the evaluated Line Art object."""
     ev = obj.evaluated_get(depsgraph)
@@ -99,19 +117,20 @@ def _strokes(obj, depsgraph):
     return out
 
 
-def draw(scene, cam, objs, mask=None, seed=7):
-    """Ink coverage (H x W, 0..1) of the Line Art strokes seen by `cam`, plus the cast silhouette."""
+def draw(scene, cam, objs, mask=None, seed=7, scale=1, extra=()):
+    """Ink coverage (H x W, 0..1) of the Line Art strokes seen by `cam`, plus the cast silhouette.
+    scale: draw at a multiple of the render size. extra: more world-space polylines (N x 3)."""
     depsgraph = bpy.context.evaluated_depsgraph_get()
     depsgraph.update()
-    W, H = scene.render.resolution_x, scene.render.resolution_y
+    W, H = scene.render.resolution_x * scale, scene.render.resolution_y * scale
     k = max(W, H) / 1280.0
     proj = np.array(cam.calc_matrix_camera(depsgraph, x=W, y=H), dtype=np.float64)
     view = np.array(cam.matrix_world.inverted(), dtype=np.float64)
     strokes = []
     rng = 0
-    for obj in objs:
-        base = WEIGHT.get(obj.name, 1.2) * k
-        for pts in _strokes(obj, depsgraph):
+    for name, lines in [(o.name, _strokes(o, depsgraph)) for o in objs] + [("extra", extra)]:
+        base = WEIGHT.get(name, GUIDE) * k * (0.7 if name == "extra" else 1.0)
+        for pts in lines:
             v = np.c_[pts, np.ones(len(pts))] @ view.T
             depth = -v[:, 2]
             if (depth <= 0.01).any():

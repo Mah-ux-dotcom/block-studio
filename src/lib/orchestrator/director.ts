@@ -195,7 +195,7 @@ export function direct(input:{prompt:string;mode:WorkspaceMode;allowed:Integrati
 
  // ---- steps: three finished productions
  //  roblox:        voices -> Blender-rendered animation per scene -> finished MP4; Roblox Studio cutscene per scene
- //  manga/manhwa:  Blender backgrounds per scene -> characters drawn in Krita -> page composer -> Krita pages + Clip Studio PSDs
+ //  manga/manhwa:  Blender backgrounds + mannequin guides per scene -> you draw the characters -> page composer -> Krita pages + Clip Studio PSDs
  //                 (Blender never makes a character here)
  //  custom:        characters, shots, voices
  const steps:StepInput[]=[];
@@ -225,15 +225,14 @@ export function direct(input:{prompt:string;mode:WorkspaceMode;allowed:Integrati
     cast.slice(0,3).forEach((_,t)=>shots.push({shot:"medium",target:t,yaw:t%2?-20:20}));
     if(cast.length)shots.push({shot:"close",target:0,yaw:10});
    }
-   steps.push({action:"scene.render",title:comic?"Make the backgrounds of scene "+(i+1)+" in Blender: "+sc.preset.replace("_"," "):"Shoot scene "+(i+1)+": "+sc.preset.replace("_"," ")+(cast.length?" with "+cast.map(c=>c.name).join(" & "):""),
+   steps.push({action:"scene.render",title:comic?"Make the backgrounds and mannequin guides of scene "+(i+1)+" in Blender: "+sc.preset.replace("_"," "):"Shoot scene "+(i+1)+": "+sc.preset.replace("_"," ")+(cast.length?" with "+cast.map(c=>c.name).join(" & "):""),
     params:{preset:sc.preset,timeOfDay:sc.timeOfDay,angles:cast.length?(comic?[]:[0]):[0,45,90],characters:cast.map(c=>({characterId:c.id,name:c.name})),shots}});
   });
  }
  if(comic&&scenes.length){
   if(characters.length&&has("blender")){
-   if(has("krita"))steps.push({action:"krita.characters",title:"Draw "+characters.map(c=>c.name).join(" & ")+" in Krita (AI drawing engine, one layer per character)",
-    params:{layout:mode,characters:characters.map(c=>({characterId:c.id,name:c.name}))}});
-   else notes.push("Krita is off, so the panels will have backgrounds and balloons but no characters: in manga and manhwa the characters are drawn in Krita, not made in Blender.");
+   if(has("krita"))steps.push({action:"krita.drawings",title:"Your turn: draw "+characters.map(c=>c.name).join(" & ")+" over the mannequins, save the files, then approve",params:{}});
+   else notes.push("Krita is off, so your drawings cannot be put into the pages: they will have backgrounds and balloons only.");
   }
   if(has("blender"))steps.push({action:"pages.compose",title:mode==="manhwa"?"Compose the manhwa strip in Blender (balloons + lettering)":"Compose manga pages in Blender (screentone, balloons, lettering)",params:{layout:mode}});
   else if(has("ffmpeg"))steps.push({action:"pages.assemble",title:mode==="manhwa"?"Assemble vertical strip":"Assemble manga pages",params:{layout:mode}});

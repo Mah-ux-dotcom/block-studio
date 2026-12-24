@@ -26,3 +26,9 @@ Use this if your Krita has no kritarunner.
    BlockTales integrations page (default: `<BlockTales>/data/krita-bridge`).
 3. Restart Krita → Settings → Configure Krita → Python Plugin Manager → enable **BlockTales Bridge** → restart Krita.
 4. Keep Krita open while a `krita.compose` step runs.
+
+## Your drawings (`kritarunner_drawings.py`)
+
+In manga and manhwa jobs you draw the characters in the job's `drawings/panel-NN.psd` files. When you approve the drawing
+step, Krita opens each file, hides the layers named `GUIDE ...` and exports the rest with transparency. Your files are
+only read, never saved.

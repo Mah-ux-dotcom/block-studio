@@ -7,6 +7,7 @@ import { getIntegrationDriver } from "./driverRegistry";
 import "../integrations/drivers";
 import { jobWorkspace, ensureDir } from "./workspace";
 import { actionById } from "../integrations/actions";
+import { WaitForUser } from "./waitForUser";
 import type { PlanStep, JobRecord } from "../types";
 
 export interface DriverContext {
@@ -70,6 +71,8 @@ export async function runApprovedJob(id:string,approveCurrentStep=false):Promise
   return updateJob(id,{status:"succeeded",progress:100,logs:[...final.logs,{at:new Date().toISOString(),level:"info",message:"All production steps completed."}]});
  }catch(e){
   const current=await getJob(id);
+  if(current&&current.status!=="cancelled"&&e instanceof WaitForUser)return updateJob(id,{status:"awaiting_step_approval",approvedSteps:(current.approvedSteps||[]).filter(i=>i!==current.currentStep),
+   logs:[...current.logs,{at:new Date().toISOString(),level:"warn",message:e.message}]});
   if(current&&current.status!=="cancelled")return updateJob(id,{status:"failed",error:e instanceof Error?e.message:"Production job failed.",logs:[...current.logs,{at:new Date().toISOString(),level:"error",message:e instanceof Error?e.message:"Production job failed."}]});
   throw e;
  }finally{

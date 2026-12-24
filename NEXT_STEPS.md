@@ -8,8 +8,8 @@ cd block-studio
 git pull            # main
 npm install
 npm run typecheck
-npm run test:unit   # expect 44 pass
-npm run test:python # expect 31 pass (needs Python on PATH; the PSD test needs numpy)
+npm run test:unit   # expect 56 pass
+npm run test:python # expect 48 pass (needs Python on PATH; the PSD test needs numpy)
 npm run build
 npm run dev         # open http://127.0.0.1:3000
 ```
@@ -31,36 +31,36 @@ npm run dev         # open http://127.0.0.1:3000
    - `.blend` opens in Blender with the rig; `.fbx` imports.
    - Note every `partial`/`failed` stage message.
 3. Repeat with skin = `mpfb` (uses a MakeHuman skin texture) and pose = `walking`.
-4. After section 3b: Manga page → place, 4 panels → tick pages + Clip Studio → approve. Open the handoff folder and follow IMPORT_GUIDE.md once in Clip Studio.
+4. Manga page (see section 3b for the drawing step) → place, 4 panels → tick pages + Clip Studio → approve. Open the handoff folder and follow IMPORT_GUIDE.md once in Clip Studio.
 5. Backgrounds → street / night → approve.
 6. Audio page → default script → approve. Listen to `dialogue.wav`; check the `.srt` lines up.
 7. Roblox story page with Studio open → approve. In Studio: folder `BlockTales_Scene1`, camera marker, dialogue values.
 8. Record 10 s of Studio (Win+Alt+R), then Audio page with that recording path → check `final.mp4`.
 9. Production desk, planner = built-in director, mode custom, quality draft. Paste the example from the prompt box (Mara and Kai in the school hallway, then the cafe). Check the plan lists 2 character builds, 2 location shoots, voices and the dialogue track; approve and look at the `shots` outputs.
-10. Same prompt in manga mode (after section 3b): the plan has backgrounds, drawn characters, pages and Clip Studio, and no character builds.
+10. Same prompt in manga mode (see section 3b): the plan has backgrounds with mannequin guides, your drawing step, pages and Clip Studio, and no character builds.
 11. **The three productions.** Production desk, built-in director, quality draft, the Mara and Kai prompt, once per mode:
     - **Roblox**: plan = voices, dialogue track, one Blender animation per scene, the finished cut, one Studio cutscene per scene. Check `final/blender/animation.mp4` (vertical 9:16, warm golden light, cuts about every 2 s, big word-by-word captions, smiles on happy lines; avatars walk in, you hear the Piper voices, not a tone; heads stay level; mouths move with the voices, subtitles in sync, a cut per line) and that `final/roblox/Scene1_hallway.luau` runs in Studio: folder `BlockTales_Scene1_hallway` with the set and two rigs, `BlockTalesActors_…` in ServerScriptService and `BlockTalesCamera_…` in StarterPlayerScripts. Press Play: they walk in, bubbles appear, the camera cuts. Record it if you want the Roblox-rendered cut.
-    - **Manga**: plan ends with pages.compose, krita.compose and handoff.prepare. Check `final/blender/page-01.png` (right-to-left; drawn characters over inked backgrounds with dot tone, focus lines behind close-ups; balloons pointing at the speakers), open `final/krita/page-01.kra` in Krita (balloons and lettering editable), open `final/clip-studio/page-01.psd` in Clip Studio (six layers, Characters on its own).
-    - **Manhwa**: the same with a colour vertical strip: drawn characters in colour over a soft-focus room.
+    - **Manga**: plan ends with pages.compose, krita.compose and handoff.prepare. Check `final/blender/page-01.png` (right-to-left; your characters over inked backgrounds with dot tone; balloons pointing at the speakers), open `final/krita/page-01.kra` in Krita (balloons and lettering editable), open `final/clip-studio/page-01.psd` in Clip Studio (six layers, Characters on its own).
+    - **Manhwa**: the same with a colour vertical strip: your characters over the coloured, lined place.
     - Krita: in `final/krita/page-01.kra` you should see the finishing layers (Glow, Light, Colour grade, Warm balance, Sharpen) between Colour and Lines; toggle them to compare. Roblox: `final/krita/cover.png` / `cover.kra`.
     - Clip Studio automation: record an Auto Action once (IMPORT_GUIDE.md, "Automatic finishing"), give it a shortcut, set *Open pages = yes* and the shortcut in Studios & integrations → Clip Studio Paint, run a manga job, and check that the pages open and the action runs on each.
     - In Blender, open `backgrounds/NN-*/scene.blend`: the `BT_Ink_*` Grease Pencil objects are the Line Art; they should draw in the viewport on your GPU and can be edited or baked.
     - Note render times on your PC: the animation uses EEVEE on your iGPU; if the log says it fell back to Cycles, report that.
 12. Optional: Production desk with Ollama running, planner = Ollama: “Render a street at dusk from two angles” → plan uses `scene.render`.
 
-## 3b. Drawn characters (needed for manga and manhwa)
-In manga and manhwa, Blender only makes the backgrounds. Krita draws the characters with an AI drawing engine, because
-neither Krita nor Clip Studio Paint can draw a figure by itself. Set it up once:
-1. Krita → Settings → Manage Resources → Open Resource Folder; install the **Krita AI Diffusion** plugin from its releases page (github.com/Acly/krita-ai-diffusion), restart Krita.
-2. Open its docker (Settings → Dockers → AI Image Generation) → Configure → Connection → *Local managed server* → install. Pick the backend its installer offers for your graphics and the **SD 1.5** workload. In the optional models tick the **Pose** control model. It downloads several GB.
-3. Put an anime SD 1.5 model (`.safetensors`) into the server's `models/checkpoints` folder. It sets your art style. The sample pages used `AAM_anylora_animemix.safetensors` from huggingface.co/Lykon/AAM_AnyLora_AnimeMix. Read a model's licence before you sell work made with it.
-4. Recommended, for speed and sharpness: `Hyper-SD15-8steps-CFG-lora.safetensors` (huggingface.co/ByteDance/Hyper-SD) in `models/loras`, and `RealESRGAN_x4plus_anime_6B.pth` in `models/upscale_models`. BlockTales finds both by name.
-5. Install the cutout tool (needs Python): `pip install "rembg[cpu,cli]"`. It downloads its anime model on first use.
-6. Start the server from the plugin and note its URL (usually http://127.0.0.1:8188).
-7. BlockTales → Studios & integrations → Krita: set Drawing engine URL, and Cutout tool to the full path of `rembg.exe` if it is not on PATH. The model fields can stay empty.
-8. Run a manhwa job (draft). The plan reads: backgrounds in Blender → draw the characters in Krita → pages → Krita finish → Clip Studio. The log gives seconds per figure. Then open `final/krita/panels/panel-01.kra` (every character on its own layer) and `final/clip-studio/page-01.psd` (a Characters layer above the background).
-
-Each character gets a reference sheet in `data/characters/sheets/<id>/`, which keeps them looking the same in every panel and every job. Delete a sheet to have the character redesigned. If a job stops, start it again: finished drawings are kept.
+## 3b. Drawing your characters (manga and manhwa)
+You draw the characters. No picture in a manga or manhwa job is made by an AI image model: backgrounds are 3D scenes
+built and inked by Blender, and mannequins are plain posed 3D figures.
+1. Run a manga or manhwa job. After the backgrounds, it stops at **Your turn: draw ...**. Leave it there as long as you like.
+2. Open `data/workspace/<job>/drawings/panel-01.psd` (and the others) in Clip Studio Paint or Krita. Layers:
+   - `GUIDE Background lines`: the place, light, with bold outer contours and fine detail lines
+   - `GUIDE Mannequin <name>`: one light, coloured figure per character, posed for the line, with the face's centre and eye lines
+   - `GUIDE Background colour`: hidden; turn it on to pick colours and see the light
+   - `Colour` and `Line art`: empty, yours. Add as many layers as you like. Only layers named GUIDE are left out.
+3. The files are twice the panel's size. Save over the PSD. From Clip Studio you can also export a transparent `panel-01.png`, or save `panel-01.kra` from Krita, in the same folder. The newest file wins. A `.clip` file cannot be read.
+4. Approve the step. Panels that are still empty are listed and the job waits again; approve a second time to leave them empty.
+5. Uncoloured line art is backed with paper white inside its outlines, so the background does not show through. Your own strokes are not changed. Fill open shapes on the Colour layer yourself.
+6. Poses: on the Manga page, choose one per panel (relaxed, talk, point, crossed, pockets, hips, think, shocked, walk, run). In one-prompt jobs they follow the dialogue.
 
 ## 4. Send back
 - Any failed stage text from the job logs or `character-stage-report.json`.

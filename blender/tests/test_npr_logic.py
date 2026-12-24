@@ -89,5 +89,16 @@ class NprTests(unittest.TestCase):
         self.assertGreater(red[0], red[2] * 2)
 
 
+class DrawnFigureTest(unittest.TestCase):
+    def test_line_art_covers_what_is_inside_it_and_nothing_outside(self):
+        a = N.np.zeros((80, 80), dtype=N.np.float32)
+        a[20:, 20:22] = a[20:, 58:60] = 1   # a figure cut off by the bottom edge
+        a[20:22, 20:38] = a[20:22, 40:60] = 1  # with a 2 px gap in its outline
+        inside = N.enclosed(a, gap=3)
+        self.assertTrue(inside[50, 40] and inside[79, 40])
+        self.assertFalse(inside[50, 8] or inside[8, 40] or inside[50, 72])
+        self.assertFalse(N.enclosed(N.np.zeros((20, 20), dtype=N.np.float32)).any())
+
+
 if __name__ == "__main__":
     unittest.main()

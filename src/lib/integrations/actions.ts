@@ -23,8 +23,8 @@ export const ACTIONS: ActionDefinition[] = [
    params:'{"characterId":"<uuid>","panels":[{"shot":"close|medium|wide","yaw":0,"angle":"eye|low|high"}]}',
    verified:"Run end to end through the app on Blender 5.3 (Freestyle + Cycles, Linux)" },
  { id:"scene.render", studio:"blender", title:"Build a location and shoot it", heavy:true, destructive:false,
-   summary:"Generate a furnished location (street with shopfronts, park, bedroom, living_room, kitchen, classroom, office, cafe, shop, hallway). Manga/manhwa: backgrounds only, with invisible marks where the drawn characters go. Otherwise: stand built characters in it (talking to each other when there are several), and render establishing angles plus wide/medium/close shots.",
-   params:'{"preset":"street|park|bedroom|living_room|kitchen|classroom|office|cafe|shop|hallway","timeOfDay":"day|dusk|night","angles":[0],"characters":[{"characterId":"<uuid>","name":"Mara"}],"shots":[{"shot":"wide|medium|close","target":0,"yaw":15,"angle":"eye|low|high"}],"style":"none (optional: keep the plain 3D look in manga/manhwa mode)"}',
+   summary:"Generate a furnished location (street with shopfronts, park, bedroom, living_room, kitchen, classroom, office, cafe, shop, hallway). Manga/manhwa: backgrounds with weighted line art, plus a drawing file per panel with a posed mannequin for every character the artist draws. Otherwise: stand built characters in it (talking to each other when there are several), and render establishing angles plus wide/medium/close shots.",
+   params:'{"preset":"street|park|bedroom|living_room|kitchen|classroom|office|cafe|shop|hallway","timeOfDay":"day|dusk|night","angles":[0],"characters":[{"characterId":"<uuid>","name":"Mara"}],"shots":[{"shot":"wide|medium|close","target":0,"yaw":15,"angle":"eye|low|high","poses":{"Mara":"relaxed|talk|point|crossed|pockets|hips|think|shocked|walk|run"}}],"style":"none (optional: keep the plain 3D look in manga/manhwa mode)"}',
    verified:"Run on Blender 5.3 (Cycles, Linux): all ten locations rendered; two built characters staged with wide/medium/close shots; manga ink and manhwa cel styles run through the app" },
  { id:"animation.render", studio:"blender", title:"Render a Roblox-style animated scene", heavy:true, destructive:false,
    summary:"Animate blocky R15-style avatars dressed from saved characters in a generated location: walk-in, idle, talking (mouth, head, gestures), listening, blinking, camera cuts per line (establishing, close-ups, two-shots, closing wide), timed to the voiced dialogue. Renders PNG frames; video.assemble cuts them into the finished MP4.",
@@ -53,10 +53,10 @@ export const ACTIONS: ActionDefinition[] = [
  { id:"krita.compose", studio:"krita", title:"Compose layered Krita document", heavy:true, destructive:false,
    summary:"Build one .kra per composed page (paint layers + Krita finishing layers + editable vector balloons + editable lettering) and Krita's own PNG render, headless with kritarunner or through the BlockTales Bridge plugin in a running Krita. Without composed pages: one .kra per panel.",
    params:'{}', verified:"Page building and the finishing pass (manhwa: brown line tint, glow, per-panel light, colour grade, warm balance, sharpen; manga: ink levels, sharpen) run headless with kritarunner on Krita 5.2.2 (Linux). Bridge-plugin path NOT run inside an open Krita window; Windows kritarunner NOT tested" },
- { id:"krita.characters", studio:"krita", title:"Draw the characters in Krita", heavy:true, destructive:false,
-   summary:"Manga/manhwa: draw every character of every panel in 2D with the drawing engine of the Krita AI Diffusion plugin (local ComfyUI with an anime model), posed to stand where the camera sees them and acting the panel's line, kept on model with a reference sheet per character; cut them out with rembg; and place them over Blender's backgrounds in Krita, one layer per character. Run after scene.render, before pages.compose.",
-   params:'{"layout":"manga|manhwa","characters":[{"characterId":"<uuid>","name":"Mara"}]}',
-   verified:"PENDING" },
+ { id:"krita.drawings", studio:"krita", title:"Bring in your drawings", heavy:true, destructive:false,
+   summary:"Manga/manhwa: pauses for the artist. scene.render leaves one layered PSD per panel in the job's drawings folder (light background line art, posed mannequins, empty Line art and Colour layers). The user draws the characters in Clip Studio Paint or Krita, saves, and approves this step; Krita exports only the user's layers for pages.compose. Run after scene.render, before pages.compose.",
+   params:'{}',
+   verified:"Waiting rules unit-tested. Import through Krita NOT run end to end yet; Clip Studio Paint NOT tested" },
  { id:"krita.cover", studio:"krita", title:"Make the video cover / thumbnail in Krita", heavy:true, destructive:false,
    summary:"Take a frame from the first close-up of the animation and finish it in Krita: glow, vignette, colour grade and sharpen layers, and a big outlined title (editable text). Writes cover.png and the layered cover.kra.",
    params:'{"title":"optional; default: the first line","aspect":"vertical|wide"}', verified:"Run headless with kritarunner on Krita 5.2.2 (Linux)" },
@@ -79,5 +79,5 @@ export const ACTIONS: ActionDefinition[] = [
 export const actionById=(id:string|undefined)=>ACTIONS.find(a=>a.id===id);
 export const actionsForStudios=(studios:IntegrationId[])=>ACTIONS.filter(a=>studios.includes(a.studio));
 
-/** Manga and manhwa characters are drawn (krita.characters); Blender may not make them there. */
+/** Manga and manhwa characters are drawn by the user; Blender may not make them there. */
 export function actionInMode(id:string,mode?:string){return !((mode==="manga"||mode==="manhwa")&&(id==="character.build"||id==="panels.render"));}

@@ -6,7 +6,7 @@ import { readIntegrationSettings } from "./settings";
 import { dataRoot, ensureDir, exists, readJson, writeJson } from "../jobs/workspace";
 import { runProcess, tail } from "./proc";
 import type { DriverContext } from "../jobs/worker";
-import { drawCharacters } from "./characterDrawing";
+import { importDrawings } from "./drawings";
 
 interface PanelEntry{index:number;lines:string|null;tone:string;flat:string;characters?:string}
 async function panelLayers(context:DriverContext){
@@ -79,7 +79,7 @@ async function clipHandoff(context:DriverContext){
   "3. File → Shortcut settings → Auto actions → give `Finish` a shortcut, e.g. Ctrl+Shift+F9.",
   "4. In BlockTales, Studios & integrations → Clip Studio Paint: set Open pages = yes and Auto Action shortcut = Ctrl+Shift+F9.",
   "Next jobs open the pages in Clip Studio and press the shortcut once per page. Save each page yourself (.clip) after checking it.","",
-  "## Per panel (folder panel-NN)","`1-tone.png` and `2-lines.png` are the background; `3-characters.png` is the drawn characters on transparency, so they can be moved or repainted without touching the background.","1. File → Import → Image… → `1-tone.png`. Set the layer's Expression colour to Gray; use it as the tone base.",
+  "## Per panel (folder panel-NN)","`1-tone.png` and `2-lines.png` are the background; `3-characters.png` is your own drawing on transparency, above the background.","1. File → Import → Image… → `1-tone.png`. Set the layer's Expression colour to Gray; use it as the tone base.",
   "2. File → Import → Image… → `2-lines.png` (transparent). Keep it above the tone layer; set blending to Multiply.",
   "3. Group the two layers, then position and scale the group inside your panel border (Frame Border tools).",
   "4. Ink over the line layer on a NEW layer; never paint on the imported layers so they can be re-rendered.","",
@@ -242,8 +242,8 @@ async function kritaCover(context:DriverContext){
  await context.log("Krita cover: frame "+pick.frame+", title \""+title+"\", layers "+res.cover.layers.join(", ")+".");
 }
 registerIntegrationDriver("krita",{async execute(context){
- if(context.step.action==="krita.characters")return drawCharacters(context,runKrita);
+ if(context.step.action==="krita.drawings")return importDrawings(context,runKrita);
  if(context.step.action==="krita.compose")return kritaCompose(context);
  if(context.step.action==="krita.cover")return kritaCover(context);
- throw new Error("Krita step has no supported action. Supported: krita.characters, krita.compose, krita.cover.");
+ throw new Error("Krita step has no supported action. Supported: krita.drawings, krita.compose, krita.cover.");
 }});

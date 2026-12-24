@@ -87,8 +87,8 @@ test("plan validation rejects invented actions and disabled studios, forces appr
  assert.equal(build.requiresApproval,true);assert.equal(build.studio,"blender");
  assert.equal(pages.requiresApproval,false);
  assert.throws(()=>validateSteps([],["blender"]),/no steps/);
- assert.throws(()=>validateSteps([{action:"character.build"}],["blender"],"manga"),/krita\.characters draws the characters/);
- assert.throws(()=>validateSteps([{action:"panels.render"}],["blender"],"manhwa"),/krita\.characters draws the characters/);
+ assert.throws(()=>validateSteps([{action:"character.build"}],["blender"],"manga"),/you draw the characters/);
+ assert.throws(()=>validateSteps([{action:"panels.render"}],["blender"],"manhwa"),/you draw the characters/);
  assert.equal(validateSteps([{action:"character.build"}],["blender"],"custom").length,1);
 });
 

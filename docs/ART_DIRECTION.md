@@ -53,3 +53,10 @@ Presets live in `src/lib/characters/artDirections.json` (prompt words, ink, ligh
 | `solo` | `true` hides everyone else |
 | `face` | extra MPFB face units, e.g. `{"units": {"mouth-open": 0.3}}` |
 | `cast` | the same fields for other characters by name |
+
+## What it costs on a small computer
+
+Measured with the draft setting on a 4-core processor with 16 GB of memory and no graphics card (Linux, not Windows):
+75 to 190 seconds for each redrawn panel, about 20 to 25 minutes for nine panels with staging and page layout.
+Larger SDXL models were not used: they need more than 16 GB here (NEXT_STEPS.md lists the models to install).
+Windows 11 with integrated graphics has not been tried yet.

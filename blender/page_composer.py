@@ -102,6 +102,10 @@ def ellipse_points(cx, cy, rx, ry, n=72):
     return [(cx + rx * math.cos(2 * math.pi * k / n), cy + ry * math.sin(2 * math.pi * k / n)) for k in range(n)]
 
 
+def rect_points(cx, cy, rx, ry):
+    return [(cx - rx, cy + ry), (cx + rx, cy + ry), (cx + rx, cy - ry), (cx - rx, cy - ry)]
+
+
 def grow(points, cx, cy, d):
     """Points pushed outward from (cx, cy) by d pixels (outline shapes)."""
     import math
@@ -320,14 +324,21 @@ def compose_page(cfg, page, n, out, font):
                 mouth = P.image_to_panel(hd.get("mouthX", hd["x"]), hd.get("mouthY", hd["y"]), crop, (x, y, w, h))
         if head and not (x <= head[0] <= x + w and y <= head[1] <= y + h):
             head = mouth = None  # cropped out of the panel
-        b = P.balloon((x, y, w, h), line["text"], mouth, head, font_px=font_px,
-                      max_chars=14 if mode == "manga" else 20, upper=(mode == "manga"))
+        if P.is_narrator(line.get("speaker")):
+            b = P.caption((x, y, w, h), line["text"], font_px=font_px, upper=(mode == "manga"))
+        else:
+            b = P.balloon((x, y, w, h), line["text"], mouth, head, font_px=font_px,
+                          max_chars=14 if mode == "manga" else 20, upper=(mode == "manga"))
         b["speaker"] = line.get("speaker")
         b["panel"] = slot["index"]
         layout["balloons"].append(b)
-        pts = ellipse_points(b["cx"], b["cy"], b["rx"], b["ry"])
         outline = 4
-        polygon(f"BalloonLine{k}", grow(pts, b["cx"], b["cy"], outline), 0.04, black, balloons)
+        if b.get("kind") == "caption":
+            pts, ring = (rect_points(b["cx"], b["cy"], b["rx"] + d_, b["ry"] + d_) for d_ in (0, outline))
+        else:
+            pts = ellipse_points(b["cx"], b["cy"], b["rx"], b["ry"])
+            ring = grow(pts, b["cx"], b["cy"], outline)
+        polygon(f"BalloonLine{k}", ring, 0.04, black, balloons)
         polygon(f"Balloon{k}", pts, 0.06, white, balloons)
         if b["tail"]:
             t = b["tail"]

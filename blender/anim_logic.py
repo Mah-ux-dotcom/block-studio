@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import math
 import random
+import re
 
 INTRO_SECONDS = 3.0
 OUTRO_SECONDS = 2.0
@@ -97,6 +98,13 @@ def avatar_look(spec: dict) -> dict:
     return look
 
 
+NARRATORS = {"narrator", "narration", "voiceover", "voice over"}
+
+
+def is_narrator(speaker):
+    return str(speaker or "").strip().lower() in NARRATORS
+
+
 def plan_beats(lines, cast, intro=INTRO_SECONDS, outro=OUTRO_SECONDS, seed=3, max_shot=None):
     """Beats on the video clock. Each beat: start, end, shot, subject, speaker, text.
 
@@ -107,7 +115,9 @@ def plan_beats(lines, cast, intro=INTRO_SECONDS, outro=OUTRO_SECONDS, seed=3, ma
     rng = random.Random(seed)
     names = [c for c in cast]
     beats = [{"start": 0.0, "end": intro, "shot": "establishing", "subject": None, "speaker": None, "text": ""}]
-    t = intro
+    if lines and is_narrator(lines[0].get("speaker")):
+        beats = []  # an opening voice-over: its establishing shot runs from the first frame
+    t = intro if beats else 0.0
     previous = None
     for i, line in enumerate(lines):
         start = intro + float(line["start"])
@@ -116,11 +126,19 @@ def plan_beats(lines, cast, intro=INTRO_SECONDS, outro=OUTRO_SECONDS, seed=3, ma
         nxt = intro + float(lines[i + 1]["start"]) if i + 1 < len(lines) else end + 0.4
         speaker = line.get("speaker")
         subject = names.index(speaker) if speaker in names else 0
-        if len(names) > 1 and (i % 3 == 2 or (previous is not None and previous != speaker and end - start > 3.5)):
+        if is_narrator(speaker):
+            # voice-over: nobody talks, so show the place first, then one character after another
+            subject = i % len(names) if names else 0
+            # (the last line stays close: the closing wide follows it anyway)
+            two = len(names) > 1 and i + 1 < len(lines)
+            shot = "establishing" if i == 0 else ("two_shot" if two else "close")
+        elif len(names) > 1 and (i % 3 == 2 or (previous is not None and previous != speaker and end - start > 3.5)):
             shot = "two_shot"
         else:
             shot = "close"
-        beats.append({"start": max(t, start - 0.15), "end": nxt, "shot": shot, "subject": subject,
+        if shot == "two_shot" and beats and beats[-1]["shot"] == "two_shot":
+            shot = "close"  # never the same framing twice in a row
+        beats.append({"start": max(t, start - 0.15) if beats else 0.0, "end": nxt, "shot": shot, "subject": subject,
                       "speaker": subject if speaker in names else None, "text": line.get("text", ""),
                       "speech": (start, end),
                       "angle": rng.choice((-1, 1)) * rng.uniform(8, 18)})
@@ -131,6 +149,14 @@ def plan_beats(lines, cast, intro=INTRO_SECONDS, outro=OUTRO_SECONDS, seed=3, ma
     last = beats[-1]["end"]
     beats.append({"start": last, "end": last + outro, "shot": "wide", "subject": None, "speaker": None, "text": ""})
     return beats
+
+
+def walk_in_end(lines, intro):
+    """When the cast should have arrived: the end of the intro, or of an opening voice-over
+    (which starts almost at once and plays over the walk-in), at most 4.5 s in."""
+    if lines and is_narrator(lines[0].get("speaker")):
+        return max(intro, min(4.5, intro + float(lines[0]["end"])))
+    return intro
 
 
 def split_long_beats(beats, cast_size, max_shot=2.6):
@@ -191,9 +217,12 @@ def mood(text):
     sad words frown."""
     t = (text or "").lower()
     smile, brows = 0.15, 0.0
-    if any(w in t for w in HAPPY) or t.rstrip().endswith("!"):
+    def says(words):  # whole words: "school" is not "cool"
+        return any(re.search(r"\b" + re.escape(w) + r"\b", t) for w in words)
+
+    if says(HAPPY) or t.rstrip().endswith("!"):
         smile, brows = 0.85, 0.3
-    if any(w in t for w in SAD):
+    if says(SAD):
         smile, brows = -0.7, -0.4
     if t.rstrip().endswith("?"):
         brows = max(brows, 0.65)

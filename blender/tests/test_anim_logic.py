@@ -53,6 +53,27 @@ class AnimLogicTest(unittest.TestCase):
         self.assertGreater(closed, 10)
         self.assertLess(closed, 60)
 
+    def test_two_shots_never_repeat(self):
+        lines = [{"speaker": s, "text": "x", "start": i * 2.0, "end": i * 2.0 + 1.5}
+                 for i, s in enumerate(["Narrator", "Narrator", "Mara", "Kai", "Narrator", "Mara", "Kai", "Narrator"])]
+        shots = [b["shot"] for b in A.plan_beats(lines, ["Kai", "Mara"], intro=0.3)]
+        self.assertFalse(any(a == b == "two_shot" for a, b in zip(shots, shots[1:])))
+        self.assertGreaterEqual(shots.count("two_shot"), 2)
+
+    def test_mood_matches_whole_words(self):
+        self.assertEqual(A.mood("Reds rule the school."), A.mood("Reds rule the town."))
+        self.assertGreater(A.mood("That is cool.")[0], 0.5)
+
+    def test_opening_voice_over_plays_over_the_walk_in(self):
+        lines = [{"speaker": "Narrator", "text": "In this world, color is rank.", "start": 0.0, "end": 4.0},
+                 {"speaker": "Narrator", "text": "Grey serves.", "start": 4.4, "end": 6.0}]
+        beats = A.plan_beats(lines, ["Mara", "Kai"], intro=0.3)
+        self.assertEqual([b["shot"] for b in beats], ["establishing", "close", "wide"])
+        self.assertTrue(all(b["speaker"] is None for b in beats))
+        self.assertEqual(beats[0]["start"], 0.0)  # one unbroken opening shot
+        self.assertAlmostEqual(A.walk_in_end(lines, 0.3), 4.3)
+        self.assertEqual(A.walk_in_end(LINES, 3.0), 3.0)
+
     def test_unknown_speaker_is_not_attributed(self):
         beats = A.plan_beats([{"speaker": "Narrator", "text": "Later.", "start": 0, "end": 1}], ["Mara"])
         self.assertIsNone(beats[1]["speaker"])

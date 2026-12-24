@@ -5,6 +5,7 @@ import { readIntegrationSettings } from "./settings";
 import { runProcess, tail } from "./proc";
 import { dataRoot, ensureDir, exists, readJson, writeJson } from "../jobs/workspace";
 import type { DriverContext } from "../jobs/worker";
+import { isNarrator } from "../script";
 import { estimateTimeline, sliceTimeline, type ClipInfo, type Cue } from "./animationPlan";
 
 const script=(name:string)=>path.resolve(process.cwd(),"blender",name);
@@ -182,9 +183,11 @@ async function renderAnimation(context:DriverContext){
  const vertical=p.aspect!=="wide";
  const draft=context.job.plan.quality==="draft";
  const fps=Math.min(60,Math.max(12,Number(p.fps)||(draft?24:30)));
+ // a voice-over opening starts at once, over the walk-in, like short-form story videos
+ const opensNarrated=!!slice&&isNarrator(slice.cues[0].speaker);
  const config={location,timeOfDay:p.timeOfDay||"day",quality:context.job.plan.quality,fps,vertical,
   width:Number(p.width)||(vertical?(draft?432:1080):(draft?640:1920)),height:Number(p.height)||(vertical?(draft?768:1920):(draft?360:1080)),
-  engine:p.engine||"auto",seed:Number(p.seed)||7,characters,lines:slice?.cues||[],intro:Number(p.intro??3),outro:Number(p.outro??2)};
+  engine:p.engine||"auto",seed:Number(p.seed)||7,characters,lines:slice?.cues||[],intro:Number(p.intro??(opensNarrated?0.3:3)),outro:Number(p.outro??2)};
  const out=await ensureDir(path.join(context.workspace,"animation",String(context.stepIndex+1).padStart(2,"0")+"-"+location));
  const cfgPath=path.join(out,"anim.json");await writeJson(cfgPath,config);
  await context.log("Animating "+characters.map(c=>c.name).join(" & ")+" in the "+location.replace("_"," ")+" ("+config.lines.length+" line(s), "+fps+" fps, "+config.width+"x"+config.height+").");

@@ -137,6 +137,23 @@ def image_to_panel(px, py, crop, rect):
     return x + fx * w, y + (1 - fy) * h
 
 
+def is_narrator(speaker):
+    return str(speaker or "").strip().lower() in {"narrator", "narration", "voiceover", "voice over"}
+
+
+def caption(rect, text, font_px=34, max_chars=26, upper=False):
+    """Narration box in the panel's top-left corner. Same fields as balloon() plus kind
+    "caption": a rectangle of half-size rx, ry, never a tail."""
+    x, y, w, h = rect
+    pad = max(18, font_px * 0.6)
+    fit = max(8, int((w - 2 * pad - font_px * 1.4) / (font_px * 0.62)))
+    lines = wrap(text.upper() if upper else text, min(max_chars, fit))
+    rx = min(w / 2 - pad, max(len(s) for s in lines) * font_px * 0.62 / 2 + font_px * 0.7)
+    ry = len(lines) * font_px * 1.22 / 2 + font_px * 0.5
+    return {"kind": "caption", "cx": x + pad + rx, "cy": y + pad + ry, "rx": rx, "ry": ry,
+            "lines": lines, "fontPx": font_px, "tail": None}
+
+
 def balloon(rect, text, mouth=None, head=None, font_px=34, max_chars=16, upper=False):
     """Ellipse balloon near the top of the panel, above the speaker, with a tail toward the mouth.
 

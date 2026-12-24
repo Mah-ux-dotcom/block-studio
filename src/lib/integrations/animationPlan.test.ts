@@ -67,3 +67,10 @@ test("glow grade sits between concat and the captions",()=>{
  assert.match(g,/\[vl\]subtitles=video\.ass\[vout\]/);
  assert.doesNotMatch(muxGraph([{length:2,audioOffset:0,audio:null}],null,null),/gblur/);
 });
+
+test("small renders are enlarged before the captions are burned in",()=>{
+ const clip={length:2,audioOffset:0,audio:null};
+ const g=muxGraph([clip],null,"video.ass",{upscale:{w:1080,h:1920}});
+ assert.ok(g.indexOf("scale=1080:1920")>=0&&g.indexOf("scale=1080:1920")<g.indexOf("subtitles="));
+ assert.ok(!muxGraph([clip],null,null).includes("scale="));
+});

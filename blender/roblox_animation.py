@@ -269,6 +269,8 @@ def entrance(mark, cam_pos, side, bounds):
     across = Vector((-view.y, view.x, 0))
     candidates = [across * side * 2.6, across * side * 1.8 + view * 1.5, view * 3.5 + across * side * 0.4,
                   view * 2.2, across * -side * 2.6, view * 1.2]
+    # narrow places (hallways): straight along the view or slightly across, as far as there is room
+    candidates += [view * d + across * side * dx for d in (5.0, 4.0, 3.0, 2.0, 1.5) for dx in (0.0, -0.3, 0.3, -0.6, 0.6)]
     for off in candidates:
         p = mark + off
         path_ok = all(standable(mark.x + off.x * k / 6, mark.y + off.y * k / 6, bounds, 0.3) for k in range(1, 7))
@@ -287,10 +289,11 @@ def pose_character(rig, face, t, idx, beats, walk, mark, facing_end, partner, fp
     """Set the pose for time t (seconds) and keyframe it on the current frame."""
     pb = rig.pose.bones
     start, arrive = walk["start"], walk["t1"]
-    walking = t < arrive
-    k = ease(t / arrive) if arrive > 0 else 1.0
-    pos = start.lerp(mark, k)
     dirv = (mark - start)
+    moves = dirv.length > 0.2  # nowhere to come from: already standing there
+    walking = t < arrive and moves
+    k = ease(t / arrive) if arrive > 0 and moves else 1.0
+    pos = start.lerp(mark, k)
     walk_facing = math.degrees(math.atan2(dirv.x, -dirv.y)) if dirv.length > 1e-3 else facing_end
     turn = ease((t - arrive) / 0.5)
     facing = walk_facing + ((facing_end - walk_facing + 180) % 360 - 180) * (turn if not walking else 0.0)
@@ -387,7 +390,9 @@ def _shot_camera(beat, marks, heads, loc, bounds):
             base = centre + Vector((rel.x * math.cos(a) - rel.y * math.sin(a), rel.x * math.sin(a) + rel.y * math.cos(a), rel.z))
         target = centre + Vector((0, 0, -0.3))
         start = clamp(base)
-        return start, clamp(start.lerp(target, 0.08)), target, loc.camera.get("lens", 24)
+        # an opening voice-over holds this shot for seconds: push in much further
+        push = 0.4 if beat.get("speech") else 0.08
+        return start, clamp(start.lerp(target, push)), target, loc.camera.get("lens", 24)
     if beat["shot"] == "two_shot" or len(heads) < 2:
         cam_dir = (Vector(loc.camera.get("pos", (0, -8, 1.7))) - centre)
         cam_dir.z = 0
@@ -423,9 +428,33 @@ def key_camera(cam, frame, pos, target, lens):
 
 
 # ---------------------------------------------------------------- render setup
+def software_gpu():
+    """True when OpenGL/Vulkan is emulated on the CPU (no real GPU): EEVEE is then slower than
+    Cycles and its light probes come out wrong."""
+    try:
+        import gpu
+        if bpy.app.background and hasattr(gpu, "init"):
+            gpu.init()
+        name = (gpu.platform.renderer_get() + " " + gpu.platform.vendor_get()).lower()
+        return any(w in name for w in ("llvmpipe", "softpipe", "swiftshader", "lavapipe", "software"))
+    except Exception:
+        return False
+
+
+def fast_cycles(scene):
+    """Draft settings for CPU rendering: few samples, short light paths, fast denoiser."""
+    c = scene.cycles
+    c.samples = 4
+    c.max_bounces, c.diffuse_bounces, c.glossy_bounces, c.transmission_bounces = 3, 2, 1, 1
+    c.caustics_reflective = c.caustics_refractive = False
+    c.denoising_prefilter = "FAST"
+    if hasattr(c, "denoising_quality"):
+        c.denoising_quality = "FAST"
+
+
 def choose_engine(scene, wanted, quality):
     samples = {"draft": 8, "standard": 24, "high": 64, "maximum": 128}.get(quality, 24)
-    if wanted in ("auto", "eevee"):
+    if wanted == "eevee" or (wanted == "auto" and not software_gpu()):
         for engine in ("BLENDER_EEVEE_NEXT", "BLENDER_EEVEE"):
             try:
                 scene.render.engine = engine
@@ -437,6 +466,9 @@ def choose_engine(scene, wanted, quality):
     scene.cycles.device = "CPU"
     scene.cycles.samples = samples
     scene.cycles.use_denoising = True
+    scene.render.use_persistent_data = True  # the set does not change between frames
+    if quality == "draft":
+        fast_cycles(scene)
     return "CYCLES"
 
 
@@ -499,8 +531,11 @@ def main():
             x, y, facing = layout[i]
             mark = Vector((x, y, SB.floor_height(x, y)))
             start = entrance(mark, cam_pos, -1 if i % 2 == 0 else 1, bounds)
+            # arrive when the intro (or opening voice-over) ends, but never slower than a stroll
+            t1 = max(0.8, A.walk_in_end(cfg.get("lines", []) or [], intro) - 0.6 - 0.3 * i)
+            t1 = max(0.8, min(t1, (mark - start).length / 0.9))
             cast.append({"rig": rig, "face": face, "mark": mark, "facing": facing, "look": look,
-                         "walk": {"start": start, "t1": max(0.8, intro - 0.6 - 0.3 * i)}})
+                         "walk": {"start": start, "t1": t1}})
         heads = [c["mark"] + Vector((0, 0, (A.JOINTS["Head"][2] + 0.6) * U)) for c in cast]
         # acting, keyed per frame
         step = max(1, int(cfg.get("frameStep", 1)))
@@ -565,6 +600,7 @@ def main():
                 report["warnings"].append(f"{engine} could not render here ({exc}); rendered with Cycles instead.")
                 engine = choose_engine(scene, "cycles", cfg.get("quality", "standard"))
                 bpy.ops.render.render(animation=True)
+        report["walks"] = [round((c["mark"] - c["walk"]["start"]).length, 2) for c in cast]
         report.update({"status": "succeeded", "engine": engine, "fps": fps, "frames": frames, "duration": total,
                        "audioOffset": intro, "framesDir": str(frames_dir), "framePattern": "frame_%04d.png",
                        "blend": str(out / "animation.blend"), "location": preset, "timeOfDay": tod, "shots": shots,

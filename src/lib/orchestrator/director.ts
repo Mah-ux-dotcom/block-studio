@@ -10,6 +10,7 @@
  */
 import { characterTags } from "../integrations/comfyPlan";
 import { parseCharacterSpec, type CharacterSpec } from "../characters/characterSpec";
+import { isNarrator } from "../script";
 import type { IntegrationId, WorkspaceMode } from "../types";
 import type { StepInput } from "./planner";
 
@@ -140,6 +141,7 @@ export function direct(input:{prompt:string;mode:WorkspaceMode;allowed:Integrati
  }
  const dialogue=findDialogue(prompt,[]).filter(l=>!NOT_NAMES.has(l.speaker));
  for(const l of dialogue){
+  if(isNarrator(l.speaker))continue; // heard, never seen
   if(characters.some(c=>c.name.toLowerCase()===l.speaker.toLowerCase()))continue;
   if(characters.length>=6)break;
   const spec=parseCharacterSpec("a person",undefined);spec.name=l.speaker;
@@ -171,12 +173,12 @@ export function direct(input:{prompt:string;mode:WorkspaceMode;allowed:Integrati
   for(const c of characters)if(new RegExp("\\b"+c.name+"\\b","i").test(sent.replace(QUOTE," "))&&!scene.characters.includes(c.name))scene.characters.push(c.name);
  }
  // dialogue belongs to the scene it is written in (lines before the first place go to the first scene)
- for(const l of findDialogue(prompt,characters.map(c=>c.name))){
+ for(const l of findDialogue(prompt,[...characters.map(c=>c.name),"Narrator","Narration","Voiceover"])){
   if(!scenes.length)break;
   let k=0;for(let i=0;i<starts.length;i++)if(starts[i]<=l.at)k=i;
   const sc=scenes[k];const sp=byName(l.speaker)?.name||l.speaker;
   sc.lines.push({speaker:sp,text:l.text});
-  if(!sc.characters.includes(sp))sc.characters.push(sp);
+  if(!isNarrator(sp)&&!sc.characters.includes(sp))sc.characters.push(sp);
  }
  // text before the first location (introductions, opening lines) belongs to the first scene
  if(scenes.length){
@@ -211,9 +213,14 @@ export function direct(input:{prompt:string;mode:WorkspaceMode;allowed:Integrati
   scenes.forEach((sc,i)=>{
    const cast=castOf(sc);
    const shots:{shot:string;target:number|null;yaw:number;angle?:string;line?:{speaker:string;text:string}}[]=[];
-   if(cast.length)shots.push({shot:"wide",target:null,yaw:0});
+   // an opening narration goes on the establishing panel; later narration gets its own caption panel
+   const opening=sc.lines[0]&&isNarrator(sc.lines[0].speaker)?sc.lines[0]:undefined;
+   if(cast.length)shots.push({shot:"wide",target:null,yaw:0,...(opening?{line:opening}:{})});
    if(sc.lines.length){
-    sc.lines.slice(0,12).forEach((l,k)=>{const t=Math.max(0,cast.findIndex(c=>c.name===l.speaker));shots.push({shot:k%3===2?"medium":"close",target:t,yaw:k%2?-15:15,line:l});});
+    sc.lines.slice(0,12).forEach((l,k)=>{
+     if(l===opening&&cast.length)return;
+     if(isNarrator(l.speaker)){shots.push({shot:"medium",target:cast.length?k%cast.length:null,yaw:k%2?-20:20,line:l});return;}
+     const t=Math.max(0,cast.findIndex(c=>c.name===l.speaker));shots.push({shot:k%3===2?"medium":"close",target:t,yaw:k%2?-15:15,line:l});});
    }else{
     cast.slice(0,3).forEach((_,t)=>shots.push({shot:"medium",target:t,yaw:t%2?-20:20}));
     if(cast.length)shots.push({shot:"close",target:0,yaw:10});
@@ -235,7 +242,7 @@ export function direct(input:{prompt:string;mode:WorkspaceMode;allowed:Integrati
   if(has("clipStudioPaint"))steps.push({action:"handoff.prepare",title:"Prepare Clip Studio Paint pages (layered PSD)",params:{launch:false}});
  }
  if(allLines.length&&has("piper")){
-  steps.push({action:"tts.lines",title:"Voice "+allLines.length+" line(s) with Piper",params:{lines:allLines}});
+  steps.push({action:"tts.lines",title:"Voice "+allLines.length+" line(s) with Piper",params:{lines:allLines,genders:Object.fromEntries(characters.map(c=>[c.name,[...newCharacters,...input.saved].find(s=>s.id===c.id)?.gender||""]))}});
   if(has("ffmpeg"))steps.push({action:"audio.assemble",title:"Assemble dialogue track and subtitles",params:{gapSeconds:0.4}});
  }else if(allLines.length&&!comic)notes.push("Dialogue found but Piper is not enabled for this mode, so no voices are planned.");
  if(roblox&&scenes.length){

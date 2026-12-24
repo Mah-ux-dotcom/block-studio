@@ -55,6 +55,10 @@ def balloons_svg(page, dpi):
             # tail first, then the ellipse over its base: one clean outline
             parts.append('<path d="M %.1f %.1f L %.1f %.1f L %.1f %.1f Z" fill="#ffffff" stroke="#000000" stroke-width="4" stroke-linejoin="round"/>'
                          % (x1, y1, tx, ty, x2, y2))
+        if b.get("kind") == "caption":  # narration: a square box
+            parts.append('<rect x="%.1f" y="%.1f" width="%.1f" height="%.1f" fill="#ffffff" stroke="#000000" stroke-width="4"/>'
+                         % (b["cx"] - b["rx"], b["cy"] - b["ry"], b["rx"] * 2, b["ry"] * 2))
+            continue
         parts.append('<ellipse cx="%.1f" cy="%.1f" rx="%.1f" ry="%.1f" fill="#ffffff" stroke="#000000" stroke-width="4"/>'
                      % (b["cx"], b["cy"], b["rx"], b["ry"]))
     return _svg(page, dpi, "".join(parts))

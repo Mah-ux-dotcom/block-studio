@@ -14,6 +14,7 @@
  *
  * NOT RUN IN ROBLOX STUDIO: only generated, unit-tested and compiled with luau-compile.
  */
+import { isNarrator } from "../script";
 import { luauString } from "./luau";
 import type { Cue } from "./animationPlan";
 
@@ -52,15 +53,21 @@ export function robloxLook(spec: Record<string, unknown> = {}): Look {
 // ---- beats (same rules as blender/anim_logic.plan_beats)
 export interface Beat { start: number; end: number; shot: "establishing" | "close" | "two_shot" | "wide"; subject: number | null; speaker: number | null; text: string; speech?: [number, number]; }
 export function planBeats(cues: Cue[], cast: string[], intro = 3, outro = 2): Beat[] {
- const beats: Beat[] = [{ start: 0, end: intro, shot: "establishing", subject: null, speaker: null, text: "" }];
- let t = intro; let previous: string | null = null;
+ // an opening voice-over: its establishing shot runs from the first frame
+ const opensNarrated = cues.length > 0 && isNarrator(cues[0].speaker);
+ const beats: Beat[] = opensNarrated ? [] : [{ start: 0, end: intro, shot: "establishing", subject: null, speaker: null, text: "" }];
+ let t = opensNarrated ? 0 : intro; let previous: string | null = null;
  cues.forEach((c, i) => {
   const start = intro + c.start, end = intro + c.end;
   const next = i + 1 < cues.length ? intro + cues[i + 1].start : end + 0.4;
   const known = cast.indexOf(c.speaker);
-  const subject = Math.max(0, known);
-  const shot = cast.length > 1 && (i % 3 === 2 || (previous !== null && previous !== c.speaker && end - start > 3.5)) ? "two_shot" : "close";
-  beats.push({ start: Math.max(t, start - 0.15), end: next, shot, subject, speaker: known >= 0 ? known : null, text: c.text, speech: [start, end] });
+  const narrated = isNarrator(c.speaker);
+  const subject = narrated ? i % Math.max(1, cast.length) : Math.max(0, known);
+  const planned = narrated ? (i === 0 ? "establishing" : cast.length > 1 && i + 1 < cues.length ? "two_shot" : "close")
+   : cast.length > 1 && (i % 3 === 2 || (previous !== null && previous !== c.speaker && end - start > 3.5)) ? "two_shot" : "close";
+  // never the same two-shot twice in a row
+  const shot = planned === "two_shot" && beats.length && beats[beats.length - 1].shot === "two_shot" ? "close" : planned;
+  beats.push({ start: beats.length ? Math.max(t, start - 0.15) : 0, end: next, shot, subject, speaker: known >= 0 ? known : null, text: c.text, speech: [start, end] });
   t = next; previous = c.speaker;
  });
  const last = beats[beats.length - 1].end;

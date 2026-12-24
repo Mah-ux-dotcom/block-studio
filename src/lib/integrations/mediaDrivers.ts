@@ -3,6 +3,7 @@ import path from "node:path";
 import { registerIntegrationDriver } from "../jobs/driverRegistry";
 import { readIntegrationSettings } from "./settings";
 import { runProcess, tail } from "./proc";
+import { isNarrator } from "../script";
 import { ensureDir, exists, readJson, writeJson } from "../jobs/workspace";
 import type { DriverContext } from "../jobs/worker";
 import { editDecision, muxGraph, toAss, wordCaptions, type ClipInfo, type Cue } from "./animationPlan";
@@ -39,12 +40,16 @@ async function synthesise(context:DriverContext){
  const exe=settings.piper.executablePath||"piper";
  const defaultVoice=settings.piper.options?.voiceModel||"";
  const voices=(p.voices&&typeof p.voices==="object"?p.voices:{}) as Record<string,string>;
+ const genders=(p.genders&&typeof p.genders==="object"?p.genders:{}) as Record<string,string>;
+ const opt=settings.piper.options||{};
+ // narrator, female and male voices are optional; anything unset uses the default voice
+ const cast=(speaker:string)=>isNarrator(speaker)?opt.narratorVoice:genders[speaker]==="female"?opt.femaleVoice:genders[speaker]==="male"?opt.maleVoice:"";
  const lengthScale=Math.min(2,Math.max(0.5,Number(p.lengthScale)||1));
  const out=await ensureDir(path.join(context.workspace,"audio"));
  const results:LineFile[]=[];
  for(const [i,line] of lines.entries()){
   if(await context.isCancelled())throw new Error("Cancelled.");
-  const model=line.voice||voices[line.speaker]||defaultVoice;
+  const model=line.voice||voices[line.speaker]||cast(line.speaker)||defaultVoice;
   if(!model)throw new Error("No Piper voice model configured. Set it under Studios & integrations → Piper → Voice model (.onnx).");
   if(!await exists(model))throw new Error("Piper voice model not found: "+model);
   const file=path.join(out,"line-"+String(i+1).padStart(3,"0")+".wav");
@@ -125,13 +130,16 @@ async function assembleAnimation(context:DriverContext,clipsPath:string){
  const burn=p.burnSubtitles!==false&&edl.subtitles.length>0;
  if(edl.subtitles.length)await fs.writeFile(path.join(dir,"video.srt"),toSrt(edl.subtitles),"utf8");
  // frame size from the first clip (vertical short or wide), for the caption and glow scale
- const size=await pngSize(path.join(edl.clips[0].framesDir,"frame_0001.png"));
+ const rendered=await pngSize(path.join(edl.clips[0].framesDir,"frame_0001.png"));
+ // small (draft) vertical renders are enlarged to 1080 wide first, so the captions stay sharp on a phone
+ const upscale=rendered&&rendered.h>rendered.w&&rendered.w<1080&&p.upscale!==false?{w:1080,h:Math.round(1080*rendered.h/rendered.w/2)*2}:null;
+ const size=upscale||rendered;
  const captions=String(p.captions||(size&&size.h>size.w?"words":"lines"));
  let subFile:string|null=null;
  if(burn&&captions==="words"&&size){await fs.writeFile(path.join(dir,"video.ass"),toAss(wordCaptions(edl.subtitles),size.w,size.h),"utf8");subFile="video.ass";}
  else if(burn&&captions!=="none")subFile="video.srt";
  const inputs=edl.clips.flatMap(c=>["-framerate",String(c.fps),"-start_number","1","-i",path.join(c.framesDir,"frame_%04d.png")]);
- const graph=muxGraph(edl.clips,hasDialogue?edl.clips.length:null,subFile,{glow:p.glow!==false,height:size?.h});
+ const graph=muxGraph(edl.clips,hasDialogue?edl.clips.length:null,subFile,{glow:p.glow!==false,height:size?.h,upscale});
  const outDir=await ensureDir(path.join(context.workspace,"video"));const out=path.join(outDir,"final.mp4");
  const fps=String(edl.clips[0].fps);
  await ffmpeg(context,[...inputs,...(hasDialogue?["-i",wav]:[]),"-filter_complex",graph,"-map","[vout]","-map","[ac]","-r",fps,

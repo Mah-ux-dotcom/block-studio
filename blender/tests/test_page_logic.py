@@ -68,6 +68,15 @@ class PageLogicTest(unittest.TestCase):
         self.assertIsNone(P.balloon(rect, "Hello", None, None)["tail"])
         self.assertEqual(P.balloon(rect, "hi there", None, None, upper=True)["lines"], ["HI THERE"])
 
+    def test_narration_is_a_box_inside_the_panel(self):
+        rect = (48, 100, 704, 680)
+        c = P.caption(rect, "In this world, the color you are born with decides your rank.", font_px=30)
+        self.assertEqual((c["kind"], c["tail"]), ("caption", None))
+        self.assertGreater(c["cx"] - c["rx"], rect[0])
+        self.assertLess(c["cx"] + c["rx"], rect[0] + rect[2])
+        self.assertGreater(c["cy"] - c["ry"], rect[1])
+        self.assertTrue(P.is_narrator("Narrator") and not P.is_narrator("Mara"))
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -104,10 +104,10 @@ export function toAss(words: { start: number; end: number; text: string }[], wid
  * delayed by the clip's intro and padded or cut to the clip's length; clips play back to back.
  */
 export function muxGraph(clips: { length: number; audioOffset: number; audio: { from: number; to: number } | null }[], audioInput: number | null, subtitles: string | null,
- look: { glow?: boolean; height?: number } = {}) {
+ look: { glow?: boolean; height?: number; upscale?: { w: number; h: number } | null } = {}) {
  const parts: string[] = [];
  clips.forEach((c, k) => {
-  parts.push(`[${k}:v]setpts=PTS-STARTPTS,format=yuv420p[v${k}]`);
+  parts.push(`[${k}:v]setpts=PTS-STARTPTS,${look.upscale ? `scale=${look.upscale.w}:${look.upscale.h}:flags=lanczos,` : ""}format=yuv420p[v${k}]`);
   const len = c.length.toFixed(3);
   if (audioInput !== null && c.audio) {
    const delay = Math.round(c.audioOffset * 1000);

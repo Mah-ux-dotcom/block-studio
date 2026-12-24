@@ -72,3 +72,20 @@ test("with AI redraw on, panels are redrawn in Krita before the pages, with each
  assert.match(chars.find(c=>c.name==="Mara")!.tags,/1girl, red long hair/);
  assert.equal(direct({prompt:PROMPT,mode:"manhwa",allowed:["blender","ffmpeg","clipStudioPaint"],saved:[],built:new Set(),redraw:true}).steps.some(s=>s.action==="krita.redraw"),false);
 });
+
+const STORY=`Kai, a tall boy with short black hair and a grey hoodie, and Mara, a girl with long red hair and a red jacket, stand in the school hallway. Narrator: "In this world, your color decides your rank." Mara: "Move, Grey." Narrator: "But nobody knew his secret."`;
+
+test("a narrator is voiced but never becomes a character on screen",()=>{
+ const r=direct({prompt:STORY,mode:"roblox",allowed:ALL,saved:[],built:new Set()});
+ assert.deepEqual(r.characters.map(c=>c.name),["Kai","Mara"]);
+ assert.deepEqual(r.scenes[0].characters,["Kai","Mara"]);
+ const tts=r.steps[0].params as {lines:{speaker:string}[];genders:Record<string,string>};
+ assert.deepEqual(tts.lines.map(l=>l.speaker),["Narrator","Mara","Narrator"]);
+ assert.deepEqual(tts.genders,{Kai:"male",Mara:"female"});
+});
+
+test("comics open with the narration on the establishing panel and give later narration its own panel",()=>{
+ const r=direct({prompt:STORY,mode:"manga",allowed:["blender"],saved:[],built:new Set()});
+ const shots=(r.steps.find(s=>s.action==="scene.render")!.params as {shots:{shot:string;line?:{speaker:string}}[]}).shots;
+ assert.deepEqual(shots.map(s=>[s.shot,s.line?.speaker]),[["wide","Narrator"],["close","Mara"],["medium","Narrator"]]);
+});

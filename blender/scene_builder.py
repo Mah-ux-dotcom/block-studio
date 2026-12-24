@@ -523,7 +523,7 @@ def unblock_camera(scene, target, pos, is_cast, also=()):
     return pos
 
 
-def stylize(layers, passes, style, shot_kind, heads, seed):
+def stylize(layers, passes, style, shot_kind, heads, seed, feeling=None):
     """Replace the shot's tone layer with the comic look; mask manhwa lines to the cast."""
     import shutil
     tone = Path(layers["tone"])
@@ -538,7 +538,7 @@ def stylize(layers, passes, style, shot_kind, heads, seed):
     else:
         vis = [hd for hd in heads if hd.get("visible")]
         focus = (vis[0]["x"] * w, vis[0]["y"] * h) if vis else (w / 2, h * 0.4)
-        art = N.manga_levels(lit, albedo, mask, shot_kind, focus, seed)
+        art = N.manga_levels(lit, albedo, mask, shot_kind, focus, seed, feeling)
     write_png(tone, art)
     lines = read_png(layers["lines"]) if layers.get("lines") else None
     if lines is not None and (style == "manhwa" or shot_kind == "close"):
@@ -800,7 +800,8 @@ def main():
                     try:
                         passes = {"albedo": layers.pop("albedo"), "mask": layers.pop("mask")}
                         entry.update(stylize(layers, passes, style, kind, entry["heads"],
-                                             int(cfg.get("seed", 7)) + i))
+                                             int(cfg.get("seed", 7)) + i,
+                                             shot.get("expression") or ((shot.get("cast") or {}).get(tgt["name"] if tgt else "") or {}).get("expression")))
                         entry["style"] = style
                         entry["cast"] = cast_masks(scene, out / f"shot-{i:02d}", placed)
                     except Exception as exc:  # keep the plain layers rather than lose the shot

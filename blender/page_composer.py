@@ -147,7 +147,8 @@ def finish_redraw(panel, mode, dest, ink=None, enlarge=2):
         original = panel.get("blender") or {}
         room = N.luminance(pixels(original.get("tone") or panel["tone"], size)[..., :3])
         if original.get("lines"):
-            room = np.where(pixels(original["lines"], size)[..., 3] > 0.5, N.BLACK, room)
+            # not the cast's own 3D outline: next to a redrawn face it would show as a second chin
+            room = np.where((pixels(original["lines"], size)[..., 3] > 0.5) & (cast < 0.05), N.BLACK, room)
         plan = N.ink_redraw(art, room, cast, core, ink)
         out = np.dstack([plan] * 3)
     else:

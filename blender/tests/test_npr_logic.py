@@ -59,7 +59,7 @@ class NprTests(unittest.TestCase):
 
     def test_close_up_focus_lines_stay_behind_the_cast(self):
         lit, albedo, mask = scene()
-        out = N.manga_levels(lit, albedo, mask, "close", focus=(100, 60))
+        out = N.manga_levels(lit, albedo, mask, "close", focus=(100, 60), feeling="anger")
         bg = mask < 0.5
         self.assertTrue((out[bg] == N.BLACK).any())               # strokes drawn in the room
         self.assertGreater((out[bg] == N.WHITE).mean(), 0.5)       # on mostly white paper

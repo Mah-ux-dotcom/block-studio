@@ -129,7 +129,12 @@ def focus_lines(h, w, cx, cy, seed=7, count=110, inner=0.16):
     return (np.abs(theta - centre[b]) < width[b] * t) & (t > 0)
 
 
-def manga_levels(lit, albedo, mask, shot="medium", focus=None, seed=7):
+# feelings that earn focus lines behind a close-up; a calm face gets clean paper, a low one a quiet tone
+DRAMATIC = {"anger", "shock", "intimidating", "frustration"}
+LOW = {"sadness", "disappointment", "exhaustion", "holding_back"}
+
+
+def manga_levels(lit, albedo, mask, shot="medium", focus=None, seed=7, feeling=None):
     """Ink plan: black for dark colours (hair, dark clothes) with white sheen where light hits,
     hatching in shadow, dot tone on mid colours, paper white for light lit surfaces.
     focus: (x, y) in pixels for close-up focus lines (behind the characters)."""
@@ -153,7 +158,10 @@ def manga_levels(lit, albedo, mask, shot="medium", focus=None, seed=7):
     bgl[light < 0.07] = BLACK
     if shot == "close" and focus is not None:
         bgl[:] = WHITE
-        bgl[focus_lines(*a.shape, focus[0], focus[1], seed)] = BLACK
+        if feeling in DRAMATIC:
+            bgl[focus_lines(*a.shape, focus[0], focus[1], seed)] = BLACK
+        elif feeling in LOW:
+            bgl[: int(a.shape[0] * 0.45)] = TONE
     out = clean_levels(out)          # no salt-and-pepper specks from strand hair and noise
     out[bg] = clean_levels(bgl)[bg] if not (shot == "close" and focus is not None) else bgl[bg]
     return out

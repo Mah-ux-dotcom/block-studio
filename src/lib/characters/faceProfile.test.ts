@@ -18,4 +18,8 @@ test("the description decides traits and haircut; a saved face wins over both",(
  assert.match(faceTags(p),/square jaw/);assert.match(faceTags(p),/buzz cut/);
  const saved={...p,face:{traits:{...f.traits,jaw:-1},hairCut:"slick"}};assert.equal(faceProfile(saved).traits.jaw,-1);
 });
+test("cuts that bare the forehead or hide an eye are never picked by chance",()=>{
+ for(let i=0;i<60;i++)assert.ok(!["slick","crop","side"].includes(faceProfile(person("p"+i,"a tall man with short black hair")).hairCut!));
+ assert.equal(faceProfile(person("p","a man with short slicked-back black hair")).hairCut,"slick");
+});
 test("tank tops are understood",()=>assert.ok(parseCharacterSpec("a man in a white tank top").clothing.includes("white tank top")));

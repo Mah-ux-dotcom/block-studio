@@ -37,7 +37,8 @@ export const HAIR_CUTS: Record<string, { words: RegExp; tags: string }> = {
  slick: { words: /\b(slick(ed)?[- ]back|combed back|pomade)\b/, tags: "slicked-back hair, exposed forehead, a few loose strands" },
  crop: { words: /\b(buzz ?cut|crew cut|cropped|very short)\b/, tags: "buzz cut, very short cropped hair, exposed forehead" },
 };
-const PICKABLE = ["quiff", "fringe", "side", "slick"];
+// by chance only cuts that show both eyes and a natural hairline: slick and crop bare the forehead, side covers an eye
+const PICKABLE = ["quiff", "fringe"];
 
 function randomFrom(seed: string) {
  let h = 2166136261;

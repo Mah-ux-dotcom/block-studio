@@ -19,7 +19,11 @@ seeds are fixed in `scripts/artbench.json`, so two runs differ only by the chang
 | SpiritMix DeepLine | Cleaner cel look but coarse faces and thick brows | no |
 | Strong ink pass (every line widened to black) | Harmful on good drawings: broken, blotchy lines and lost hair strands | no |
 | Gentle ink pass (lines deepened by their own contrast, weight on the silhouette only) | Clean tapers, firmer outline, strands kept | yes |
+| Haircuts picked by chance: quiff and fringe only | Judged on the 3D guide: both show the eyes and a natural hairline. Slick bared the forehead (the drawings looked balding), side covered an eye like a helmet. Redraw pending | yes |
+| Manga: the cast's 3D outline left out beside a redrawn face | It showed as a second chin in profile. Redraw pending | yes |
+| Manga: focus lines only for strong feelings | They stood behind every close-up, calm ones too. Redraw pending | yes |
 
-Not judged yet: the over-the-shoulder, extreme close-up and high-angle shots as drawings, a full nine-panel manga and
-manhwa run with one version, and the before/after comparison with the reference images. Known fault: "arms crossed"
-comes out as clasped hands in the 3D guide.
+First full nine-panel run against the baseline: expressions now differ, and the back view is a back view.
+Over-the-shoulder, extreme close-up, high angle and crossed arms all came out as proper drawings.
+Still behind the references: hair in clear flowing strands, bolder light and shadow, clothes that stay the same
+from panel to panel (T-shirt in one, collar in the next), and rooms that look drawn instead of like blurred 3D.

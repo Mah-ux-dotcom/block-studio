@@ -90,6 +90,7 @@ test("plan validation rejects invented actions and disabled studios, forces appr
  assert.throws(()=>validateSteps([{action:"character.build"}],["blender"],"manga"),/you draw the characters/);
  assert.throws(()=>validateSteps([{action:"panels.render"}],["blender"],"manhwa"),/you draw the characters/);
  assert.equal(validateSteps([{action:"character.build"}],["blender"],"custom").length,1);
+ assert.equal(validateSteps([{action:"character.figure",params:{characterId:"x"}}],["blender"],"custom")[0].requiresApproval,true);
 });
 
 test("Krita cover frame: middle of the first close-up, titled with the first line",async()=>{

@@ -77,6 +77,33 @@ async function buildCharacter(context:DriverContext){
  await context.log("Character build "+report.status+": "+renders.length+" renders, "+exportsList.length+" exports.");
 }
 
+const EYES:Record<string,number[]>={green:[46,190,92],blue:[58,140,232],brown:[150,92,48],amber:[236,160,40],red:[214,44,52],violet:[150,92,224],grey:[150,164,178]};
+export const figuresDir=(characterId:string)=>path.join(path.dirname(path.dirname(buildsDir(characterId))),"figures",characterId);
+/** The full comic figure, inked and coloured, with a head shaped by the artist's own face sketch. */
+async function drawFigure(context:DriverContext){
+ const p=context.step.params||{};const characterId=String(p.characterId||"");
+ if(!uuid.test(characterId))throw new Error("character.figure needs params.characterId (a saved character's id).");
+ const specPath=path.join(charactersDir(),characterId+".json");
+ if(!await exists(specPath))throw new Error("Character "+characterId+" has no saved specification.");
+ const spec=await readJson<{name?:string}>(specPath);
+ const face=await faceFile(characterId);
+ const out=await ensureDir(path.join(figuresDir(characterId),context.job.id));
+ const cfgPath=path.join(out,"figure-config.json");
+ await writeJson(cfgPath,{name:spec.name,face,pose:p.pose||"guard",expression:p.expression||"grit",eyes:EYES[String(p.eyes||"green")]||EYES.green,
+  views:Array.isArray(p.views)?p.views:undefined,scale:context.job.plan.quality==="draft"?0.6:1});
+ await context.log(face?"Measuring your face sketch and shaping "+spec.name+"'s head to it.":spec.name+" has no face sketch yet; using plain proportions. Upload one on the Characters page to shape the head.",face?"info":"warn");
+ await runBlender(context,["--python",script("figure_builder.py"),"--",cfgPath,out],"figure drawing",30*60*1000);
+ const reportPath=path.join(out,"figure-report.json");
+ const report=await readJson<{status:string;errors:string[];warnings:string[];seconds?:number;views:Record<string,{colour:string;lines:string;layers:string}>}>(reportPath);
+ if(report.status!=="succeeded")throw new Error("The figure could not be drawn: "+report.errors.join("; "));
+ for(const w of report.warnings)await context.log(w,"warn");
+ const views=Object.values(report.views);
+ await context.addOutputs("renders",views.flatMap(v=>[v.colour,v.lines]));
+ await context.addOutputs("psd",views.map(v=>v.layers));
+ await context.addOutputs("reports",[reportPath]);
+ await context.log("Drew "+Object.keys(report.views).join(", ")+" in "+(report.seconds??"?")+" s: coloured, line art, and a layered PSD of each.");
+}
+
 /** Newest built .blend for a character, if any. */
 export async function latestCharacterBlend(characterId:string):Promise<string|null>{
  let runs:string[];try{runs=await fs.readdir(buildsDir(characterId));}catch{return null;}
@@ -282,12 +309,13 @@ registerIntegrationDriver("blender",{
   const action=context.step.action;
   if(action==="mpfb.probe")return probe(context);
   if(action==="character.build")return buildCharacter(context);
+  if(action==="character.figure")return drawFigure(context);
   if(action==="panels.render")return renderPanels(context);
   if(action==="scene.render")return renderScene(context);
   if(action==="animation.render")return renderAnimation(context);
   if(action==="pages.compose")return composePages(context);
   const text=(context.step.title+" "+context.step.description).toLowerCase();
   if(!action&&(text.includes("probe mpfb2")||text.includes("inspect mpfb2 installation")))return probe(context);
-  throw new Error("Blender step has no supported action. Supported: mpfb.probe, character.build, panels.render, scene.render, animation.render, pages.compose.");
+  throw new Error("Blender step has no supported action. Supported: mpfb.probe, character.build, character.figure, panels.render, scene.render, animation.render, pages.compose.");
  }
 });

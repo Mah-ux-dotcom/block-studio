@@ -87,3 +87,4 @@ Baseline: `main` at 349a217. Paths are relative to the repository root.
 ## Preserved unchanged
 Job store, settings store, Ollama client, CharacterSpec parser and tests, probe catalogue, the characters/jobs/status
 API routes, layout, styles, Next/Tailwind/TS config, CI workflow.
+- Figure round (2026-12-24). New: `blender/anatomy.py`, `blender/figure.py`, `blender/figure_paint.py`, `blender/figure_builder.py`, `/api/characters/figure`, `blender/tests/test_figure_paint.py`. Modified: `face_guide.py` (`features` reads a sketch's proportions), `blenderDriver.ts` and `actions.ts` (`character.figure`), `CharacterStudio.tsx` (Draw the full figure).

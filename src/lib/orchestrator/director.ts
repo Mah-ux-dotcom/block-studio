@@ -27,7 +27,8 @@ export const LOCATION_WORDS:[string,RegExp][]=[
  ["park",/\b(park|garden|playground|meadow|pond)\b/],
  ["street",/\b(street|road|city|town|downtown|sidewalk|avenue|crossing|outside)\b/],
 ];
-const NIGHT=/\b(night|midnight|evening|dark|moonlight|late at night)\b/;
+// "dark" is night only when it describes the place or the hour: "a dark, dramatic manhwa" is a style
+const NIGHT=/\b(night|midnight|evening|moonlight|after dark|in the dark|(?:is|was|gets?|getting|got|grows?|grew) dark|dark (?:out|outside|sky|street|alley(?:way)?|road|room|hallway|park|classroom))\b/;
 const DUSK=/\b(sunset|dusk|twilight|golden hour|sundown)\b/;
 const NOT_NAMES=new Set(["The","A","An","In","At","On","Then","Later","She","He","They","It","We","I","You","Scene","Night","Day","Inside",
  "Outside","Meanwhile","Suddenly","After","Before","When","While","Next","Finally","Morning","Evening","Afternoon","Today","Tomorrow",

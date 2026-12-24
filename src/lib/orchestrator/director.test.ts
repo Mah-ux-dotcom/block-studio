@@ -93,3 +93,10 @@ test("an alleyway is its own location, also behind a school",()=>{
  const r=direct({prompt:'Kai and Mara stand in an alleyway behind the school. Mara: "Move, Grey."',mode:"manhwa",allowed:ALL,saved:[],built:new Set()});
  assert.deepEqual(r.scenes.map(s=>s.preset),["alley"]);
 });
+
+test("dark as a style is not night, a dark place is",()=>{
+ const time=(prompt:string)=>direct({prompt,mode:"manhwa",allowed:ALL,saved:[],built:new Set()}).scenes[0].timeOfDay;
+ assert.equal(time('Make it a dark, dramatic action manhwa. Kai and Mara stand in an alley. Mara: "Move."'),"day");
+ assert.equal(time('Kai and Mara stand in a dark alley. Mara: "Move."'),"night");
+ assert.equal(time('Kai waits in the park. It is getting dark. Kai: "Hello?"'),"night");
+});

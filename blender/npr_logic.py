@@ -156,14 +156,15 @@ def manga_levels(lit, albedo, mask, shot="medium", focus=None, seed=7, feeling=N
     bgl[light < 0.45] = TONE
     bgl[light < 0.22] = HATCH
     bgl[light < 0.07] = BLACK
-    if shot == "close" and focus is not None:
+    paper = shot in ("close", "extreme") and focus is not None
+    if paper:
         bgl[:] = WHITE
         if feeling in DRAMATIC:
             bgl[focus_lines(*a.shape, focus[0], focus[1], seed)] = BLACK
         elif feeling in LOW:
             bgl[: int(a.shape[0] * 0.45)] = TONE
     out = clean_levels(out)          # no salt-and-pepper specks from strand hair and noise
-    out[bg] = clean_levels(bgl)[bg] if not (shot == "close" and focus is not None) else bgl[bg]
+    out[bg] = clean_levels(bgl)[bg] if not paper else bgl[bg]
     return out
 
 

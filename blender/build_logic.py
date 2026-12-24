@@ -330,7 +330,7 @@ def outfit_plan(items):
                 plan["sleeves"] = "none"
             elif word in SHORT_SLEEVES:
                 plan["sleeves"] = "short"
-            plan["collar"] = word in {"jacket", "coat", "hoodie", "sweater"}  # shirts are worn open at the neck
+            plan["collar"] = plan["sleeves"] == "long"  # t-shirts and tank tops end below the neck
             # how far the cloth stands off the body (metres): a coat hides more of it than a shirt
             plan["fit"] = 0.0 if plan["sleeves"] == "none" else {"jacket": 0.016, "coat": 0.02, "hoodie": 0.02, "suit": 0.013, "sweater": 0.012}.get(word, 0.008)
             handled = True

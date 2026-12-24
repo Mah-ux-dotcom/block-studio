@@ -19,9 +19,11 @@ seeds are fixed in `scripts/artbench.json`, so two runs differ only by the chang
 | SpiritMix DeepLine | Cleaner cel look but coarse faces and thick brows | no |
 | Strong ink pass (every line widened to black) | Harmful on good drawings: broken, blotchy lines and lost hair strands | no |
 | Gentle ink pass (lines deepened by their own contrast, weight on the silhouette only) | Clean tapers, firmer outline, strands kept | yes |
-| Haircuts picked by chance: quiff and fringe only | Judged on the 3D guide: both show the eyes and a natural hairline. Slick bared the forehead (the drawings looked balding), side covered an eye like a helmet. Redraw pending | yes |
-| Manga: the cast's 3D outline left out beside a redrawn face | It showed as a second chin in profile. Redraw pending | yes |
-| Manga: focus lines only for strong feelings | They stood behind every close-up, calm ones too. Redraw pending | yes |
+| Haircuts picked by chance: quiff and fringe only | Judged on the 3D guide: both show the eyes and a natural hairline. Slick bared the forehead (the drawings looked balding), side covered an eye like a helmet. In the drawings: fuller hair, loose strands, no high forehead | yes |
+| Manga: the cast's 3D outline left out beside a redrawn face | It showed as a second chin in profile. Gone, but scraps of the room still clung to the face | yes |
+| Manga: focus lines only for strong feelings | They stood behind every close-up, calm ones too. Now only behind the angry one | yes |
+| Manga close-ups drawn on blank paper instead of in the 3D room | Meant to remove those scraps. Redraw pending | trial |
+| Garments pinned to one cut (tags, and a collar on shirts in the guide) | The bare neckline had turned shirts into a loose sheet. Redraw pending | trial |
 
 First full nine-panel run against the baseline: expressions now differ, and the back view is a back view.
 Over-the-shoulder, extreme close-up, high angle and crossed arms all came out as proper drawings.

@@ -15,6 +15,12 @@ export type ComicMode = "manga" | "manhwa";
 
 const COLOURS = "black|brown|blonde|blond|red|white|silver|grey|gray|blue|green|amber|hazel|golden|purple|pink|violet";
 
+/** What a garment word leaves open, settled the way Blender's guide cuts it: otherwise every panel gets its own version. */
+const GARMENT_CUT: [RegExp, string[]][] = [
+ [/\bt-?shirt$/, ["crew neck", "short sleeves"]], [/\btank top$/, ["sleeveless", "shoulder straps"]],
+ [/(^|\s)shirt$/, ["collared dress shirt", "long sleeves"]], [/\bjacket$/, ["zipped jacket", "high collar"]],
+];
+
 /** Danbooru-style tags for a character, as anime/comic checkpoints expect them. Hair and eye colour are
  * weighted: they are what a reader recognises a character by, and what drifts first between panels. */
 export function characterTags(spec: Pick<CharacterSpec, "gender" | "age" | "hair" | "clothing" | "skinTone" | "facialHair"> & { description?: string; muscle?: number }): string {
@@ -34,7 +40,8 @@ export function characterTags(spec: Pick<CharacterSpec, "gender" | "age" | "hair
  if (spec.facialHair && spec.facialHair !== "none") tags.push(spec.facialHair);
  if (spec.skinTone && !["medium", "unspecified"].includes(spec.skinTone)) tags.push(`${spec.skinTone} skin`);
  if (adult && (spec.muscle ?? 0) >= 0.7) tags.push("muscular");
- for (const c of (spec.clothing || []).slice(0, 4)) tags.push(`(${c.toLowerCase()}:1.15)`);
+ for (const c of (spec.clothing || []).slice(0, 4).map(c => c.toLowerCase()))
+  for (const t of [c, ...(GARMENT_CUT.find(([re]) => re.test(c))?.[1] || [])]) tags.push(`(${t}:1.15)`);
  return tags.join(", ");
 }
 
@@ -216,6 +223,8 @@ export interface CastPass { tight?: boolean; head?: HeadPass | null; mask: strin
 export interface CastRedrawOptions {
  checkpoint: string; controlnet: string | null; lora: string | null; colourImage: string; linesImage: string | null;
  outWidth: number; outHeight: number; steps: number; cfg: number; denoise: number; lineStrength: number; prefix: string; passes: CastPass[];
+ /** Draw the cast on blank paper instead of in the room: for panels whose room is left out anyway. */
+ blank?: boolean;
 }
 type Nodes = Record<string, { class_type: string; inputs: Record<string, unknown> }>;
 
@@ -237,6 +246,16 @@ export function castRedrawWorkflow(o: CastRedrawOptions): Nodes {
   w["8"] = { class_type: "ControlNetLoader", inputs: { control_net_name: o.controlnet } };
  }
  let picture: unknown[] = ["4", 0];
+ if (o.blank) {
+  w["paper"] = { class_type: "EmptyImage", inputs: { width: o.outWidth, height: o.outHeight, batch_size: 1, color: 0xf2f2f2 } };
+  picture = ["paper", 0];
+  o.passes.forEach((p, k) => {
+   w[`p${k + 1}_file`] = { class_type: "LoadImage", inputs: { image: p.mask } };
+   w[`p${k + 1}_mask`] = { class_type: "ImageToMask", inputs: { image: [`p${k + 1}_file`, 0], channel: "red" } };
+   w[`p${k + 1}_put`] = { class_type: "ImageCompositeMasked", inputs: { destination: picture, source: ["4", 0], x: 0, y: 0, resize_source: false, mask: [`p${k + 1}_mask`, 0] } };
+   picture = [`p${k + 1}_put`, 0];
+  });
+ }
  o.passes.forEach((p, k) => {
   const id = (n: string) => `c${k + 1}_${n}`;
   const scale = (image: unknown[], width: number, height: number) => ({ class_type: "ImageScale", inputs: { image, upscale_method: "lanczos", width, height, crop: "disabled" } });

@@ -541,7 +541,7 @@ def stylize(layers, passes, style, shot_kind, heads, seed, feeling=None):
         art = N.manga_levels(lit, albedo, mask, shot_kind, focus, seed, feeling)
     write_png(tone, art)
     lines = read_png(layers["lines"]) if layers.get("lines") else None
-    if lines is not None and (style == "manhwa" or shot_kind == "close"):
+    if lines is not None and (style == "manhwa" or shot_kind in ("close", "extreme")):
         lines[..., 3] *= N.line_mask(mask, 3.0 * max(h, w) / 1280)  # backgrounds stay soft / clean
         write_png(layers["lines"], lines)
     if lines is not None:  # preview: lines over the styled art

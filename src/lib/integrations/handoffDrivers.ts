@@ -297,7 +297,7 @@ async function kritaRedraw(context:DriverContext){
   const linesName=controlnet&&base.lines&&await exists(base.lines)?await client.upload(base.lines,tag+"-lines.png"):null;
   const extra=String(o.redrawPrompt||"");
   const people=(panel.cast||[]).filter(c=>cast[c.name]);
-  const passes=[];
+  const passes=[];const seen=mode==="manga"&&["close","extreme"].includes(panel.shot||"")?{...panel,location:undefined,timeOfDay:undefined}:panel;
   for(const [n,c] of people.entries()){
    if(!await exists(c.mask))continue;
    const crop=castCrop(c.box,size.width,size.height);
@@ -306,11 +306,12 @@ async function kritaRedraw(context:DriverContext){
    const head=headBox?{crop:headBox,size:640,denoise:headStrength,positive:characterPrompt(mode,panel,c.name,cast[c.name],extra,art,"head",faces[c.name]).positive}:null;
    // the seed belongs to the character, not the panel, which helps them keep the same face
    const seed=1000+[...c.name].reduce((a,ch)=>(a*31+ch.charCodeAt(0))%100000,7);
-   passes.push({mask:await client.upload(c.mask,tag+"-cast"+(n+1)+".png"),crop,...workingSize(crop.width,crop.height,q.longSide),...characterPrompt(mode,panel,c.name,cast[c.name],extra,art,"body",faces[c.name]),seed,head,tight:["wide","full"].includes(panel.shot||"")});
+   passes.push({mask:await client.upload(c.mask,tag+"-cast"+(n+1)+".png"),crop,...workingSize(crop.width,crop.height,q.longSide),...characterPrompt(mode,seen,c.name,cast[c.name],extra,art,"body",faces[c.name]),seed,head,tight:["wide","full"].includes(panel.shot||"")});
   }
+  const blank=mode==="manga"&&["close","extreme"].includes(panel.shot||""); // these are printed on paper, tone or focus lines
   const prompt=panelPrompt(mode,panel,cast,extra,art);
   const wf=passes.length?castRedrawWorkflow({checkpoint,controlnet,lora:fastLora,colourImage:colourName,linesImage:linesName,outWidth:size.width,outHeight:size.height,
-   steps:q.steps,cfg:fastLora?5:6.5,denoise,lineStrength:LINE_HOLD.loose.strength,prefix:tag,passes}):redrawWorkflow({checkpoint,controlnet,colourImage:colourName,linesImage:linesName,positive:prompt.positive,negative:prompt.negative,
+   steps:q.steps,cfg:fastLora?5:6.5,denoise,lineStrength:LINE_HOLD.loose.strength,prefix:tag,passes,blank}):redrawWorkflow({checkpoint,controlnet,colourImage:colourName,linesImage:linesName,positive:prompt.positive,negative:prompt.negative,
    width:ws.width,height:ws.height,outWidth:size.width,outHeight:size.height,seed:1000+panel.index,steps:q.steps,cfg:6.5,denoise,
    lineStrength:0.85,prefix:tag});
   const started=Date.now();

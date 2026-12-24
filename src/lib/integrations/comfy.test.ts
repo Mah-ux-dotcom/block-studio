@@ -17,6 +17,13 @@ test("character tags read like an anime model expects",()=>{
  assert.match(characterTags({...hana,description:"a girl with green eyes"}),/\(green eyes:1\.2\)/);
 });
 
+test("a garment keeps one cut from panel to panel",()=>{
+ const wear=(...clothing:string[])=>characterTags({...hana,clothing});
+ assert.match(wear("white shirt"),/white shirt:1\.15\), \(collared dress shirt:1\.15\), \(long sleeves/);
+ assert.match(wear("white t-shirt"),/crew neck.*short sleeves/);assert.doesNotMatch(wear("white t-shirt"),/collared/);
+ assert.match(wear("white tank top"),/shoulder straps/);
+});
+
 test("panel prompt: style, shot, the visible characters and the place",()=>{
  const p=panelPrompt("manhwa",{shot:"close",heads:[{name:"Hana",visible:true},{name:"Jin",visible:false}],location:"street",timeOfDay:"night"},{Hana:"1girl, brown long hair",Jin:"1boy"});
  assert.match(p.positive,/manhwa/);assert.match(p.positive,/close-up/);assert.match(p.positive,/\(1girl, brown long hair\)/);
@@ -79,6 +86,9 @@ test("each character gets a crop and a masked pass; the room is never redrawn",(
  const strict=castRedrawWorkflow({...o,passes:o.passes.map((p,n)=>n?p:{...p,tight:true})});
  const [full,close]=[strict.c1_control.inputs,strict.c2_control.inputs] as Record<string,number>[];
  assert.ok(full.strength>close.strength);assert.ok(full.end_percent>close.end_percent);
+ const paper=castRedrawWorkflow({...o,blank:true}); // no scraps of the room left beside a redrawn face
+ assert.deepEqual(paper.p1_put.inputs.destination,["paper",0]);assert.deepEqual(paper.c1_paste.inputs.destination,["p2_put",0]);
+ for(const n of Object.values(paper))for(const v of Object.values(n.inputs))if(Array.isArray(v))assert.ok(paper[v[0] as string],"dangling "+v[0]);
  const plain=castRedrawWorkflow({...o,lora:null,controlnet:null});
  assert.deepEqual(plain.c1_sample.inputs.model,["1",0]);assert.equal(plain["8"],undefined);assert.equal(plain.c1_sample.inputs.scheduler,"karras");
 });

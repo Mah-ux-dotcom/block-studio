@@ -33,7 +33,7 @@ import psd_writer  # noqa: E402
 PLAIN = {"eye_z": 1.0, "brow_z": 1.16, "nose_z": 0.63, "mouth_z": 0.385, "eye_x": 0.27, "eye_half": 0.1, "nose_half": 0.11, "mouth_half": 0.18,
          "jaw": [], "guessed": []}
 # view: (turn round the figure, distance, camera height above target, lens, picture size)
-VIEWS = {"full": (-22, 8.2, -0.2, 88, (1820, 2660)), "back": (165, 8.0, -0.2, 88, (1820, 2660)), "head": (4, 2.0, 0.0, 125, (1200, 1200))}
+VIEWS = {"full": (-22, 8.2, -0.2, 88, (1820, 2660)), "back": (165, 8.0, -0.2, 88, (1820, 2660)), "head": (4, 2.0, -0.42, 125, (1200, 1200))}
 
 
 def read_picture(path):
@@ -64,11 +64,11 @@ def build(sketch, pose, expression):
     pins = F.carve(parts[0], rig)
     grow = F.fit_head(parts, sketch, marks)
     F.mark_regions(parts[0], sketch, marks, pins)
-    F.mark_gums(parts[2])
+    F.mark_gums(parts[2], expression == "grit")
     F.hair(parts[0], rig)
     F.pose(rig, pose, parts)
-    F.trousers(rig, parts[0])
-    return rig, F.settle(rig, parts, pins), grow
+    _, folds = F.trousers(rig, parts[0])
+    return rig, {**F.settle(rig, parts, pins), **folds}, grow
 
 
 def draw(view, rig, strokes, grow, eyes, scale, out, folder):

@@ -111,7 +111,7 @@ def free_torso(obj, rig):
         a, b = (np.array(rig.data.bones[n + "." + s].head_local) for n in ("upperarm01", "lowerarm01"))
         d = (b - a) / np.linalg.norm(b - a)
         off = (co - a) - ((co - a) @ d)[:, None] * d
-        far = ease(0.068, 0.112, np.linalg.norm(off, axis=1)) * (off[:, 2] < 0) * (np.abs(co[:, 0]) < abs(b[0]) - 0.04)
+        far = ease(0.052, 0.090, np.linalg.norm(off, axis=1)) * (off[:, 2] < 0) * (np.abs(co[:, 0]) < abs(b[0]) - 0.04)
         for v in np.where(far > 0)[0]:
             for g in obj.data.vertices[v].groups:
                 if names[g.group].endswith("." + s) and names[g.group][:-2].startswith(("upperarm", "lowerarm")):
@@ -207,6 +207,7 @@ def mark_regions(obj, f, marks, pins):
     unit = eye[2] - chin
     y0, y1 = eye[1] - 0.02, float(co[co[:, 2] > eye[2]][:, 1].max())
     line = np.interp((co[:, 1] - y0) / (y1 - y0), [0, 0.12, 0.3, 0.42, 0.6, 0.8, 1], [0.074, 0.074, 0.055, 0.012, 0.012, -0.03, -0.045])
+    line = line + 0.0022 * np.sin(co[:, 0] * 900) + 0.0016 * np.sin(co[:, 0] * 2100 + 1)  # a drawn hairline is never ruled
     r = np.zeros((len(co), 4), dtype=np.float32)
     r[:, 1] = ease(-0.002, 0.002, co[:, 2] - eye[2] - line) * (co[:, 2] > chin)
     mz = chin + unit * float(np.clip(f["mouth_z"], 0.30, 0.48))
@@ -243,7 +244,7 @@ def mark_regions(obj, f, marks, pins):
             pins[f"{name}.{'L' if side > 0 else 'R'}"] = rows
 
 
-def mark_gums(teeth):
+def mark_gums(teeth, clench=False):
     """Teeth are small separate shells; the gums and tongue are the big ones."""
     me = teeth.data
     home = list(range(len(me.vertices)))
@@ -259,10 +260,24 @@ def mark_gums(teeth):
     roots = np.array([find(i) for i in range(len(home))])
     co = coords(me)
     r = np.zeros((len(co), 4), dtype=np.float32)
+    row = []
     for root in np.unique(roots):
         own = roots == root
         if np.ptp(co[own], axis=0).max() > 0.02:
             r[own, 1] = 1
+        else:
+            row.append((float(co[own, 2].min() + co[own, 2].max()) / 2, own))
+    if clench and len(row) > 3:  # bite: the lower row sits behind the gums, so bring it forward and show more of it
+        front = [z for z, own in row if np.abs(co[own, 0]).max() < 0.018]
+        middle = float(np.mean(front)) if front else float(np.mean([z for z, _ in row]))
+        for z, own in row:
+            side = co[own, 0].mean()
+            co[own, 0] = side + (co[own, 0] - side) * 1.08  # close the gaps
+            if z < middle + (0.006 if abs(side) > 0.019 else 0) and z < middle + 0.35 * abs(side):
+                top = co[own, 2].max()
+                co[own, 2] = top + (co[own, 2] - top) * 1.6
+                co[own, 1] -= 0.0065
+        put(me, co)
     me.attributes.new("fg_region", "FLOAT_COLOR", "POINT").data.foreach_set("color", r.ravel())
 
 
@@ -390,7 +405,7 @@ def trousers(rig, body_obj, waist=1.185, settle=14):
         off = c - axis
         off[:, 2] = 0
         r = np.linalg.norm(off, axis=1)
-        want = np.interp(t, [-0.1, 0.25, 0.7, 1.0, 1.5, 2.1], [0.0, 0.0, 0.115, 0.108, 0.106, 0.112])
+        want = np.interp(t, [-0.1, 0.25, 0.7, 1.0, 1.5, 2.1], [0.0, 0.0, 0.106, 0.094, 0.086, 0.088])
         new = np.maximum(r + np.interp(t, [-0.3, 0.1, 0.4, 2], [0.007, 0.012, 0.02, 0.02]), want)
         fold[mine] = np.c_[np.full(mine.sum(), sg), t[mine], np.arctan2(off[mine, 0] * sg, -off[mine, 1])]
         k = np.where(mine, new / np.maximum(r, 1e-4), 1.0)
@@ -439,13 +454,12 @@ def trousers(rig, body_obj, waist=1.185, settle=14):
     note = obj.data.attributes.new("fold", "FLOAT_VECTOR", "POINT")
     note.data.foreach_set("vector", fold.astype(np.float32).ravel())
     iron = obj.modifiers.new("Iron", "SMOOTH")  # takes out the mesh's own facets, keeps the drape
-    iron.factor, iron.iterations = 0.5, 9
+    iron.factor, iron.iterations = 0.5, 24
     smooth = obj.modifiers.new("Round", "SUBSURF")
     smooth.levels = smooth.render_levels = 2
     freeze(obj)
     bpy.data.objects.remove(holder)
-    press_folds(obj)
-    return obj
+    return obj, press_folds(obj)
 
 
 # zone down the leg (0 hip, 1 knee, 2 ankle): how many folds, how steep they run, how long, how deep
@@ -454,7 +468,7 @@ FOLDS = ((0.02, 0.35, 7, 0.55, 1.3, 1.0), (0.8, 1.2, 7, 0.22, 1.5, 1.0), (1.35, 
 
 def press_folds(obj, seed=6, depth=0.021):
     """Hard-edged folds pressed into the cloth where trousers bunch: hip, knee, shin and hem. Each is a ridge
-    with one steep side, so the light breaks on it along a sharp edge."""
+    with one steep side, so the light breaks on it along a sharp edge. -> the same folds as pen lines, in world points."""
     me = obj.data
     co, no = coords(me), coords(me, "normal")
     v = np.empty(len(me.vertices) * 3, dtype=np.float32)
@@ -462,6 +476,7 @@ def press_folds(obj, seed=6, depth=0.021):
     leg, down, ang = v.reshape(-1, 3).T
     rng = np.random.default_rng(seed)
     push = np.zeros(len(co))
+    lines, keys = {}, np.c_[down * 3.2, np.cos(ang), np.sin(ang)]
     for sg in (1, -1):
         mine = np.where(leg * sg > 0.5)[0]
         for lo, hi, n, slope, length, deep in FOLDS:
@@ -471,13 +486,27 @@ def press_folds(obj, seed=6, depth=0.021):
                 m = slope * rng.choice([-1, 1]) * rng.uniform(0.6, 1.2)
                 half = length * rng.uniform(0.6, 1.0)
                 da = (ang[mine] - a0 + np.pi) % (2 * np.pi) - np.pi
-                d = (down[mine] - t0 - m * da - 0.05 * np.sin(da * 2)) / rng.uniform(0.075, 0.115)
+                d = (down[mine] - t0 - m * da - 0.05 * np.sin(da * 2)) / (width := rng.uniform(0.075, 0.115))
                 fade = np.clip(1 - np.abs(da) / half, 0, 1) ** 0.7
                 wide = 0.25 + 0.75 * fade
                 d = d / wide
                 push[mine] += deep * fade * np.where(d < 0, np.exp(-(d / 1.25) ** 2), np.exp(-(d / 0.42) ** 2)) * (d > -4) * (d < 4)
+                # the pen follows the foot of the steep side
+                a = np.linspace(-half, half, 40) * 0.8
+                t = t0 + m * a + 0.05 * np.sin(a * 2) + width * 0.45
+                if t.max() < 2.0 and t.min() > 0.05:
+                    want = np.c_[t * 3.2, np.cos(a0 + a), np.sin(a0 + a)]
+                    lines[f"fold.{len(lines)}"] = mine[((keys[mine][None] - want[:, None]) ** 2).sum(axis=2).argmin(axis=1)]
     push = np.clip(push, 0, 1.7) * np.clip((down + 0.02) / 0.12, 0, 1)
-    put(me, co + no * (push * depth)[:, None])
+    new = co + no * (push * depth)[:, None]
+    put(me, new)
+    out = {}
+    for name, vs in lines.items():
+        p = new[vs]
+        for _ in range(6):  # from vertex to vertex would be a zigzag
+            p[1:-1] = (p[:-2] + 2 * p[1:-1] + p[2:]) / 4
+        out[name] = p
+    return out
 
 
 def settle(rig, parts, pins):

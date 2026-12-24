@@ -21,7 +21,7 @@ TONES = {
     "belt": (rgb(150, 120, 96), rgb(70, 50, 42), rgb(34, 24, 24), rgb(16, 12, 14)),
     "shoe": (rgb(150, 156, 176), rgb(44, 44, 54), rgb(20, 20, 27), rgb(9, 9, 13)),
     "eye": (rgb(255, 255, 255), rgb(240, 240, 238), rgb(176, 176, 190), rgb(120, 116, 134)),
-    "teeth": (rgb(255, 255, 255), rgb(247, 243, 234), rgb(226, 218, 220), rgb(120, 104, 112)),
+    "teeth": (rgb(255, 255, 255), rgb(247, 243, 234), rgb(226, 218, 220), rgb(184, 172, 180)),
 }
 INK = rgb(12, 9, 14)
 RIM = rgb(150, 196, 255)
@@ -163,6 +163,7 @@ def edge_hatching(p, dark, k, seed=11):
     mag = np.hypot(gx, gy)
     ok = (np.abs(soft - 0.5) < 0.10) & (mag > 0.035 / k) & (N.blur(((p["id"] == BODY) & (p["scalp"] < 0.5) & (p["mouth"] < 0.2)).astype(np.float32), 5 * k) > 0.97)
     ok &= N.blur((p["depth"] < 50).astype(np.float32), 8 * k) > 0.98
+    ok &= N.blur(p["ao"], 6 * k) > 0.8  # the armpit and other hollows are dark enough already
     ys, xs = np.where(ok)
     out = []
     if not len(ys):
@@ -213,17 +214,27 @@ def paint(p, lines, iris, eye_colour=(46, 190, 92), head_px=200.0):
     solid = ids > 0
     scalp = (ids == BODY) & (p["scalp"] > 0.5)
     mouth = ((ids == BODY) & (p["mouth"] > 0.7)) | ((ids == TEETH) & (p["scalp"] > 0.5))
+    # a sliver of gum or gap between teeth reads as dirt: only a real opening stays dark
+    opening = mouth | (ids == TEETH)
+    sliver = mouth & (N.blur(mouth.astype(np.float32), max(head_px * 0.014, 1.0)) < 0.62) & (N.blur((ids == TEETH).astype(np.float32), max(head_px * 0.014, 1.0)) > 0.25)
+    # so do bits of the inner lip that poke through between the teeth
+    around = N.blur(opening.astype(np.float32), max(head_px * 0.012, 1.0))
+    sliver |= (ids == BODY) & ~opening & (around > 0.55)
+    opening |= sliver
+    mouth = mouth & ~sliver
+    ids = np.where(sliver, TEETH, ids)
     skin = (ids == BODY) & ~scalp & ~mouth
     belt = (ids == CLOTH) & (p["scalp"] > 0.5)
     what = [("skin", skin), ("hair", (ids == HAIR) | scalp), ("cloth", (ids == CLOTH) & ~belt), ("belt", belt), ("shoe", ids == SHOE),
             ("eye", ids == EYE), ("teeth", (ids == TEETH) & ~mouth)]
 
-    key, ao, nor = N.blur(p["key"], 1.0 * k), N.blur(p["ao"], 2.0 * k), p["normal"]
+    broad = ids == CLOTH  # cloth is lit in bigger, calmer shapes than skin
+    key, ao, nor = np.where(broad, N.blur(p["key"], 2.6 * k), N.blur(p["key"], max(1.0 * k, head_px * 0.004))), N.blur(p["ao"], 2.0 * k), p["normal"]
     soft = 0.022
     dark = 1 - N.smoothstep(0.30 - soft, 0.30 + soft, key * (0.55 + 0.45 * N.smoothstep(0.2, 0.75, ao)))
     deep = dark * np.maximum(1 - N.smoothstep(0.46, 0.60, ao), 0)
     glint = N.smoothstep(0.80, 0.83, key) * N.smoothstep(0.62, 0.8, ao)
-    rim = N.smoothstep(0.30, 0.36, N.blur(p["rim"], 0.8 * k)) * dark * (1 - N.smoothstep(0.34, 0.46, nor[..., 2]))
+    rim = N.smoothstep(0.30, 0.36, N.blur(p["rim"], 0.8 * k)) * dark * (1 - N.smoothstep(0.34, 0.46, N.blur(nor[..., 2], 2.5 * k)))
 
     colour = np.zeros((h, w, 3), dtype=np.float32)
     flat = np.zeros_like(colour)
@@ -288,6 +299,11 @@ def paint(p, lines, iris, eye_colour=(46, 190, 92), head_px=200.0):
     near_mouth = N.blur(((ids == TEETH) | mouth).astype(np.float32), max(head_px * 0.006, 0.8)) > 0.05
     near_eye = N.blur(eye.astype(np.float32), max(head_px * 0.006, 0.8)) > 0.05
     small = head_px < 320  # a small head keeps its eyes and teeth clear of ink; only the lid and lip lines stay
+    # inside the mouth the pen only leaves hairlines, or the bite fills with black
+    within = opening & (N.blur(opening.astype(np.float32), max(head_px * 0.006, 0.8)) > 0.9)
+    patched = opening & (N.blur(sliver.astype(np.float32), max(head_px * 0.006, 0.8)) > 0.02)
+    hair = inner & within & ~patched
+    inner = inner & ~within & ~patched
     ink = swell(outer, np.where(head, np.maximum(width * 0.6, head_px * (0.006 + 0.005 * shade)), width))
     ink = np.maximum(ink, swell(inner, np.where(head, np.maximum((1.0 + 1.0 * shade) * k, head_px * (0.0038 + 0.0032 * shade)), (1.5 + 2.1 * shade) * k) * press * np.where(near_mouth, 0.45, np.where(near_eye, 0.6, 1.0)) * np.where(small & (near_eye | near_mouth), 0.0, 1.0)))
     ink = np.maximum(ink, swell(crease & (ids != BODY) & (ids != TEETH) & (ids != EYE), (0.7 + 0.7 * shade) * k * press))
@@ -297,12 +313,20 @@ def paint(p, lines, iris, eye_colour=(46, 190, 92), head_px=200.0):
     ink = np.maximum(ink, N.smoothstep(0.80, 0.95, strand * (0.62 + 0.38 * reach)) * (ids == HAIR) * (p["scalp"] > 0.06) * 0.9)
     valley = hollow(p, k)
     by_eye = N.blur(eye.astype(np.float32), head_px * 0.03) > 0.03
-    fold = np.where((ids == CLOTH) & ~belt, N.smoothstep(0.030, 0.052, valley), np.where(skin & ~by_eye, N.smoothstep(0.075, 0.120, valley), 0))
-    crowd = N.blur(fold.astype(np.float32), 9 * k)  # a lone speck is not a fold
-    ink = np.maximum(ink, fold * np.where(ids == CLOTH, N.smoothstep(0.07, 0.13, crowd), 1.0) * 0.92)
+    fold = np.where(skin & ~by_eye, N.smoothstep(0.075, 0.120, valley), 0)
+    ink = np.maximum(ink, fold * 0.92)
+    cloth_lines = []
+    for name, pts in lines.items():
+        if name.startswith("fold."):
+            for a, b in runs(visible(pts, p["depth"], 0.02), 8):
+                t = np.linspace(0, 1, b - a)
+                cloth_lines.append((pts[a:b, :2], 2.1 * k * np.sin(np.pi * t ** 0.7) ** 0.8 + 0.15 * k))
+    ink = np.maximum(ink, N.draw_strokes(h, w, cloth_lines) * (ids == CLOTH) * ~belt)
     upper = np.zeros_like(eye)
     upper[:-1] = eye[1:] & ~eye[:-1] & (ids[:-1] != HAIR)
     ink = np.maximum(ink, swell(upper, np.full((h, w), max(head_px * 0.013, 1.0), np.float32)) * (ids != HAIR))
+    if not small:
+        ink = np.maximum(ink, swell(hair, np.full((h, w), max(head_px * 0.0022, 0.9), np.float32)) * opening * 0.6)
     if small and mouth.any():
         lip = np.zeros_like(eye)
         inside = (ids == TEETH) | mouth

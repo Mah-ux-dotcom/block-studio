@@ -390,19 +390,87 @@ class Kit:
         self.count += 1
         return obj
 
-    def puddle(self, loc, rx, ry):
-        a, b = self.rng.uniform(0, 6), self.rng.uniform(0, 6)
-        ring = []
-        for i in range(48):
-            t = i / 48 * math.tau
-            r = 1 + 0.16 * math.sin(2 * t + a) + 0.1 * math.sin(3 * t + b) + 0.05 * math.sin(5 * t + a)
-            ring.append((rx * r * math.cos(t), ry * r * math.sin(t), 0))
-        ripples = []  # short pen arcs that say "water" in the line art
-        for t0, r in ((3.6, 0.72), (0.7, 0.62), (4.3, 0.42)):
-            ripples.append([(loc[0] + rx * r * math.cos(t0 + i * 0.11), loc[1] + ry * r * math.sin(t0 + i * 0.11), loc[2] + 0.002)
-                            for i in range(9)])
-        self.lines("Ripples", ripples)
-        return self.custom("Puddle", ring, [tuple(range(48))], loc, "water")
+    def pothole(self, floor, x, y, rx, ry, deep=0.13):
+        """A hole broken through the paving: jagged slab edge, crumbled sides, dirt at the bottom, and rain
+        water lying down inside it, below the edge. Call after joints(): it removes the joints it broke."""
+        r, n = self.rng, 44
+        corners = sorted(r.uniform(0, math.tau) for _ in range(11))  # slabs break in straight snaps, not curves
+        reach = [r.uniform(0.78, 1.16) for _ in corners]
+
+        def edge(t):
+            for k in range(len(corners)):
+                a, b = corners[k], corners[(k + 1) % len(corners)] + (math.tau if k == len(corners) - 1 else 0)
+                for q in (t, t + math.tau):
+                    if a <= q <= b:
+                        return reach[k] + (reach[(k + 1) % len(corners)] - reach[k]) * (q - a) / max(b - a, 1e-6)
+            return 1.0
+
+        rim = []
+        for i in range(n):
+            t = i / n * math.tau
+            k = edge(t) + r.uniform(-0.035, 0.035)
+            rim.append((rx * k * math.cos(t), ry * k * math.sin(t)))
+        # cut the slab
+        cut = self.custom("HoleCutter", [(a, b, z) for z in (-0.5, 0.5) for a, b in rim],
+                          [tuple(reversed(range(n))), tuple(range(n, 2 * n))] + [(i, (i + 1) % n, n + (i + 1) % n, n + i) for i in range(n)],
+                          (x, y, 0), "concrete:#6d675d", smooth=False)
+        mod = floor.modifiers.new("Hole", "BOOLEAN")
+        mod.operation, mod.object, mod.solver = "DIFFERENCE", cut, "EXACT"
+        bpy.context.view_layer.update()
+        me = bpy.data.meshes.new_from_object(floor.evaluated_get(bpy.context.evaluated_depsgraph_get()))
+        floor.modifiers.clear()
+        floor.data = me
+        bpy.data.objects.remove(cut)
+        self.count -= 1
+        # the pit: crumbling sides down to an uneven bottom
+        verts, faces = [], []
+        rings = [(1.02, -0.02, 0.0), (0.97, -0.045, 0.02), (0.9, -0.055, 0.05), (0.8, -0.085, 0.06), (0.6, -0.11, 0.05), (0.3, -deep, 0.03)]
+        for scale, z, rough in rings:
+            for a, b in rim:
+                k = scale * (1 + r.uniform(-rough, rough))
+                verts.append((a * k, b * k, z + r.uniform(-1, 1) * rough * 0.18))
+        verts.append((0, 0, -deep))
+        for q in range(len(rings) - 1):
+            faces += [(q * n + i, q * n + (i + 1) % n, (q + 1) * n + (i + 1) % n, (q + 1) * n + i) for i in range(n)]
+        last = (len(rings) - 1) * n
+        faces += [(last + i, last + (i + 1) % n, len(verts) - 1) for i in range(n)]
+        self.custom("Pit", verts, faces, (x, y, 0), "concrete:#5b5248", smooth=False)
+        # water, held by the pit: its shoreline is wherever the broken sides rise out of it
+        self.custom("PitWater", [(a * 0.96, b * 0.96, 0) for a, b in rim], [tuple(range(n))], (x, y, -0.068), "water")
+        # bits of slab lying in and around the hole
+        for _ in range(13):
+            t, k = r.uniform(0, math.tau), r.choice((r.uniform(0.8, 0.95), r.uniform(1.05, 1.5)))
+            size = r.uniform(0.012, 0.035) * (1.5 if k < 1 else 1)
+            pts = [(size * r.uniform(0.6, 1.2) * math.cos(a), size * r.uniform(0.6, 1.2) * math.sin(a), h * size * r.uniform(0.5, 0.9))
+                   for h in (0, 1) for a in (0.2, 1.5, 2.8, 4.0, 5.2)]
+            self.custom("Rubble", pts, [(4, 3, 2, 1, 0), (5, 6, 7, 8, 9)] + [(i, (i + 1) % 5, 5 + (i + 1) % 5, 5 + i) for i in range(5)],
+                        (x + rx * k * edge(t) * math.cos(t), y + ry * k * edge(t) * math.sin(t), 0.0 if k > 1 else -0.06), "concrete:#8a8377", smooth=False)
+        # joints and cracks do not float across the hole
+        import bmesh  # type: ignore
+        def inside(px, py):
+            t = math.atan2((py - y) / ry, (px - x) / rx) % math.tau
+            return math.hypot((px - x) / rx, (py - y) / ry) < edge(t) * 1.01
+        coll = bpy.data.collections.get("BT_SetLines")
+        for obj in (coll.objects if coll else []):
+            bm = bmesh.new()
+            bm.from_mesh(obj.data)
+            near = [e for e in bm.edges if min(v.co.z for v in e.verts) < 0.03 and math.hypot(*((e.verts[0].co + e.verts[1].co) / 2 - Vector((x, y, 0))).xy) < max(rx, ry) + 0.35]
+            if near:
+                bmesh.ops.subdivide_edges(bm, edges=near, cuts=9)
+                bmesh.ops.delete(bm, geom=[v for v in bm.verts if v.co.z < 0.03 and inside(v.co.x, v.co.y)], context="VERTS")
+                bm.to_mesh(obj.data)
+            bm.free()
+        # cracks running out into the paving from the corners
+        cracks = []
+        for t in corners[::2]:
+            k, a, line = edge(t), t, []
+            px, py = x + rx * k * math.cos(t), y + ry * k * math.sin(t)
+            for _ in range(r.randint(3, 6)):
+                line.append((px, py, 0.004))
+                a += r.uniform(-0.6, 0.6)
+                px, py = px + math.cos(a) * 0.075, py + math.sin(a) * 0.075
+            cracks.append(line)
+        self.lines("HoleCracks", cracks)
 
     def trash_bag(self, loc, s):
         """A slumped, tied bag: wide at the floor, gathered into folds under the knot."""

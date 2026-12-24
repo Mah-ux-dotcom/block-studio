@@ -235,17 +235,15 @@ def street(k, night):
 def alley(k, night):
     """Narrow back alley between two brick buildings, closed by a wall at the far end."""
     r, half, y0, y1 = k.rng, 1.9, -7.5, 8.5
-    k.box("Floor", (0, (y0 + y1) / 2, -0.05), (half * 2 + 0.2, y1 - y0, 0.1), "pavers:#989184")
+    floor = k.box("Floor", (0, (y0 + y1) / 2, -0.05), (half * 2 + 0.2, y1 - y0, 0.1), "pavers:#989184")
     for x0, x1 in ((-half, -0.15), (0.15, half)):
         k.joints(x0, x1, y0, y1, 0.6, 0.4)
-    # drain down the middle, manhole, cracks and a puddle
+    # drain down the middle, manhole, cracks and potholes holding rain water
     k.box("Drain", (0, (y0 + y1) / 2, 0.002), (0.3, y1 - y0, 0.01), "concrete:#7d776d")
     k.lines("DrainSlots", [[(-0.09, y0 + 0.1 * i, 0.011), (0, y0 + 0.1 * i, 0.011), (0.09, y0 + 0.1 * i, 0.011)]
                            for i in range(int((y1 - y0) / 0.1)) if (i // 9) % 3 == 0])
     k.cyl("Manhole", (-0.85, -1.9, 0.006), 0.36, 0.02, "metal:#55585c")
     k.cyl("ManholeLid", (-0.85, -1.9, 0.014), 0.29, 0.02, "metal:#6a6e73")
-    k.puddle((1.15, -0.9, 0.006), 0.38, 0.62)
-    k.puddle((-0.75, 2.6, 0.006), 0.3, 0.4)
     cracks = []
     for _ in range(9):
         x, y, a = r.uniform(-1.6, 1.6), r.uniform(-5, 6), r.uniform(0, 6.28)
@@ -256,6 +254,8 @@ def alley(k, night):
             pts.append((x, y, 0.004))
         cracks.append(pts)
     k.lines("Cracks", cracks)
+    k.pothole(floor, 1.0, -0.9, 0.44, 0.62)
+    k.pothole(floor, -0.8, 2.6, 0.32, 0.4)
 
     for side, h, brick in ((-1, 9.5, "brick:#8c4a32"), (1, 8.0, "brick:#7a5546")):
         x = side * half

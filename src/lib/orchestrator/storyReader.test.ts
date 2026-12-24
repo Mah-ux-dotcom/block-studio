@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { directShots, namedGenre, readStory, reviewWithModel, type Line, type ShotPlan } from "./storyReader";
+import { directShots, namedGenre, readStory, reviewWithModel, wantsHeavyLook, type Line, type ShotPlan } from "./storyReader";
 
 const read=(prompt:string,lines:Line[]=[])=>readStory({prompt,lines});
 const RIVALS:Line[]=[{speaker:"Narrator",text:"In this world, the color you wear decides your rank."},{speaker:"Mara",text:"Move, Grey. This alley is for Reds."},{speaker:"Kai",text:"I was here first."},{speaker:"Kai",text:"Yes. You were a Grey too."}];
@@ -49,4 +49,13 @@ test("a local model can only choose from the lists, and never overrides you",asy
  assert.deepEqual(down.reading,base);assert.match(down.note,/not available/);
  const mine=await reviewWithModel(read("a horror comic",RIVALS),{prompt:"x",lines:RIVALS},async()=>JSON.stringify({genre:"comedy",beats:[]}));
  assert.equal(mine.reading.genre,"horror");
+});
+
+test("a dark, dramatic style reaches the quiet panels, and the opening shot shows the ground",()=>{
+ assert.ok(wantsHeavyLook("Make it a dark, dramatic action manhwa."));assert.ok(wantsHeavyLook("a dark manhwa"));
+ assert.ok(!wantsHeavyLook('Kai stands in a dark alley. Kai: "How dramatic."'));
+ const calm:Line[]=[{speaker:"Kai",text:"Morning."}];const shots:ShotPlan[]=[{shot:"wide",target:0,line:calm[0]} as ShotPlan];
+ const r=readStory({prompt:"an action manhwa",lines:calm});
+ assert.ok(directShots(shots,calm,r,true)[0].look!.tension>=0.65);assert.ok(directShots(shots,calm,r)[0].look!.tension<0.65);
+ assert.notEqual(directShots(shots,calm,r)[0].angle,"low");
 });

@@ -1,6 +1,7 @@
 import { poseFor } from "../comicPoses";
 import fs from "node:fs/promises";
 import path from "node:path";
+import { faceFile } from "../characters/faceFile";
 import { registerIntegrationDriver } from "../jobs/driverRegistry";
 import { readIntegrationSettings } from "./settings";
 import { runProcess, tail } from "./proc";
@@ -112,7 +113,7 @@ export interface PanelEntry{index:number;lines:string|null;tone:string;flat:stri
  /** Comics: who stands in the panel, the layered file the artist draws in, and krita.drawings' export of that drawing. */
  cast?:CastMember[];drawing?:string;figures?:string;characters?:string}
 interface CastMember{name:string;pose:string}
-type ShotOut={file:string;tone?:string;lines?:string|null;flat?:string;shot?:string;heads?:PanelHead[];line?:{speaker:string;text:string};style?:string;render?:string;cast?:CastMember[];drawing?:string;figures?:string};
+type ShotOut={file:string;tone?:string;lines?:string|null;flat?:string;shot?:string;heads?:PanelHead[];line?:{speaker:string;text:string};style?:string;render?:string;cast?:CastMember[];drawing?:string;figures?:string;preview?:string};
 async function appendPanels(context:DriverContext,shots:ShotOut[],where:{location?:string;timeOfDay?:string}={}){
  const dir=await ensureDir(path.join(context.workspace,"panels"));
  const manifest=path.join(dir,"panels.json");
@@ -145,14 +146,16 @@ async function renderScene(context:DriverContext){
  // manga / manhwa: Blender makes the place only. The artist draws the characters: a posed mannequin per character is their guide.
  const comic=context.job.plan.mode==="manga"||context.job.plan.mode==="manhwa";
  // elsewhere: [{characterId, name?, spot?, facing?}] -> the newest built .blend of each
- const characters:{blend?:string;height?:number;gender?:string;name?:string;spot?:number;facing?:number}[]=[];
+ const characters:{blend?:string;height?:number;gender?:string;name?:string;spot?:number;facing?:number;face?:string}[]=[];
  for(const c of (Array.isArray(p.characters)?p.characters:[]) as Record<string,unknown>[]){
   const place={name:c.name?String(c.name):undefined,...(c.spot!==undefined?{spot:Number(c.spot)}:{}),...(c.facing!==undefined?{facing:Number(c.facing)}:{})};
   if(comic){
    const file=path.join(charactersDir(),String(c.characterId)+".json");
    const spec=uuid.test(String(c.characterId))&&await exists(file)?await readJson<{name?:string;height?:number;gender?:string}>(file):null;
    if(!spec)throw new Error("scene.render: character "+String(c.name||c.characterId)+" has no saved description.");
-   characters.push({height:Number(spec.height)||1.7,gender:spec.gender,...place,name:place.name||spec.name});
+   const face=await faceFile(String(c.characterId));
+   characters.push({height:Number(spec.height)||1.7,gender:spec.gender,...place,name:place.name||spec.name,...(face?{face}:{})});
+   if(face)await context.log("Using your face drawing on "+(place.name||spec.name)+"'s mannequin.");
    continue;
   }
   const blend=c.blendFile?String(c.blendFile):await latestCharacterBlend(String(c.characterId||""));
@@ -182,6 +185,7 @@ async function renderScene(context:DriverContext){
  await context.addOutputs("backgrounds",report.renders);
  if(report.shots?.length){
   await context.addOutputs("shots",report.shots.map(s=>s.file));
+  const previews=report.shots.flatMap(s=>s.preview?[s.preview]:[]);if(previews.length)await context.addOutputs("previews",previews);
   await appendPanels(context,report.shots,{location:preset,timeOfDay:String(config.timeOfDay)});
   if(comic)await handOutDrawings(context);
  }

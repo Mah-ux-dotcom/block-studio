@@ -62,32 +62,44 @@ def painted_sky(h, w, mood, seed=5, look=None):
     return (out * (1 + (mult - 1) * (0.65 + 0.5 * heat(look)))).astype(np.float32) if look else out
 
 
-def puddle(mirror, mask, m, mood, seed, look=None):
-    """Still water: mostly the sky's colour, deeper toward the viewer, with a soft upside-down hint of what
-    stands behind it, a bright rim where it meets the ground and one or two thin glints."""
-    h, w = mirror.shape[:2]
+def pooled(out, water, mirror_sky, m, mood, seed, look=None):
+    """Rain water lying in a hole. `out` already holds the painted mirror image of the walls (upside down, in
+    the right place); this adds the reflected sky, the murky bottom showing through near the viewer, a slight
+    ripple, a dark wet shore and the damp stone round it."""
+    h, w = out.shape[:2]
     k = max(h, w) / 1280.0
+    wet = np.clip(water, 0, 1)
+    solid = np.clip(blur(wet, 0.8 * k) * 2 - 1, 0, 1)
+    yy, xx = np.mgrid[0:h, 0:w]
+    n = fbm(h, w, 5 * k, seed + 9, 2, 7.0) - 0.5
+    tx = np.clip(xx + n * 9 * k, 0, w - 1).astype(int)
+    ok = wet[yy, tx] > 0.9
     pull = np.array(LOOKS[genre_of(look)]["sky"], dtype=np.float32) if look else 1.0
-    pale, deep = np.array(m["sky"][1], dtype=np.float32) * pull, np.array(m["sky"][0], dtype=np.float32) * pull
-    rows = np.where(mask.max(axis=1) > 0.5)[0]
-    y = np.linspace(0, 1, h, dtype=np.float32)
-    if len(rows):
-        y = np.clip((np.arange(h, dtype=np.float32) - rows[0]) / max(rows[-1] - rows[0], 1), 0, 1)
-    body = _lerp(pale * 0.92, deep * 0.62, y[:, None, None])
-    dim = luminance(blur(mirror, 3 * k))[..., None]              # shapes only: dark things darken the water
-    water = body * (0.45 + 0.75 * smoothstep(0.1, 0.75, dim)) + (blur(mirror, 3 * k) - dim) * 0.18
-    inner = blur(mask, 2.2 * k)
-    rim = (smoothstep(0.45, 0.62, inner) * (1 - smoothstep(0.80, 0.94, inner)))[..., None]
-    n = fbm(h, w, 5 * k, seed + 9, 2, 16.0)
-    glint = (smoothstep(0.76, 0.80, n) * smoothstep(0.9, 1.0, blur(mask, 5 * k)))[..., None]
-    return np.clip(_lerp(water, np.minimum(pale * 1.12, 1), np.maximum(rim * 0.55, glint * 0.8)), 0, 1).astype(np.float32)
+    sky = (np.array(m["sky"][0], dtype=np.float32) * 0.45 + np.array(m["sky"][1], dtype=np.float32) * 0.55) * pull
+    seen = np.where(ok[..., None], out[yy, tx], out)
+    up = np.where(ok, mirror_sky[yy, tx], mirror_sky)[..., None]
+    # dark painted walls still carry a sheen of daylight on wet surfaces
+    seen = _lerp(seen * 1.15, sky * 1.15, np.maximum(np.clip(up, 0, 1), 0.42 * smoothstep(-0.2, 0.25, n)[..., None]))
+    rows = np.where(wet.max(axis=1) > 0.5)[0]
+    low = np.zeros((h, 1, 1), dtype=np.float32)
+    if len(rows):  # looking down more steeply at the near side: less mirror, more muddy bottom
+        low = np.clip((np.arange(h, dtype=np.float32) - rows[0]) / max(rows[-1] - rows[0], h * 0.05), 0, 1)[:, None, None]
+    mud = np.array([0.20, 0.175, 0.15], dtype=np.float32) * np.array(m["shade"], dtype=np.float32) * 1.3
+    seen = _lerp(seen * 0.92, mud, 0.08 + 0.30 * low)
+    deep = blur(wet, 5 * k)
+    seen = seen * (0.55 + 0.45 * smoothstep(0.55, 0.95, deep))[..., None]      # shore: the bank's own dark reflection
+    glint = smoothstep(0.17, 0.27, blur(fbm(h, w, 4.0 * k, seed + 12, 2, 9.0), 0.8 * k) - 0.5) * smoothstep(0.72, 0.9, deep)
+    seen = _lerp(seen, np.minimum(sky * 1.4, 1), 0.7 * glint[..., None])
+    damp = np.clip(blur(wet, 11 * k) * 1.5, 0, 1) * (1 - wet)
+    out = out * (1 - 0.45 * damp[..., None])
+    return _lerp(out, seen, np.maximum(solid, wet * 0.5)[..., None]).astype(np.float32)
 
 
-def paint(albedo, sun, ao, near, solid, glow=None, lamp=None, figures=None, mood="day", seed=5, look=None, water=None):
+def paint(albedo, sun, ao, near, solid, glow=None, lamp=None, figures=None, mood="day", seed=5, look=None, water=None, mirror_sky=None):
     """albedo: flat local colours. sun: 0..1 crisp direct light. ao: 1 open .. 0 tucked-in corner.
     near: 1 at the camera .. 0 far away. solid: 0 where the sky shows. glow: self-lit surfaces.
     lamp: H x W x 3 light from the location's own lamps. figures: the drawn characters' shadows.
-    water: standing water; there `albedo` holds what it mirrors. look: {genre, emotion, tension}."""
+    water: standing water; there albedo and sun hold what it mirrors, mirror_sky where that is sky. look: {genre, emotion, tension}."""
     m = dict(MOODS.get(mood, MOODS["day"]))
     if look:
         m["lit"], m["shade"] = tinted("lit", m, look), tinted("shade", m, look)
@@ -118,12 +130,12 @@ def paint(albedo, sun, ao, near, solid, glow=None, lamp=None, figures=None, mood
     lit = np.where(lit > 0.7, 0.7 + 0.24 * (1 - np.exp(-(lit - 0.7) / 0.24)), lit)  # pale walls keep some paint in the light
     out = _lerp(shade, lit, light)
     if water is not None:
-        out = _lerp(out, puddle(albedo, water, m, mood, seed, look), np.clip(water, 0, 1)[..., None])
-        tuck_free = 1 - 0.7 * np.clip(water, 0, 1)
-        ao = 1 - (1 - ao) * tuck_free
+        ao = 1 - (1 - ao) * (1 - np.clip(water, 0, 1))
     # corners: a second, soft violet tone
     tuck = np.clip(1 - ao, 0, 1)[..., None]
     out = out * (1 - tuck * np.array([0.56, 0.58, 0.40], dtype=np.float32))
+    if water is not None:
+        out = pooled(out, water, mirror_sky if mirror_sky is not None else np.zeros((h, w), dtype=np.float32), m, mood, seed, look)
     if lamp is not None and m["lamp"]:
         lamp = blur(lamp, 3.0 * k)
         level = luminance(lamp)[..., None]

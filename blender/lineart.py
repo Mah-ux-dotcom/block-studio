@@ -124,6 +124,15 @@ def _strokes(obj, depsgraph):
     return out
 
 
+def project(scene, cam, pts, scale=1):
+    """World points (N x 3) -> pixel positions (N x 2) at `scale` times the render size, and depths (N)."""
+    W, H = scene.render.resolution_x * scale, scene.render.resolution_y * scale
+    proj = np.array(cam.calc_matrix_camera(bpy.context.evaluated_depsgraph_get(), x=W, y=H), dtype=np.float64)
+    v = np.c_[pts, np.ones(len(pts))] @ np.array(cam.matrix_world.inverted(), dtype=np.float64).T
+    c = v @ proj.T
+    return np.c_[(c[:, 0] / c[:, 3] * 0.5 + 0.5) * W, (1 - (c[:, 1] / c[:, 3] * 0.5 + 0.5)) * H], -v[:, 2]
+
+
 def draw(scene, cam, objs, mask=None, seed=7, scale=1, extra=()):
     """Ink coverage (H x W, 0..1) of the Line Art strokes seen by `cam`, plus the cast silhouette.
     scale: draw at a multiple of the render size. extra: more world-space polylines (N x 3)."""

@@ -94,17 +94,19 @@ export function readStory(input:{prompt:string;text?:string;lines:Line[];genre?:
 }
 
 /** Camera and light for every panel from its beat. Keeps who is in the panel and who speaks. */
-export function directShots(shots:ShotPlan[],lines:Line[],reading:Reading):ShotPlan[]{
+/** "dark, dramatic" and the like: a wish for the whole look, so even the quiet panels are painted that way. */
+export function wantsHeavyLook(prompt:string):boolean{
+ return /\b(darker|dramatic|intense|gritty|moody|brutal|dark(?=\s*(?:,|and\b|action|horror|fantasy|mystery|manga|manhwa|comic|story|style|look|mood|tone)))/i.test(prompt.replace(/["“][^"”]*["”]/g," "));
+}
+
+export function directShots(shots:ShotPlan[],lines:Line[],reading:Reading,heavy=false):ShotPlan[]{
  const {genre,beats}=reading;const hard=genre==="action"||genre==="horror"||genre==="fantasy"||genre==="mystery";
  return shots.map((s,i)=>{
   const k=s.line?lines.findIndex(l=>l.speaker===s.line!.speaker&&l.text===s.line!.text):-1;
   const beat:Beat=k>=0?beats[k]:{emotion:"calm",tension:clamp(BASE[genre])};
-  const out:ShotPlan={...s,look:{genre,emotion:beat.emotion,tension:beat.tension}};
+  const out:ShotPlan={...s,look:{genre,emotion:beat.emotion,tension:heavy?Math.max(beat.tension,0.65):beat.tension}};
   const side=i%2?-1:1;
-  if(s.shot==="wide"){ // the establishing panel sets the tone: looking up at it (hard genres) or level
-   if(hard)out.angle="low";
-   return out;
-  }
+  if(s.shot==="wide")return out; // the establishing panel shows the whole place, ground included: level camera
   if(beat.tension>=0.8){out.shot=isNarrator(s.line?.speaker||"")&&beat.emotion!=="reveal"?"medium":"close";}
   else if(beat.tension<0.4&&out.shot==="close")out.shot="medium";
   if(["threat","anger","defiance"].includes(beat.emotion))out.angle="low";      // powerful

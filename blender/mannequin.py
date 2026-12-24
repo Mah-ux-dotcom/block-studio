@@ -59,8 +59,8 @@ def _round(profile, n=24):
 
 
 def build(name, height, pose, at, facing, build_type="male"):
-    """Returns (objects, face guide lines). Lines are world-space polylines on the head: the centre
-    line and the eye line, each point with its outward normal."""
+    """Returns (collection, objects, face guide lines, skull). Lines are world-space polylines on the head: the centre
+    line and the eye line, each point with its outward normal. skull: the head's centre, axes and half sizes."""
     H = height
     J = {j: Vector(PO.to_world(p, *at, facing)) for j, p in PO.skeleton(H, pose).items()}
     right = Vector(PO.to_world((1, 0, 0), 0, 0, 0, facing))
@@ -134,7 +134,7 @@ def build(name, height, pose, at, facing, build_type="male"):
         col.objects.link(o)
         # never in the picture; scene_builder.floor_shadow draws one clean shadow per figure
         o.visible_camera = o.visible_glossy = o.visible_transmission = o.visible_shadow = o.visible_diffuse = False
-    return col, objs, lines
+    return col, objs, lines, {"c": c, "right": right, "fwd": fwd, "up": tilt, "half": tuple(half), "obj": objs[-1]}
 
 
 def _span(a, b, n=24):

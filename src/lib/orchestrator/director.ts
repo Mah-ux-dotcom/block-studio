@@ -12,7 +12,7 @@ import { parseCharacterSpec, type CharacterSpec } from "../characters/characterS
 import { isNarrator } from "../script";
 import type { IntegrationId, WorkspaceMode } from "../types";
 import type { StepInput } from "./planner";
-import { describeReading, directShots, readStory, type Reading } from "./storyReader";
+import { describeReading, directShots, readStory, wantsHeavyLook, type Reading } from "./storyReader";
 
 export const LOCATION_WORDS:[string,RegExp][]=[
  ["alley",/\b(alley ?ways?|alleys?|back ?street)\b/],
@@ -234,7 +234,7 @@ export function direct(input:{prompt:string;mode:WorkspaceMode;allowed:Integrati
     if(cast.length)shots.push({shot:"close",target:0,yaw:10});
    }
    steps.push({action:"scene.render",title:comic?"Make the backgrounds and mannequin guides of scene "+(i+1)+" in Blender: "+sc.preset.replace("_"," "):"Shoot scene "+(i+1)+": "+sc.preset.replace("_"," ")+(cast.length?" with "+cast.map(c=>c.name).join(" & "):""),
-    params:{preset:sc.preset,timeOfDay:sc.timeOfDay,angles:cast.length?(comic?[]:[0]):[0,45,90],characters:cast.map(c=>({characterId:c.id,name:c.name})),shots:comic?directShots(shots,sc.lines,readings[i]):shots}});
+    params:{preset:sc.preset,timeOfDay:sc.timeOfDay,angles:cast.length?(comic?[]:[0]):[0,45,90],characters:cast.map(c=>({characterId:c.id,name:c.name})),shots:comic?directShots(shots,sc.lines,readings[i],wantsHeavyLook(prompt)):shots}});
   });
  }
  if(comic&&scenes.length){

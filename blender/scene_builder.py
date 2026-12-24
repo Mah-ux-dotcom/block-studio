@@ -37,6 +37,7 @@ import lineart as LA  # noqa: E402
 import npr_logic as N  # noqa: E402
 import manhwa_paint as MP  # noqa: E402
 import art_check as AC  # noqa: E402
+import face_guide as FG  # noqa: E402
 import mannequin as M  # noqa: E402
 import pose_logic as PO  # noqa: E402
 import set_library as S  # noqa: E402
@@ -428,6 +429,17 @@ def comic_sun(loc):
     return -side * (0.5 if loc.interior else 0.3)
 
 
+def swap_materials(materials, new):
+    """Put another material in every slot that holds one of `materials`; returns undo."""
+    undo = []
+    for o in bpy.data.objects:
+        for s in o.material_slots:
+            if s.material in materials:
+                undo.append((s, s.material))
+                s.material = new
+    return undo
+
+
 def paint_passes(scene, base, away, mood, interior):
     """The plain pictures manhwa_paint builds on: flat colour, one hard sun, corners and distance,
     self-lit surfaces and (dusk, night) the light of the location's lamps."""
@@ -513,6 +525,17 @@ def paint_passes(scene, base, away, mood, interior):
                 shoot("glow", 6)
             finally:
                 restore_materials(undo)
+        if wet:  # what the water mirrors: white where that is open sky
+            undo = swap_emission(mats - wet, lambda m: (0, 0, 0, 1))
+            scene.world = bpy.data.worlds.new("BT_White")
+            scene.world.use_nodes = True
+            scene.world.node_tree.nodes["Background"].inputs["Color"].default_value = (1, 1, 1, 1)
+            try:
+                shoot("skyglass", 6)
+            finally:
+                restore_materials(undo)
+                bpy.data.worlds.remove(scene.world)
+                scene.world = None
         layer.material_override = material("BT_Geometry", geometry)
         shoot("geometry", 12)
         layer.material_override = material("BT_Clay", clay)
@@ -531,7 +554,15 @@ def paint_passes(scene, base, away, mood, interior):
         for o, _ in open_up:
             o.visible_shadow = False
         scene.cycles.diffuse_bounces = 0
-        shoot("sun", 8)
+        swapped = []
+        if wet:  # keep the mirror, so the reflected walls carry their own light and shadow
+            layer.material_override = None
+            swapped = swap_materials(mats - wet, made[-1])
+        try:
+            shoot("sun", 8)
+        finally:
+            for slot, mat in swapped:
+                slot.material = mat
     finally:
         layer.material_override = None
         for o, was in open_up:
@@ -547,6 +578,7 @@ def paint_passes(scene, base, away, mood, interior):
     return {"albedo": out["albedo"][..., :3], "sun": out["sun"][..., 0], "solid": out["sun"][..., 3],
             "near": out["geometry"][..., 0], "ao": N.smoothstep(0.25, 0.95, N.blur(out["geometry"][..., 1], 1.6 * k)),
             "glow": out["glow"][..., 0] if glowing else None, "water": out["glow"][..., 1] if wet else None,
+            "mirror_sky": out["skyglass"][..., 0] if wet else None,
             "lamp": out["lamp"][..., :3] / max(float(np.percentile(out["lamp"][..., :3].max(axis=2), 97)), 1e-3) if "lamp" in out else None}
 
 
@@ -726,7 +758,100 @@ def examine_framing(scene, cam, target, placed, main, tilt, clamp, is_cast):
     return sorted(set(first[1]) - set(best[2])), sorted(set(best[2]))
 
 
+def load_face(ch, report):
+    """The artist's own front-view face for this character, ready to put on the mannequin; or None."""
+    if not ch.get("face"):
+        return None
+    try:
+        ink = FG.read(read_png(ch["face"]))
+        at = FG.measure(ink)
+        lines, fill, x0, y0 = FG.prepare(ink, at)
+        return {"lines": lines, "fill": fill, "at": at, "x0": x0, "y0": y0}
+    except Exception as exc:  # a plain mannequin is better than no page
+        report["warnings"].append(f"The face drawing of {ch.get('name')} could not be used: {exc}. Its mannequin has a plain head.")
+        return None
+
+
+FACE_TURN = 62  # degrees off the front beyond which a front drawing would look squashed
+
+
+def face_layer(scene, cam, p, scale, report, i):
+    """(line coverage, head shape) of the artist's face on this mannequin, or None for a plain head."""
+    art = p.get("drawing")
+    if not art:
+        return None
+    np, s = N.np, p["skull"]
+    to_cam = (cam.matrix_world.translation - s["c"]).normalized()
+    flat = to_cam - s["up"] * to_cam.dot(s["up"])
+    turn = math.degrees(flat.angle(s["fwd"])) if flat.length > 1e-4 else 90
+    if turn > FACE_TURN:
+        report["warnings"].append(f"shot {i}: {p['name']} is turned {turn:.0f} degrees away, too far for a front-view face; the head is plain there.")
+        return None
+    grid = FG.shell(art["lines"], art["at"], art["x0"], art["y0"], s["half"], turn)
+    # the picture's right is the figure's left
+    axes = np.array([-s["right"], s["fwd"], s["up"]], dtype=np.float64)
+    pts = grid.reshape(-1, 3) @ axes + np.array(s["c"])
+    screen, depth = LA.project(scene, cam, pts, scale)
+    if (depth <= 0.05).any():
+        return None
+    screen, depth = screen.reshape(grid.shape[:2] + (2,)), depth.reshape(grid.shape[:2])
+    across = float(np.ptp(screen[..., 0]))
+    times = max(1, int(art["lines"].shape[1] / max(across, 1)))
+    H, W = scene.render.resolution_y * scale, scene.render.resolution_x * scale
+    return FG.warp(FG.shrink(art["lines"], times), FG.shrink(art["fill"], times), screen, depth, H, W)
+
+
+def figure_light(scene, base, placed, sun):
+    """The mannequins alone, as plain clay lit from the sun's side, but low enough to shape the front: (light 0..1, coverage 0..1)."""
+    layer, np = bpy.context.view_layer, N.np
+    mine = {o for p in placed for o in p["objs"]}
+    others = [o for o in bpy.data.objects if o not in mine and o.type in {"MESH", "CURVE", "CURVES"} and not o.is_holdout]
+    shadows = [(o, o.visible_shadow) for o in others]
+    lights = [(o, o.hide_render) for o in bpy.data.objects if o.type == "LIGHT"]
+    saved = (scene.cycles.samples, scene.cycles.use_denoising, scene.world, scene.view_settings.view_transform, scene.view_settings.exposure,
+             scene.render.film_transparent, scene.render.image_settings.color_mode, scene.cycles.diffuse_bounces)
+    clay = bpy.data.materials.new("BT_FigureClay")
+    lamp = bpy.data.objects.new("BT_FigureSun", bpy.data.lights.new("BT_FigureSun", "SUN"))
+    scene.collection.objects.link(lamp)
+    try:
+        for o, _ in lights:
+            o.hide_render = True
+        for o in others:
+            o.is_holdout, o.visible_shadow = True, False
+        for o in mine:
+            o.visible_camera = o.visible_shadow = True
+        lamp.data.energy, lamp.data.angle = 4.0, 0.02
+        ahead = scene.camera.matrix_world.to_quaternion() @ Vector((0, 0, -1))
+        side = Vector((sun.x, sun.y, 0)).normalized() + Vector((ahead.x, ahead.y, 0)).normalized() * 0.6
+        lamp.rotation_euler = Vector((side.x, side.y, -0.9)).to_track_quat("-Z", "Y").to_euler()
+        layer.material_override = clay
+        scene.cycles.samples, scene.cycles.use_denoising, scene.world, scene.cycles.diffuse_bounces = 12, False, None, 0
+        scene.view_settings.view_transform, scene.view_settings.exposure = "Raw", 0.0
+        scene.render.film_transparent, scene.render.image_settings.color_mode = True, "RGBA"
+        scene.render.filepath = str(base) + "-clay.png"
+        bpy.ops.render.render(write_still=True)
+        px = read_png(scene.render.filepath).copy()
+        Path(scene.render.filepath).unlink(missing_ok=True)
+    finally:
+        layer.material_override = None
+        for o, was in lights:
+            o.hide_render = was
+        for o, was in shadows:
+            o.is_holdout, o.visible_shadow = False, was
+        for o in mine:
+            o.visible_camera = o.visible_shadow = False
+        bpy.data.objects.remove(lamp)
+        bpy.data.materials.remove(clay)
+        (scene.cycles.samples, scene.cycles.use_denoising, scene.world, scene.view_settings.view_transform, scene.view_settings.exposure,
+         scene.render.film_transparent, scene.render.image_settings.color_mode, scene.cycles.diffuse_bounces) = saved
+    there = np.clip(px[..., 3], 0, 1)
+    size = max(there.shape) / 1280  # an even edge between light and shade, without render grain
+    even = N.blur(px[..., 0] * there, 3 * size) / np.maximum(N.blur(there, 3 * size), 0.05)
+    return N.smoothstep(0.2, 0.27, even), there
+
+
 GUIDE_COLOURS = [(96, 176, 255), (255, 150, 130), (120, 205, 140), (200, 150, 240), (240, 190, 90), (110, 200, 210)]
+FACE_COLOUR = (70, 78, 96)
 PLACE_COLOUR = (158, 172, 190)  # the place in the drawing file: light, so new ink reads on top
 
 
@@ -737,7 +862,7 @@ def pose_mannequins(placed, poses):
             M.remove(p["col"])
         pose = poses.get(p["name"], "relaxed")
         p["pose"] = pose if pose in PO.POSES else "relaxed"
-        p["col"], p["objs"], p["face"] = M.build(p["name"], p["height"], p["pose"], p["at"], p["facing"], p["build"])
+        p["col"], p["objs"], p["face"], p["skull"] = M.build(p["name"], p["height"], p["pose"], p["at"], p["facing"], p["build"])
         p["head"] = Vector(PO.to_world(PO.head_base(p["height"], p["pose"]), *p["at"], p["facing"]))
     bpy.context.view_layer.update()
 
@@ -843,7 +968,7 @@ def drawn_layers(scene, cam, base, placed, style, kind, report, i, loc, tod, loo
     write_png(files["tone"], art)
     for p in placed:
         p["col"].hide_viewport = False
-    guides = []
+    guides, faces = [], []
     eye = np.array(cam.matrix_world.translation)
     for p, obj in zip(placed, figures):
         face = []
@@ -856,7 +981,17 @@ def drawn_layers(scene, cam, base, placed, style, kind, report, i, loc, tod, loo
                     if len(run) > 1:
                         face.append(np.array(run))
                     run = []
-        guides.append(LA.draw(scene, cam, [obj], None, seed=i, scale=2, extra=face)[0])
+        mine = face_layer(scene, cam, p, 2, report, i)
+        if mine:  # the artist's face replaces the plain head and its guide lines
+            p["skull"]["obj"].hide_viewport = True
+            bpy.context.view_layer.update()
+            face = []
+        cov = LA.draw(scene, cam, [obj], None, seed=i, scale=2, extra=face)[0]
+        if mine:
+            p["skull"]["obj"].hide_viewport = False
+            cov = cov * (1 - mine[1])
+        guides.append(cov)
+        faces.append(mine)
     report.setdefault("lineArt", []).append({"shot": i, "strokes": n})
     ink = np.zeros(nobody.shape + (4,), dtype=np.float32)
     ink[..., 3] = N.halve(lines2)
@@ -882,10 +1017,16 @@ def drawn_layers(scene, cam, base, placed, style, kind, report, i, loc, tod, loo
     colour = np.full((H, W, 4), 255, dtype=np.uint8)
     colour[..., :3] = (np.clip(rgb, 0, 1) * 255 + 0.5).astype(np.uint8).repeat(2, 0).repeat(2, 1)
     empty = np.zeros((H, W, 4), dtype=np.uint8)
+    behind = np.ones_like(lines2)  # the place steps back behind the artist's face
+    for f in faces:
+        if f:
+            behind = behind * (1 - 0.8 * f[1])
     layers = [{"name": "GUIDE Paper", "rgba": paper}, {"name": "GUIDE Background colour", "rgba": colour, "hidden": True},
-              {"name": "GUIDE Background lines", "rgba": layer(lines2, PLACE_COLOUR)}]
+              {"name": "GUIDE Background lines", "rgba": layer(lines2 * behind, PLACE_COLOUR)}]
     for k, (p, cov) in enumerate(zip(placed, guides)):
         layers.append({"name": "GUIDE Mannequin " + p["name"], "rgba": layer(cov, GUIDE_COLOURS[k % len(GUIDE_COLOURS)])})
+        if faces[k]:
+            layers.append({"name": "GUIDE Face " + p["name"], "rgba": layer(faces[k][0], FACE_COLOUR)})
     layers += [{"name": "Colour", "rgba": empty}, {"name": "Line art", "rgba": empty}]
     view = np.full((H, W, 3), 255, dtype=np.float32)
     for ly in layers[2:-2]:
@@ -896,7 +1037,39 @@ def drawn_layers(scene, cam, base, placed, style, kind, report, i, loc, tod, loo
     psd_writer.write_psd(files["drawing"], W, H, layers, view)
     files["guide"] = str(base) + "-guide.png"
     write_png(files["guide"], view.astype(np.float32) / 255)
+    files["preview"] = str(base) + "-preview.png"
+    write_png(files["preview"], stand_in(scene, base, placed, guides, faces, rgb * (1 - ink[..., 3:4]) + ink[..., :3] * ink[..., 3:4],
+                                         comic_sun(loc), look, tod, style))
     return files
+
+
+def stand_in(scene, base, placed, guides, faces, panel, sun, look, tod, style):
+    """The panel with the plain mannequins standing in it, to judge the scene before anything is drawn."""
+    np = N.np
+    light, there = figure_light(scene, base, placed, sun)
+    head = np.zeros_like(there)
+    for f in faces:
+        if f:
+            head = np.maximum(head, N.halve(f[1]))
+    # the drawn head is wider than the clay one: carry the light on into the hair and ears
+    near = N.blur(there, 12)
+    spread = N.blur(light * there, 12) / np.maximum(near, 1e-3)
+    light = np.where(there > 0.5, light, np.clip(spread, 0, 1))
+    there = np.maximum(there, head)
+    if style == "manhwa":
+        m = MP.MOODS[tod]
+        grey = MP.TIME_LEVEL[tod]
+        lit = (0.78 + 0.08 * np.array(m["lit"], dtype=np.float32)) * grey   # near-white paper with a breath of the scene's colour
+        shade = (0.52 + 0.12 * np.array(m["shade"], dtype=np.float32)) * grey
+        lit, shade = np.clip(lit, 0, 0.97), np.clip(shade, 0, 0.8)
+    else:
+        lit, shade = np.ones(3, dtype=np.float32), np.full(3, 0.8, dtype=np.float32)
+    out = panel * (1 - there[..., None]) + (shade + (lit - shade) * light[..., None]) * there[..., None]
+    for cov, f in zip(guides, faces):
+        out = out * (1 - 0.75 * N.halve(cov)[..., None])
+        if f:
+            out = out * (1 - 0.94 * N.halve(f[0])[..., None])
+    return np.clip(out, 0, 1).astype(np.float32)
 
 
 def aim(cam, target, tilt=0.0):
@@ -952,7 +1125,7 @@ def main():
                 z = floor_height(x, y)
                 placed.append({"rig": None, "head": Vector((x, y, z + PO.NECK * height)), "facing": facing, "objs": [],
                                "name": ch.get("name") or f"Character {i + 1}", "at": (x, y, z), "height": height,
-                               "build": ch.get("gender") or "male"})
+                               "build": ch.get("gender") or "male", "drawing": load_face(ch, report)})
                 report["characters"].append({"name": ch.get("name"), "at": [round(x, 2), round(y, 2)], "facing": facing})
                 continue
             try:

@@ -141,20 +141,53 @@ def is_narrator(speaker):
     return str(speaker or "").strip().lower() in {"narrator", "narration", "voiceover", "voice over"}
 
 
-def caption(rect, text, font_px=34, max_chars=26, upper=False):
+def head_circle(head, mouth, rect):
+    """(x, y, radius) in page pixels around a face. The head point sits on the forehead, so the
+    face centre is below it (measured on rendered close-ups), toward the mouth point."""
+    dx, dy = (mouth[0] - head[0], mouth[1] - head[1]) if mouth else (0, 0)
+    return (head[0] + dx * 0.8, head[1] + dy * 0.8, max(1.35 * math.hypot(dx, dy), rect[3] * 0.07))
+
+
+def covers(cx, cy, rx, ry, circles):
+    """How much a box hides the given heads: the sum of each head's hidden share (0..1 each)."""
+    total = 0.0
+    for hx, hy, r in circles:
+        w = min(cx + rx, hx + r) - max(cx - rx, hx - r)
+        h = min(cy + ry, hy + r) - max(cy - ry, hy - r)
+        if w > 0 and h > 0:
+            total += w * h / (4 * r * r)
+    return total
+
+
+def clearest(rect, cx, cy, rx, ry, pad, circles, near=None):
+    """Keep (cx, cy) when it hides no head; else the spot in the panel that hides least, then
+    the one closest to `near` (the speaker) or to the original spot."""
+    if covers(cx, cy, rx, ry, circles) < 0.02:
+        return cx, cy
+    x, y, w, h = rect
+    x0, x1, y0, y1 = x + rx + pad, x + w - rx - pad, y + ry + pad, y + h - ry - pad
+    nx, ny = near or (cx, cy)
+    spots = [(cx, cy)] + [(x0 + (x1 - x0) * i / 8, y0 + (y1 - y0) * j / 8) for i in range(9) for j in range(9)
+                          if x1 >= x0 and y1 >= y0]
+    return min(spots, key=lambda p: (round(covers(p[0], p[1], rx, ry, circles), 1),
+                                     math.hypot(p[0] - nx, p[1] - ny)))
+
+
+def caption(rect, text, font_px=34, max_chars=22, upper=False, avoid=()):
     """Narration box in the panel's top-left corner. Same fields as balloon() plus kind
     "caption": a rectangle of half-size rx, ry, never a tail."""
     x, y, w, h = rect
     pad = max(18, font_px * 0.6)
-    fit = max(8, int((w - 2 * pad - font_px * 1.4) / (font_px * 0.62)))
+    fit = max(8, int((w - 2 * pad - font_px * 1.4) / (font_px * 0.56)))
     lines = wrap(text.upper() if upper else text, min(max_chars, fit))
-    rx = min(w / 2 - pad, max(len(s) for s in lines) * font_px * 0.62 / 2 + font_px * 0.7)
+    rx = min(w / 2 - pad, max(len(s) for s in lines) * font_px * 0.56 / 2 + font_px * 0.5)
     ry = len(lines) * font_px * 1.22 / 2 + font_px * 0.5
-    return {"kind": "caption", "cx": x + pad + rx, "cy": y + pad + ry, "rx": rx, "ry": ry,
+    cx, cy = clearest(rect, x + pad + rx, y + pad + ry, rx, ry, pad, avoid)
+    return {"kind": "caption", "cx": cx, "cy": cy, "rx": rx, "ry": ry,
             "lines": lines, "fontPx": font_px, "tail": None}
 
 
-def balloon(rect, text, mouth=None, head=None, font_px=34, max_chars=16, upper=False):
+def balloon(rect, text, mouth=None, head=None, font_px=34, max_chars=16, upper=False, avoid=()):
     """Ellipse balloon near the top of the panel, above the speaker, with a tail toward the mouth.
 
     mouth/head are page-pixel points (or None when the speaker is off panel: no tail).
@@ -177,6 +210,7 @@ def balloon(rect, text, mouth=None, head=None, font_px=34, max_chars=16, upper=F
         side = 1 if head[0] < x + w / 2 else -1
         cx = min(max(head[0] + side * (rx + font_px * 3.2), x + rx + pad), x + w - rx - pad)
         cy = min(max(head[1] - ry * 0.4, y + ry + pad), y + h - ry - pad)
+    cx, cy = clearest(rect, cx, cy, rx, ry, pad, avoid, head)
     if mouth:
         dx, dy = mouth[0] - cx, mouth[1] - cy
         dist = math.hypot(dx, dy)
@@ -188,6 +222,9 @@ def balloon(rect, text, mouth=None, head=None, font_px=34, max_chars=16, upper=F
             room = dist - t
             if room > font_px * 0.6:
                 reach = min(room * 0.55, font_px * 4.5)
+                for hx, hy, r in avoid:  # stop at the speaker's head, never across the face
+                    if head and math.hypot(hx - head[0], hy - head[1]) < r:
+                        reach = min(reach, max(font_px * 0.9, math.hypot(hx - ex, hy - ey) - r * 0.9))
                 tip = (ex + ux * reach, ey + uy * reach)
                 base_half = min(rx, ry) * 0.22
                 px, py = -uy, ux

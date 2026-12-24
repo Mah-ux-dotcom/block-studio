@@ -68,6 +68,15 @@ class PageLogicTest(unittest.TestCase):
         self.assertIsNone(P.balloon(rect, "Hello", None, None)["tail"])
         self.assertEqual(P.balloon(rect, "hi there", None, None, upper=True)["lines"], ["HI THERE"])
 
+    def test_lettering_keeps_off_faces(self):
+        rect = (0, 0, 600, 600)
+        heads = [(150, 110, 70), (480, 200, 70)]
+        c = P.caption(rect, "Nobody had ever talked back to a Red.", font_px=30, avoid=heads)
+        self.assertLess(P.covers(c["cx"], c["cy"], c["rx"], c["ry"], heads), 0.1)
+        b = P.balloon(rect, "Move, Grey. This hallway is for Reds.", mouth=(470, 230), head=(480, 200), font_px=30, avoid=heads)
+        self.assertLess(P.covers(b["cx"], b["cy"], b["rx"], b["ry"], heads), 0.1)
+        self.assertIsNotNone(b["tail"])
+
     def test_narration_is_a_box_inside_the_panel(self):
         rect = (48, 100, 704, 680)
         c = P.caption(rect, "In this world, the color you are born with decides your rank.", font_px=30)

@@ -263,8 +263,16 @@ def load_rgba(path, w, h):
     return (np.clip(buf.reshape(h, w, 4)[::-1], 0, 1) * 255 + 0.5).astype(np.uint8)
 
 
-def compose_page(cfg, page, n, out, font):
+def load_font(cfg):
+    path = cfg.get("fontPath")
+    if path and Path(path).exists():
+        return bpy.data.fonts.load(path, check_existing=True)
+    return None
+
+
+def compose_page(cfg, page, n, out):
     reset()
+    font = load_font(cfg)  # after reset(): resetting the scene frees loaded fonts
     scene = bpy.context.scene
     mode = cfg.get("mode", "manga")
     W, H = page["width"], page["height"]
@@ -318,17 +326,23 @@ def compose_page(cfg, page, n, out, font):
         if not line or not line.get("text"):
             continue
         head = mouth = None
+        avoid = []  # every face in the panel: lettering keeps off them
         for hd in panel.get("heads") or []:
+            if hd.get("visible"):
+                hp = P.image_to_panel(hd["x"], hd["y"], crop, (x, y, w, h))
+                mp = P.image_to_panel(hd.get("mouthX", hd["x"]), hd.get("mouthY", hd["y"]), crop, (x, y, w, h))
+                if x <= hp[0] <= x + w and y <= hp[1] <= y + h:
+                    avoid.append(P.head_circle(hp, mp, (x, y, w, h)))
             if hd.get("name") == line.get("speaker") and hd.get("visible"):
                 head = P.image_to_panel(hd["x"], hd["y"], crop, (x, y, w, h))
                 mouth = P.image_to_panel(hd.get("mouthX", hd["x"]), hd.get("mouthY", hd["y"]), crop, (x, y, w, h))
         if head and not (x <= head[0] <= x + w and y <= head[1] <= y + h):
             head = mouth = None  # cropped out of the panel
         if P.is_narrator(line.get("speaker")):
-            b = P.caption((x, y, w, h), line["text"], font_px=font_px, upper=(mode == "manga"))
+            b = P.caption((x, y, w, h), line["text"], font_px=font_px, upper=(mode == "manga"), avoid=avoid)
         else:
             b = P.balloon((x, y, w, h), line["text"], mouth, head, font_px=font_px,
-                          max_chars=14 if mode == "manga" else 20, upper=(mode == "manga"))
+                          max_chars=14 if mode == "manga" else 20, upper=(mode == "manga"), avoid=avoid)
         b["speaker"] = line.get("speaker")
         b["panel"] = slot["index"]
         layout["balloons"].append(b)
@@ -385,13 +399,10 @@ def main():
         mode = cfg.get("mode", "manga")
         pages = P.manhwa_strips(panels) if mode == "manhwa" else P.manga_pages(panels)
         for n, page in enumerate(pages, start=1):
-            font = None
-            if cfg.get("fontPath") and Path(cfg["fontPath"]).exists():
-                font = bpy.data.fonts.load(cfg["fontPath"], check_existing=True)
-            elif cfg.get("fontPath"):
+            if n == 1 and cfg.get("fontPath") and not Path(cfg["fontPath"]).exists():
                 report["warnings"].append(f"Font not found: {cfg['fontPath']}; used Blender's built-in font.")
-            report["pages"].append(compose_page(cfg, page, n, out, font))
-            if font is None and n == 1 and not cfg.get("fontPath"):
+            report["pages"].append(compose_page(cfg, page, n, out))
+            if n == 1 and not cfg.get("fontPath"):
                 report["warnings"].append("No lettering font set; used Blender's built-in font. Set a comic font in Settings for production lettering.")
         report["status"] = "succeeded"
     except Exception as exc:

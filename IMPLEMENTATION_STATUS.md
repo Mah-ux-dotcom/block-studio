@@ -79,11 +79,19 @@ frames, balloons, lettering), with `comic/layout.json` describing panels, crops,
 - Balloon placement is rule-based (above the speaker, beside the head when there is no room); it does not avoid other characters, so check busy panels.
 - Clothing colour is applied as a multiply tint; patterned textures stay patterned.
 
+## Narrated run (2026-12-24, Linux, no GPU)
+
+One prompt with `Narrator: "In this world..."` lines was run in Roblox, manga and manhwa mode with real Piper voices
+(ryan, joe, lessac), the MakeHuman system asset pack and Krita 5.2.2. The Roblox job ran start to finish: 23 s, 1080x1920
+(rendered at 540x960). The comic jobs rendered all panels through the app; their page layout and Krita steps were then
+re-run directly with the same scripts after fixing a lettering-font crash and caption placement. The system asset pack has
+no matching hoodie, jacket or trousers, so clothes were the procedural fallback.
+
 ## Verification commands
 
 ```
 npm run typecheck
-npm run test:unit      # 56 tests
-npm run test:python    # 39 tests (bpy-free; the PSD test needs numpy, psd-tools optional)
+npm run test:unit      # 59 tests
+npm run test:python    # 44 tests (bpy-free; the PSD test needs numpy, psd-tools optional)
 npm run build
 ```

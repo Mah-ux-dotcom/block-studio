@@ -159,9 +159,10 @@ def covers(cx, cy, rx, ry, circles):
     return total
 
 
-def clearest(rect, cx, cy, rx, ry, pad, circles, near=None):
+def clearest(rect, cx, cy, rx, ry, pad, circles, near=None, drop=1.0):
     """Keep (cx, cy) when it hides no head; else the spot in the panel that hides least, then
-    the one closest to `near` (the speaker) or to the original spot."""
+    the one closest to `near` (the speaker) or to the original spot. drop > 1 makes moving down
+    cost more than moving sideways (captions belong at the top)."""
     if covers(cx, cy, rx, ry, circles) < 0.02:
         return cx, cy
     x, y, w, h = rect
@@ -170,7 +171,7 @@ def clearest(rect, cx, cy, rx, ry, pad, circles, near=None):
     spots = [(cx, cy)] + [(x0 + (x1 - x0) * i / 8, y0 + (y1 - y0) * j / 8) for i in range(9) for j in range(9)
                           if x1 >= x0 and y1 >= y0]
     return min(spots, key=lambda p: (round(covers(p[0], p[1], rx, ry, circles), 1),
-                                     math.hypot(p[0] - nx, p[1] - ny)))
+                                     math.hypot(p[0] - nx, (p[1] - ny) * drop)))
 
 
 def caption(rect, text, font_px=34, max_chars=22, upper=False, avoid=()):
@@ -179,10 +180,14 @@ def caption(rect, text, font_px=34, max_chars=22, upper=False, avoid=()):
     x, y, w, h = rect
     pad = max(18, font_px * 0.6)
     fit = max(8, int((w - 2 * pad - font_px * 1.4) / (font_px * 0.56)))
-    lines = wrap(text.upper() if upper else text, min(max_chars, fit))
-    rx = min(w / 2 - pad, max(len(s) for s in lines) * font_px * 0.56 / 2 + font_px * 0.5)
-    ry = len(lines) * font_px * 1.22 / 2 + font_px * 0.5
-    cx, cy = clearest(rect, x + pad + rx, y + pad + ry, rx, ry, pad, avoid)
+    body = text.upper() if upper else text
+    for chars in (max_chars, 18, 15, 12, max_chars):  # a narrower box in the corner beats moving onto a body
+        lines = wrap(body, min(chars, fit))
+        rx = min(w / 2 - pad, max(len(s) for s in lines) * font_px * 0.56 / 2 + font_px * 0.5)
+        ry = len(lines) * font_px * 1.22 / 2 + font_px * 0.5
+        if covers(x + pad + rx, y + pad + ry, rx, ry, avoid) < 0.02:
+            break
+    cx, cy = clearest(rect, x + pad + rx, y + pad + ry, rx, ry, pad, avoid, drop=4.0)
     return {"kind": "caption", "cx": cx, "cy": cy, "rx": rx, "ry": ry,
             "lines": lines, "fontPx": font_px, "tail": None}
 

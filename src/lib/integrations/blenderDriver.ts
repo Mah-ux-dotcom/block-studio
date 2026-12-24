@@ -110,9 +110,9 @@ export interface PanelHead{name:string;x:number;y:number;mouthX:number;mouthY:nu
 export interface PanelEntry{index:number;lines:string|null;tone:string;flat:string;shot?:string;scene?:number;heads?:PanelHead[];line?:{speaker:string;text:string};style?:string;render?:string;
  location?:string;timeOfDay?:string;
  /** Comics: who stands in the panel, the layered file the artist draws in, and krita.drawings' export of that drawing. */
- cast?:CastMember[];drawing?:string;characters?:string}
+ cast?:CastMember[];drawing?:string;figures?:string;characters?:string}
 interface CastMember{name:string;pose:string}
-type ShotOut={file:string;tone?:string;lines?:string|null;flat?:string;shot?:string;heads?:PanelHead[];line?:{speaker:string;text:string};style?:string;render?:string;cast?:CastMember[];drawing?:string};
+type ShotOut={file:string;tone?:string;lines?:string|null;flat?:string;shot?:string;heads?:PanelHead[];line?:{speaker:string;text:string};style?:string;render?:string;cast?:CastMember[];drawing?:string;figures?:string};
 async function appendPanels(context:DriverContext,shots:ShotOut[],where:{location?:string;timeOfDay?:string}={}){
  const dir=await ensureDir(path.join(context.workspace,"panels"));
  const manifest=path.join(dir,"panels.json");
@@ -120,7 +120,7 @@ async function appendPanels(context:DriverContext,shots:ShotOut[],where:{locatio
  let index=cur.panels.reduce((m,p)=>Math.max(m,p.index),0);
  for(const s of shots)cur.panels.push({index:++index,lines:s.lines??null,tone:s.tone||s.file,flat:s.flat||s.file,scene:context.stepIndex+1,
   ...(s.shot?{shot:s.shot}:{}),...(s.heads?{heads:s.heads}:{}),...(s.line?{line:s.line}:{}),
-  ...(s.style?{style:s.style}:{}),...(s.render?{render:s.render}:{}),...(s.cast?{cast:s.cast}:{}),...(s.drawing?{drawing:s.drawing}:{}),...where});
+  ...(s.style?{style:s.style}:{}),...(s.render?{render:s.render}:{}),...(s.cast?{cast:s.cast}:{}),...(s.drawing?{drawing:s.drawing}:{}),...(s.figures?{figures:s.figures}:{}),...where});
  cur.status="succeeded";
  await writeJson(manifest,cur);
 }
@@ -248,7 +248,7 @@ async function composePages(context:DriverContext){
  const fontPath=String(p.fontPath||settings.blender.options?.letteringFont||"");
  const out=await ensureDir(path.join(context.workspace,"comic"));
  const cfgPath=path.join(out,"pages.json");
- await writeJson(cfgPath,{mode,panels,fontPath:fontPath||undefined,samples:context.job.plan.quality==="draft"?4:8});
+ await writeJson(cfgPath,{mode,panels,fontPath:fontPath||undefined,samples:16});
  await context.log("Composing "+panels.length+" panel(s) into "+(mode==="manhwa"?"a vertical manhwa strip":"right-to-left manga pages")+" with balloons and lettering.");
  await runBlender(context,["--python",script("page_composer.py"),"--",cfgPath,out],"page composition",60*60*1000);
  const layoutPath=path.join(out,"layout.json");

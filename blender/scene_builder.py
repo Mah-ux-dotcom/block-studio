@@ -520,8 +520,10 @@ def head_positions(scene, cam, placed):
     scene.view_layers[0].update()
     out = []
     for p in placed:
-        v = world_to_camera_view(scene, cam, p["head"] + Vector((0, 0, 0.12)))  # head bone root is at the neck
-        mouth = world_to_camera_view(scene, cam, p["head"] + Vector((0, 0, 0.03)))
+        # head bone root is at the neck; a mannequin's points leave room for the hair the artist adds
+        top, low = (0.13 * p["height"], 0.05 * p["height"]) if p.get("height") else (0.12, 0.03)
+        v = world_to_camera_view(scene, cam, p["head"] + Vector((0, 0, top)))
+        mouth = world_to_camera_view(scene, cam, p["head"] + Vector((0, 0, low)))
         visible = v.z > 0 and -0.05 <= v.x <= 1.05 and -0.05 <= v.y <= 1.05
         out.append({"name": p["name"], "x": round(v.x, 4), "y": round(1 - v.y, 4),
                     "mouthX": round(mouth.x, 4), "mouthY": round(1 - mouth.y, 4), "visible": bool(visible)})
@@ -544,6 +546,51 @@ def pose_mannequins(placed, poses):
     bpy.context.view_layer.update()
 
 
+def body_mask(scene, cam, placed, size=96):
+    """Coarse picture (white = a mannequin is there), for covering the background behind line art."""
+    from bpy_extras.object_utils import world_to_camera_view  # type: ignore
+    W, H = scene.render.resolution_x, scene.render.resolution_y
+    w, h = (size, max(1, round(size * H / W))) if W >= H else (max(1, round(size * W / H)), size)
+    m = N.np.zeros((h + 2, w + 2), dtype=N.np.float32)
+    for p in placed:
+        for o in p["objs"]:
+            for v in o.data.vertices:
+                q = world_to_camera_view(scene, cam, o.matrix_world @ v.co)
+                x, y = int(q.x * w + 1), int((1 - q.y) * h + 1)
+                if q.z > 0 and 0 <= x < w + 2 and 0 <= y < h + 2:
+                    m[y, x] = 1
+    return (N.blur(m, 1.0) > 0.12).astype(N.np.float32)[1:-1, 1:-1]
+
+
+def floor_shadow(scene, cam, placed, size=360):
+    """Coverage (h x w, 0..1) of the figures' shadows on the floor, falling away from the key light at a
+    steep comic angle. Points hidden behind furniture are left out. Mannequins must be hidden."""
+    from bpy_extras.object_utils import world_to_camera_view  # type: ignore
+    key = bpy.data.objects.get("BT_ComicKey")
+    W, H = scene.render.resolution_x, scene.render.resolution_y
+    w, h = (size, max(1, round(size * H / W))) if W >= H else (max(1, round(size * W / H)), size)
+    m = N.np.zeros((h, w), dtype=N.np.float32)
+    graph = bpy.context.evaluated_depsgraph_get()
+    eye = cam.matrix_world.translation
+    for p in placed:
+        x0, y0, z0 = p["at"]
+        away = Vector((x0 - key.location.x, y0 - key.location.y, 0)) if key else Vector((0.5, 1, 0))
+        away = away.normalized() * 0.5  # half a metre of shadow for each metre of height
+        for o in p["objs"]:
+            for v in o.data.vertices:
+                c = o.matrix_world @ v.co
+                spot = Vector((c.x, c.y, z0 + 0.01)) + away * max(0.0, c.z - z0)
+                q = world_to_camera_view(scene, cam, spot)
+                x, y = int(q.x * w), int((1 - q.y) * h)
+                if q.z <= 0 or not (0 <= x < w and 0 <= y < h) or m[y, x]:
+                    continue
+                ray = spot - eye
+                hit, loc, *_ = scene.ray_cast(graph, eye, ray.normalized(), distance=ray.length - 0.05)
+                if not hit:
+                    m[y, x] = 1
+    return N.smoothstep(0.1, 0.3, N.blur(m, 1.6))
+
+
 def drawn_layers(scene, cam, base, placed, style, kind, report, i):
     """A panel whose characters the artist draws: the finished background (tone + weighted line art,
     with the figures' shadows in it) and the layered drawing file with the posed mannequins."""
@@ -562,14 +609,22 @@ def drawn_layers(scene, cam, base, placed, style, kind, report, i):
         art = N.manhwa_colour(lit, albedo, nobody, shot="medium" if kind == "close" else "wide")
     else:
         art = N.manga_levels(lit, albedo, nobody, "medium")
-    files["tone"] = str(base) + "-tone.png"
-    write_png(files["tone"], art)
-
     # line art at twice the panel's size: that is the size the artist draws at
     place, figures = LA.setup_drawn(scene, [p["col"] for p in placed])
     for p in placed:
         p["col"].hide_viewport = True
     lines2, n = LA.draw(scene, cam, place, None, seed=i, scale=2)
+    bpy.context.view_layer.update()
+    small = floor_shadow(scene, cam, placed)
+    ph, pw = nobody.shape
+    shadow = small[np.ix_(np.arange(ph) * small.shape[0] // ph, np.arange(pw) * small.shape[1] // pw)]
+    shadow = N.blur(shadow, max(1.0, max(ph, pw) / 500))
+    if style == "manhwa":
+        art = art * (1 - shadow[..., None] * np.array([0.34, 0.4, 0.36], dtype=np.float32))
+    else:  # dot tone, like the rest of the ink plan
+        art = np.where((shadow > 0.5) & (art > 2 / 3), np.float32(2 / 3), art)
+    files["tone"] = str(base) + "-tone.png"
+    write_png(files["tone"], art)
     for p in placed:
         p["col"].hide_viewport = False
     guides = []
@@ -592,6 +647,8 @@ def drawn_layers(scene, cam, base, placed, style, kind, report, i):
     files["lines"] = str(base) + "-lines.png"
     write_png(files["lines"], ink)
 
+    files["figures"] = str(base) + "-figures.png"
+    write_png(files["figures"], body_mask(scene, cam, placed))
     rgb = art if art.ndim == 3 else np.dstack([art] * 3)
     files["flat"] = str(base) + "-flat.png"
     write_png(files["flat"], rgb * (1 - ink[..., 3:4]))
@@ -775,8 +832,8 @@ def main():
                     report.setdefault("warnings", []).append(f"shot {i}: camera moved for a clear view")
             cam.data.lens = SHOT_LENS[kind]
             aim(cam, target)
-            if style and placed and not drawn:
-                comic_key_light(scene, target, cam.location, 1.0 if i % 2 else -1.0)
+            if style and placed:  # drawn comics keep one light side: the artist shades to match it
+                comic_key_light(scene, target, cam.location, 1.0 if drawn or i % 2 else -1.0)
             path = out / f"shot-{i:02d}.png"
             entry = {"file": str(path), "shot": kind, "target": shot.get("target", 0),
                      "heads": head_positions(scene, cam, placed)}

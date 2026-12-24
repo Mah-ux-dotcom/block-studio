@@ -99,6 +99,16 @@ class DrawnFigureTest(unittest.TestCase):
         self.assertFalse(inside[50, 8] or inside[8, 40] or inside[50, 72])
         self.assertFalse(N.enclosed(N.np.zeros((20, 20), dtype=N.np.float32)).any())
 
+    def test_a_figure_cut_off_at_the_side_is_covered_where_the_mannequin_stands(self):
+        a = N.np.zeros((80, 80), dtype=N.np.float32)
+        a[20:22, :30] = a[20:, 28:30] = 1  # body leaving the panel at the left and the bottom
+        body = N.np.zeros((80, 80), dtype=bool)
+        body[24:, :26] = True
+        inside = N.enclosed(a, gap=3, body=body)
+        self.assertTrue(inside[50, 10])
+        self.assertFalse(inside[10, 10] or inside[50, 60])
+        self.assertTrue(not N.enclosed(a, gap=3, body=N.np.zeros((80, 80), dtype=bool))[50, 10])
+
 
 if __name__ == "__main__":
     unittest.main()

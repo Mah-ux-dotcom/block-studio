@@ -103,11 +103,12 @@ def wrap(text, max_chars):
     return lines or [""]
 
 
-def cover_crop(img_w, img_h, rect_w, rect_h, focus=None):
+def cover_crop(img_w, img_h, rect_w, rect_h, focus=None, headroom=0.14):
     """UV window (u0, v0, u1, v1) that fills rect_w x rect_h from the image without stretching.
 
     focus: optional [(x, y), ...] points (0..1, y from the top), e.g. the visible heads: the
     window slides to keep them in, with head room above, instead of always cropping centred.
+    headroom: share of the panel kept above the highest head (more when a balloon goes there).
     """
     ia, ra = img_w / img_h, rect_w / rect_h
     pts = [(x, y) for x, y in (focus or []) if 0 <= x <= 1 and 0 <= y <= 1]
@@ -123,7 +124,7 @@ def cover_crop(img_w, img_h, rect_w, rect_h, focus=None):
     top = 0.5 - span / 2  # top edge, measured from the image top
     if pts:
         highest = min(y for _, y in pts)
-        top = min(max(highest - 0.14 * span, 0.0), 1.0 - span)
+        top = min(max(highest - headroom * span, 0.0), 1.0 - span)
     return (0.0, 1.0 - top - span, 1.0, 1.0 - top)
 
 

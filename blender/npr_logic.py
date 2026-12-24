@@ -221,15 +221,30 @@ def _spread(free, seen):
     return hit[ids] & free
 
 
-def enclosed(alpha, gap=3):
+def _open_edge(free, body):
+    """Free stretches of one picture edge that are background: a stretch between two drawn lines counts
+    as the figure being cut off there when the mannequin (body) stands behind enough of it."""
+    out = free.copy()
+    ends = np.flatnonzero(np.diff(np.concatenate(([0], free.view(np.int8), [0]))))
+    for a, b in zip(ends[0::2], ends[1::2]):
+        if body[a:b].mean() > 0.3:
+            out[a:b] = False
+    return out
+
+
+def enclosed(alpha, gap=3, body=None):
     """What lies inside drawn outlines (H x W bool), so line art covers the background behind it.
-    Reached from the top and both sides = outside. The bottom edge does not count, because figures are
-    often cut off there. gap: openings in the line up to about this many pixels still count as closed."""
+    Reached from an edge = outside, except where the figure itself is cut off by that edge: body is the
+    mannequin's mask (H x W bool); without one, only the bottom edge is taken as cut off. gap: openings in the line up to about this many pixels still count as closed."""
     ink = alpha > 0.35
     wall = blur(ink.astype(np.float32), max(gap * 0.6, 0.6)) > 0.12 if gap else ink
     free = ~wall
     seen = np.zeros_like(free)
-    seen[0], seen[:, 0], seen[:, -1] = free[0], free[:, 0], free[:, -1]
+    if body is None:
+        seen[0], seen[:, 0], seen[:, -1] = free[0], free[:, 0], free[:, -1]
+    else:
+        for at in (np.s_[0], np.s_[-1], np.s_[:, 0], np.s_[:, -1]):
+            seen[at] |= _open_edge(np.ascontiguousarray(free[at]), body[at])
     while True:
         new = _spread(free, seen)
         new = _spread(free.T, new.T).T

@@ -241,7 +241,7 @@ def cutout_material(name, path):
     return mat
 
 
-def covered(path, dst):
+def covered(path, dst, figures=None):
     """The artist's drawing with paper white inside its outlines, so the background does not show
     through uncoloured line art. The artist's own pixels stay exactly as drawn."""
     import numpy as np
@@ -253,7 +253,16 @@ def covered(path, dst):
     bpy.data.images.remove(img)
     px = buf.reshape(h, w, 4)[::-1].copy()
     a = px[..., 3]
-    under = N.enclosed(a, gap=max(3, round(max(w, h) / 500)))
+    body = None
+    if figures and Path(figures).exists():
+        fig = bpy.data.images.load(str(figures))
+        fw, fh = fig.size
+        fb = np.empty(fw * fh * 4, dtype=np.float32)
+        fig.pixels.foreach_get(fb)
+        bpy.data.images.remove(fig)
+        fb = fb.reshape(fh, fw, 4)[::-1, :, 0] > 0.5
+        body = fb[np.ix_(np.arange(h) * fh // h, np.arange(w) * fw // w)]
+    under = N.enclosed(a, gap=max(3, round(max(w, h) / 500)), body=body)
     under |= (N.blur(under.astype(np.float32), 1.2) > 0.05) & (a > 0)  # also behind the soft edge of the line
     fill = under.astype(np.float32)[..., None]
     px[..., :3] = px[..., :3] * a[..., None] + fill * (1 - a[..., None])
@@ -352,10 +361,10 @@ def compose_page(cfg, page, n, out):
         src = src or panel.get("flat")
         img = image(src)
         focus = [(hd["x"], hd["y"]) for hd in panel.get("heads") or [] if hd.get("visible")]
-        crop = P.cover_crop(img.size[0], img.size[1], w, h, focus)
+        crop = P.cover_crop(img.size[0], img.size[1], w, h, focus, 0.34 if panel.get("drawing") and (panel.get("line") or {}).get("text") else 0.14)
         quad(f"Panel{k}", x, y, w, h, 0.01, art_material(f"Art{k}", src, mode, W, H, ink=panel.get("style") == "manga"), art, crop)
         if panel.get("characters"):
-            drawing = covered(panel["characters"], out / f"drawing-{slot['index'] + 1:02d}.png")
+            drawing = covered(panel["characters"], out / f"drawing-{slot['index'] + 1:02d}.png", panel.get("figures"))
             quad(f"Characters{k}", x, y, w, h, 0.025, cutout_material(f"Cast{k}", drawing), cast, crop)
         if panel.get("lines"):
             quad(f"Lines{k}", x, y, w, h, 0.02, lines_material(f"LinesMat{k}", panel["lines"]), lines_col, crop)
@@ -386,7 +395,7 @@ def compose_page(cfg, page, n, out):
             b = P.caption((x, y, w, h), line["text"], font_px=font_px, upper=(mode == "manga"), avoid=avoid)
         else:
             b = P.balloon((x, y, w, h), line["text"], mouth, head, font_px=font_px,
-                          max_chars=14 if mode == "manga" else 20, upper=(mode == "manga"), avoid=avoid)
+                          max_chars=14 if mode == "manga" else (16 if panel.get("drawing") else 20), upper=(mode == "manga"), avoid=avoid)
         b["speaker"] = line.get("speaker")
         b["panel"] = slot["index"]
         layout["balloons"].append(b)

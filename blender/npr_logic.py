@@ -159,6 +159,19 @@ def manga_levels(lit, albedo, mask, shot="medium", focus=None, seed=7):
     return out
 
 
+def background(lit, albedo, style=None, seed=7):
+    """The place alone, for pages where the artist draws the characters: crisp, not softened.
+    manga: ink plan; manhwa: cel shading eased toward the painted light; None: the render."""
+    if style == "manga":
+        return manga_levels(lit, albedo, np.zeros(lit.shape[:2], dtype=np.float32), "medium", None, seed)
+    if style != "manhwa":
+        return lit
+    cel = manhwa_colour(lit, albedo, np.ones(lit.shape[:2], dtype=np.float32))
+    sky = smoothstep(0.03, 0.0, luminance(albedo))[..., None]    # sky and lamps have no surface colour
+    out = cel * 0.55 + lit * 0.45
+    return np.clip(out * (1 - sky) + lit * sky, 0, 1).astype(np.float32)
+
+
 def clean_levels(levels, sigma=1.2):
     """Smooth an ink plan and snap it back to the four levels: removes isolated specks."""
     v = np.round(blur(levels, sigma) * 3) / 3

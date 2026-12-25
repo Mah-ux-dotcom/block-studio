@@ -212,13 +212,17 @@ def compose_page(page, out_dir, font_family="Comic Neue, Comic Sans MS, sans-ser
     below = None
     nodes = {}
     for layer_name, key, blending in (("Screentone" if mode == "manga" else "Colour", "colour", None),
-                                      ("Lines", "lines", "multiply"), ("Frames", "frames", None)):
+                                      ("Lines", "lines", "multiply"),
+                                      ("Mannequins (hide when done)", "mannequins", None), ("Frames", "frames", None)):
         if files.get(key) and os.path.exists(files[key]):
             node = _paint_layer(doc, layer_name, files[key], blending)
             root.addChildNode(node, below)
             _log("layer " + layer_name)
             below = node
             nodes[key] = node
+            if key == "mannequins":  # an empty layer for the artist's own characters
+                below = doc.createNode("Draw characters here", "paintlayer")
+                root.addChildNode(below, node)
     finished = []
     if finish and nodes.get("colour") is not None:
         # finishing layers sit between the colour and the line art

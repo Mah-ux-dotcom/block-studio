@@ -10,7 +10,7 @@ import { ComfyClient, pngSize } from "./comfyClient";
 import { panelPrompt, pickModel, redrawQuality, redrawWorkflow, workingSize, type ComicMode } from "./comfyPlan";
 import type { PanelEntry as JobPanel } from "./blenderDriver";
 
-interface PanelEntry{index:number;lines:string|null;tone:string;flat:string;redraw?:string;blender?:{tone:string;lines:string|null}}
+interface PanelEntry{index:number;mannequin?:string;lines:string|null;tone:string;flat:string;redraw?:string;blender?:{tone:string;lines:string|null}}
 async function panelLayers(context:DriverContext){
  const manifest=path.join(context.workspace,"panels","panels.json");
  if(!await exists(manifest))throw new Error("This step needs rendered panels: run a Blender panels.render step first.");
@@ -57,7 +57,7 @@ async function clipHandoff(context:DriverContext){
  for(const p of panels){
   const dir=await ensureDir(path.join(target,"panel-"+String(p.index).padStart(2,"0")));
   const tone=p.blender?.tone||p.tone,lines=p.blender?.lines??p.lines;
-  for(const [layer,src] of [["1-tone",tone],["2-lines",lines],["3-redraw",p.redraw]] as const){if(!src||!await exists(src))continue;const dst=path.join(dir,layer+".png");await fs.copyFile(src,dst);files.push(dst);}
+  for(const [layer,src] of [["1-tone",tone],["2-lines",lines],["3-redraw",p.redraw],["4-mannequin",p.mannequin]] as const){if(!src||!await exists(src))continue;const dst=path.join(dir,layer+".png");await fs.copyFile(src,dst);files.push(dst);}
  }
  // composed pages (pages.compose): one layered PSD per page opens directly in Clip Studio Paint
  const comic=path.join(context.workspace,"comic");const psds:string[]=[];
@@ -73,6 +73,7 @@ async function clipHandoff(context:DriverContext){
   "## Canvas",`- ${canvas.kind}: ${canvas.width} × ${canvas.height} px at ${canvas.dpi} dpi (${canvas.colour}).`,
   "- File → New → choose " + (vertical?"Webtoon":"Comic") + " and enter the size above.","",
   ...(psds.length?["## Finished pages (folder pages-psd) — start here","1. File → Open → `pages-psd/page-NN.psd`. Each page opens with its layers: Screentone/Colour, Lines (Multiply), Frames, Balloons, Lettering.",
+   ...(panels.some(p=>p.mannequin)?["   **Drawing your characters:** the figures are on the layer `Mannequins (hide when done)`. Lower its opacity, draw on `Draw characters here` just above it, then hide the mannequins. The background and its lines are finished behind them. The blue lines on each head mark the middle of the face and the eyes. To change a pose, open `scene.blend` of the job in Blender and turn the bones in Pose Mode."]:[]),
    "2. Convert to a Clip Studio file (File → Save As → .clip). Re-letter with the Text tool on a new layer if you want editable text (the Lettering layer is raster; the Krita file has editable text).",
    "3. Ink and tone on NEW layers above the rendered ones.",""]:[]),
   "## Automatic finishing with an Auto Action (set up once)",

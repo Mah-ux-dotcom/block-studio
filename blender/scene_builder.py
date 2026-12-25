@@ -34,6 +34,8 @@ import bpy  # type: ignore
 from mathutils import Vector  # type: ignore
 
 import lineart as LA  # noqa: E402
+import mannequin as MQ  # noqa: E402
+import mannequin_logic as ML  # noqa: E402
 import npr_logic as N  # noqa: E402
 import set_library as S  # noqa: E402
 import set_locations as L  # noqa: E402
@@ -420,6 +422,80 @@ def comic_layers(scene, cam, base, placed, report, i):
     return files
 
 
+def drawing_layers(scene, cam, base, placed, target, style, report, i, seed):
+    """Layers for an artist who draws the characters: the finished background and its ink lines without
+    any figure, and the mannequins alone (cut where the set hides them)."""
+    files = {"tone": str(base) + "-tone.png", "lines": str(base) + "-lines.png", "flat": str(base) + "-flat.png",
+             "render": str(base) + "-render.png", "mannequin": str(base) + "-mannequin.png"}
+    figures = [o for p in placed for o in p["objs"]]
+    objs = LA.setup(scene, [p["rig"].users_collection[0] for p in placed])
+    for o in figures:
+        o.hide_render = o.hide_viewport = True
+    scene.render.film_transparent = False
+    scene.render.image_settings.color_mode = "RGB"
+    scene.render.filepath = files["render"]
+    bpy.ops.render.render(write_still=True)
+    passes = render_passes(scene, base, figures)
+    files["albedo"], files["mask"] = passes["albedo"], passes["mask"]
+    lit, albedo = read_png(files["render"])[..., :3], read_png(files["albedo"])[..., :3]
+    art = N.background(lit, albedo, style, seed)
+    write_png(files["tone"], art)
+    cov, n = LA.draw(scene, cam, objs[2:], None, seed=i)
+    report.setdefault("lineArt", []).append({"shot": i, "strokes": n})
+    ink = N.np.zeros(cov.shape + (4,), dtype=N.np.float32)
+    ink[..., 3] = cov
+    write_png(files["lines"], ink)
+    # the figures alone, in their own light; the set only cuts them
+    for o in figures:
+        o.hide_render = o.hide_viewport = False
+    others = [o for o in bpy.data.objects if o.type in {"MESH", "CURVE", "CURVES", "FONT"} and o not in figures and not o.hide_render]
+    lights = [o for o in bpy.data.objects if o.type == "LIGHT" and not o.hide_render]
+    key = bpy.data.objects.get("BT_FigureKey") or bpy.data.objects.new("BT_FigureKey", bpy.data.lights.new("BT_FigureKey", "SUN"))
+    if key.name not in scene.collection.objects:
+        scene.collection.objects.link(key)
+    key.data.energy, key.data.use_shadow = 2.6, False
+    key.rotation_euler = (cam.matrix_world.to_3x3() @ Vector((-0.55, 0.75, 0.6))).to_track_quat("Z", "Y").to_euler()
+    old_world, saved = scene.world, (scene.view_settings.view_transform, scene.view_settings.look, scene.view_settings.exposure)
+    fill = bpy.data.worlds.get("BT_FigureFill") or bpy.data.worlds.new("BT_FigureFill")
+    fill.use_nodes = True
+    next(n_ for n_ in fill.node_tree.nodes if n_.type == "BACKGROUND").inputs["Color"].default_value = (0.42, 0.42, 0.46, 1)
+    try:
+        for o in others:
+            o.is_holdout = True
+        for o in lights:
+            o.hide_render = True
+        key.hide_render = False
+        scene.world = fill
+        scene.view_settings.view_transform, scene.view_settings.exposure = "Standard", 0.0
+        try:
+            scene.view_settings.look = "None"
+        except TypeError:
+            pass
+        scene.render.film_transparent = True
+        scene.render.image_settings.color_mode = "RGBA"
+        scene.render.filepath = files["mannequin"]
+        bpy.ops.render.render(write_still=True)
+    finally:
+        for o in others:
+            o.is_holdout = False
+        for o in lights:
+            o.hide_render = False
+        key.hide_render = True
+        scene.world = old_world
+        scene.view_settings.view_transform, scene.view_settings.look, scene.view_settings.exposure = saved
+        scene.render.film_transparent = False
+        scene.render.image_settings.color_mode = "RGB"
+    fig = read_png(files["mannequin"])
+    edge = N.silhouette(fig[..., 3], 2.2 * max(cov.shape) / 1280)[..., None]
+    a = N.np.maximum(fig[..., 3:4], edge)
+    fig = N.np.dstack([fig[..., :3] * (1 - edge) + N.np.array([0.10, 0.14, 0.32], dtype=N.np.float32) * edge, a])
+    write_png(files["mannequin"], fig)
+    rgb = art if art.ndim == 3 else N.np.dstack([art] * 3)
+    rgb = rgb * (1 - ink[..., 3:4])
+    write_png(files["flat"], rgb * (1 - a) + fig[..., :3] * a)
+    return files
+
+
 # ---------------------------------------------------------------- clear view
 def _blocked(scene, depsgraph, target, pos, is_cast):
     """True when set geometry (not a character) sits between the shot target and the camera.
@@ -566,9 +642,16 @@ def main():
         layout = stage_characters(loc, chars, cam_pos, cfg.get("staging", "conversation"))
         report["staging"] = cfg.get("staging", "conversation") if len(chars) > 1 else "single"
         placed = []
+        mannequins = cfg.get("figures") == "mannequin"  # stand-ins: the artist draws the characters
+        report["figures"] = "mannequin" if mannequins else "character"
         for i, ch in enumerate(chars):
             try:
-                rig, objs = append_character(ch["blend"], ch.get("name"))
+                if mannequins:
+                    rig, objs = MQ.build(ch.get("name") or f"Character {i + 1}", float(ch.get("height") or 1.7),
+                                         ch.get("gender") or "unspecified", float(ch.get("age") or 25), i)
+                    MQ.pose(rig, ch.get("pose") or "relaxed")
+                else:
+                    rig, objs = append_character(ch["blend"], ch.get("name"))
             except Exception as exc:
                 report["warnings"].append(f"Character {ch.get('name') or i}: {exc}")
                 continue
@@ -577,11 +660,12 @@ def main():
                 facing = float(ch["facing"])
             rig.location = (0, 0, 0)
             low, _ = character_feet_and_head(rig, objs)
-            rig.location = (x, y, floor_height(x, y) - low)
+            floor = floor_height(x, y)
+            rig.location = (x, y, floor - low)
             rig.rotation_euler = (0, 0, math.radians(facing))
             _, head = character_feet_and_head(rig, objs)
             placed.append({"rig": rig, "head": head, "facing": facing, "name": ch.get("name") or f"Character {i + 1}",
-                           "objs": objs})
+                           "objs": objs, "pose": ch.get("pose"), "floor": floor})
             report["characters"].append({"name": ch.get("name"), "at": [round(x, 2), round(y, 2)], "facing": facing})
 
         scene = bpy.context.scene
@@ -630,6 +714,15 @@ def main():
         # character shots
         for i, shot in enumerate(cfg.get("shots", []) or [], start=1):
             kind = shot.get("shot", "medium") if shot.get("shot") in SHOT_DISTANCE else "medium"
+            if mannequins:  # act the shot's line, unless a pose was asked for
+                said = shot.get("line") or {}
+                for p in placed:
+                    want = (shot.get("poses") or {}).get(p["name"]) or p["pose"] or ML.pose_for(said.get("text"), said.get("speaker") == p["name"])
+                    right = Vector((math.cos(math.radians(p["facing"])), math.sin(math.radians(p["facing"])), 0))
+                    MQ.pose(p["rig"], want, mirror=right.dot(cam_pos - p["rig"].location) > 0)  # gesture on the open side
+                    low, _ = character_feet_and_head(p["rig"], p["objs"])
+                    p["rig"].location.z += p["floor"] - low
+                    _, p["head"] = character_feet_and_head(p["rig"], p["objs"])
             if placed:
                 tgt = placed[int(shot.get("target", 0) or 0) % len(placed)]
                 if kind == "close":
@@ -664,14 +757,20 @@ def main():
                     report.setdefault("warnings", []).append(f"shot {i}: camera moved for a clear view")
             cam.data.lens = SHOT_LENS[kind]
             aim(cam, target)
-            if style and placed:
+            if style and placed and not mannequins:
                 comic_key_light(scene, target, cam.location, 1.0 if i % 2 else -1.0)
             path = out / f"shot-{i:02d}.png"
             entry = {"file": str(path), "shot": kind, "target": shot.get("target", 0),
                      "heads": head_positions(scene, cam, placed)}
             if shot.get("line"):
                 entry["line"] = shot["line"]
-            if line_art:  # separate layers for pages, Krita and Clip Studio: tone, lines, and lines-over-tone
+            if mannequins and placed:
+                entry.update(drawing_layers(scene, cam, out / f"shot-{i:02d}", placed, target, style, report, i,
+                                            int(cfg.get("seed", 7)) + i))
+                entry["file"] = entry["flat"]
+                if style:
+                    entry["style"] = style
+            elif line_art:  # separate layers for pages, Krita and Clip Studio: tone, lines, and lines-over-tone
                 if style:
                     layers = comic_layers(scene, cam, out / f"shot-{i:02d}", placed, report, i)
                 else:

@@ -78,3 +78,10 @@ test("script lines without quotation marks are dialogue too, but labels are not"
  assert.deepEqual(r.lines,[{speaker:"Mara",text:"Did you see the new kid?"},{speaker:"Kai",text:"Yeah, he sits next to me!"}]);
  assert.equal(r.steps[0].action,"tts.lines");
 });
+
+test("with mannequins on, comic pages need no character builds; other modes are unchanged",()=>{
+ const r=direct({prompt:PROMPT,mode:"manhwa",allowed:["blender","krita","clipStudioPaint"],saved:[],built:new Set(),mannequins:true});
+ assert.deepEqual(r.steps.map(s=>s.action),["scene.render","scene.render","pages.compose","krita.compose","handoff.prepare"]);
+ assert.equal((r.steps[0].params as {figures?:string}).figures,"mannequin");
+ assert.equal(direct({prompt:PROMPT,mode:"custom",allowed:ALL,saved:[],built:new Set(),mannequins:true}).steps[0].action,"character.build");
+});

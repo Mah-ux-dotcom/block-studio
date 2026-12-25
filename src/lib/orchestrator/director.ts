@@ -122,7 +122,7 @@ function locationOf(sentence:string):string|null{
  return null;
 }
 
-export function direct(input:{prompt:string;mode:WorkspaceMode;allowed:IntegrationId[];saved:CharacterSpec[];built:Set<string>;redraw?:boolean}):DirectorResult{
+export function direct(input:{prompt:string;mode:WorkspaceMode;allowed:IntegrationId[];saved:CharacterSpec[];built:Set<string>;redraw?:boolean;/** manga/manhwa: posed stand-ins to draw over instead of 3D characters */mannequins?:boolean}):DirectorResult{
  const {mode,allowed}=input;const prompt=quoteScriptLines(input.prompt);
  const notes:string[]=[];
  const has=(id:IntegrationId)=>allowed.includes(id);
@@ -208,8 +208,10 @@ export function direct(input:{prompt:string;mode:WorkspaceMode;allowed:Integrati
  let cue=0;const sceneCues=scenes.map(sc=>sc.lines.map(()=>++cue));
  const castOf=(sc:DirectedScene)=>sc.characters.map(n=>byName(n)).filter((c):c is {name:string;id:string;isNew:boolean}=>!!c);
  if(!has("blender"))notes.push("Blender is not enabled in this mode, so no characters, locations or renders can be made.");
+ const mannequins=comic&&!!input.mannequins&&scenes.length>0;
  if(has("blender")&&!roblox){
-  for(const c of characters){
+  if(mannequins)notes.push("Characters are mannequins on their own layer, for you to draw over.");
+  else for(const c of characters){
    if(c.isNew||!input.built.has(c.id))steps.push({action:"character.build",title:"Build "+c.name+" in Blender",params:{characterId:c.id,pose:"relaxed",rig:"default",skin:"procedural"}});
    else notes.push(c.name+" already has a build; reusing it.");
   }
@@ -224,7 +226,7 @@ export function direct(input:{prompt:string;mode:WorkspaceMode;allowed:Integrati
     if(cast.length)shots.push({shot:"close",target:0,yaw:10});
    }
    steps.push({action:"scene.render",title:"Shoot scene "+(i+1)+": "+sc.preset.replace("_"," ")+(cast.length?" with "+cast.map(c=>c.name).join(" & "):""),
-    params:{preset:sc.preset,timeOfDay:sc.timeOfDay,angles:cast.length?[0]:[0,45,90],characters:cast.map(c=>({characterId:c.id,name:c.name})),shots}});
+    params:{preset:sc.preset,timeOfDay:sc.timeOfDay,...(mannequins?{figures:"mannequin"}:{}),angles:cast.length?[0]:[0,45,90],characters:cast.map(c=>({characterId:c.id,name:c.name})),shots}});
   });
  }
  if(comic&&scenes.length){

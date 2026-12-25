@@ -107,18 +107,18 @@ export const LOCATIONS=["street","park","bedroom","living_room","kitchen","class
 
 /** Scene shots join the job's panel list, so pages.assemble, krita.compose and handoff.prepare use them. */
 export interface PanelHead{name:string;x:number;y:number;mouthX:number;mouthY:number;visible:boolean}
-export interface PanelEntry{index:number;lines:string|null;tone:string;flat:string;shot?:string;scene?:number;heads?:PanelHead[];line?:{speaker:string;text:string};style?:string;render?:string;
+export interface PanelEntry{index:number;/** stand-in figures alone (transparent), for the artist to draw over */mannequin?:string;lines:string|null;tone:string;flat:string;shot?:string;scene?:number;heads?:PanelHead[];line?:{speaker:string;text:string};style?:string;render?:string;
  location?:string;timeOfDay?:string;
  /** krita.redraw: the redrawn art (used by pages.compose instead of tone) and the Blender originals. */
  redraw?:string;redrawKeepLines?:boolean;blender?:{tone:string;lines:string|null}}
-type ShotOut={file:string;tone?:string;lines?:string|null;flat?:string;shot?:string;heads?:PanelHead[];line?:{speaker:string;text:string};style?:string;render?:string};
+type ShotOut={file:string;mannequin?:string;tone?:string;lines?:string|null;flat?:string;shot?:string;heads?:PanelHead[];line?:{speaker:string;text:string};style?:string;render?:string};
 async function appendPanels(context:DriverContext,shots:ShotOut[],where:{location?:string;timeOfDay?:string}={}){
  const dir=await ensureDir(path.join(context.workspace,"panels"));
  const manifest=path.join(dir,"panels.json");
  const cur=await exists(manifest)?await readJson<{status?:string;panels:PanelEntry[];errors?:string[]}>(manifest):{status:"succeeded",panels:[],errors:[]};
  let index=cur.panels.reduce((m,p)=>Math.max(m,p.index),0);
  for(const s of shots)cur.panels.push({index:++index,lines:s.lines??null,tone:s.tone||s.file,flat:s.flat||s.file,scene:context.stepIndex+1,
-  ...(s.shot?{shot:s.shot}:{}),...(s.heads?{heads:s.heads}:{}),...(s.line?{line:s.line}:{}),
+  ...(s.shot?{shot:s.shot}:{}),...(s.mannequin?{mannequin:s.mannequin}:{}),...(s.heads?{heads:s.heads}:{}),...(s.line?{line:s.line}:{}),
   ...(s.style?{style:s.style}:{}),...(s.render?{render:s.render}:{}),...where});
  cur.status="succeeded";
  await writeJson(manifest,cur);
@@ -128,15 +128,23 @@ async function renderScene(context:DriverContext){
  const p=context.step.params||{};
  const preset=String(p.preset||p.location||"street");
  // characters: [{characterId, name?, spot?, facing?}] -> the newest built .blend of each
- const characters:{blend:string;name?:string;spot?:number;facing?:number}[]=[];
+ const mannequins=p.figures==="mannequin";
+ const characters:{blend?:string;name?:string;spot?:number;facing?:number;pose?:string;height?:number;gender?:string;age?:number}[]=[];
  for(const c of (Array.isArray(p.characters)?p.characters:[]) as Record<string,unknown>[]){
+  const place={...(c.spot!==undefined?{spot:Number(c.spot)}:{}),...(c.facing!==undefined?{facing:Number(c.facing)}:{})};
+  if(mannequins){ // stand-ins need no build, only the character's size
+   const id=String(c.characterId||"");const specPath=path.join(charactersDir(),id+".json");
+   const spec=uuid.test(id)&&await exists(specPath)?await readJson<{name?:string;height?:number;gender?:string;age?:number}>(specPath):{};
+   characters.push({name:String(c.name||spec.name||"Character "+(characters.length+1)),height:Number(c.height)||spec.height||1.7,gender:String(c.gender||spec.gender||"unspecified"),age:Number(c.age)||spec.age||25,...(c.pose?{pose:String(c.pose)}:{}),...place});
+   continue;
+  }
   const blend=c.blendFile?String(c.blendFile):await latestCharacterBlend(String(c.characterId||""));
   if(!blend||!await exists(blend))throw new Error("scene.render: character "+String(c.name||c.characterId)+" has no build yet; run character.build first.");
-  characters.push({blend,name:c.name?String(c.name):undefined,...(c.spot!==undefined?{spot:Number(c.spot)}:{}),...(c.facing!==undefined?{facing:Number(c.facing)}:{})});
+  characters.push({blend,name:c.name?String(c.name):undefined,...place});
  }
  const vertical=context.job.plan.mode==="manhwa";
  const config={preset,timeOfDay:p.timeOfDay||"day",angles:Array.isArray(p.angles)?p.angles:(characters.length?[0]:[0,45,90]),
-  characters,shots:Array.isArray(p.shots)?p.shots:[],staging:p.staging||"conversation",
+  characters,figures:mannequins?"mannequin":"character",shots:Array.isArray(p.shots)?p.shots:[],staging:p.staging||"conversation",
   quality:context.job.plan.quality,width:Number(p.width)||(vertical?1080:1280),height:Number(p.height)||(vertical?1350:720),seed:Number(p.seed)||7,
   lineArt:context.job.plan.mode==="manga"||context.job.plan.mode==="manhwa",
   // comic look for the shots: webtoon cel shading (manhwa) or an ink plan for B/W pages (manga); "none" keeps the 3D render

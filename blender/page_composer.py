@@ -221,6 +221,15 @@ def lines_material(name, lines_path):
     return mat
 
 
+def layer_material(name, path):
+    """A picture with its own transparency (the mannequin layer)."""
+    mat = lines_material(name, path)
+    nt = mat.node_tree
+    tex = next(n for n in nt.nodes if n.type == "TEX_IMAGE")
+    nt.links.new(tex.outputs["Color"], next(n for n in nt.nodes if n.type == "EMISSION").inputs["Color"])
+    return mat
+
+
 def text_object(name, lines, cx, cy, font_px, font, z, mat, col):
     curve = bpy.data.curves.new(name, "FONT")
     curve.body = "\n".join(lines)
@@ -283,7 +292,7 @@ def compose_page(cfg, page, n, out, font):
     scene.collection.objects.link(cam)
     scene.camera = cam
 
-    art, lines_col, frames, balloons, text = (collection(n_) for n_ in ("Art", "Lines", "Frames", "Balloons", "Text"))
+    art, lines_col, figures, frames, balloons, text = (collection(n_) for n_ in ("Art", "Lines", "Mannequins", "Frames", "Balloons", "Text"))
     white, black = emission("White", (1, 1, 1)), emission("Black", (0, 0, 0))
     quad("Paper", 0, 0, W, H, 0.0, white, art)
     border = 6 if mode == "manga" else 0
@@ -304,6 +313,8 @@ def compose_page(cfg, page, n, out, font):
                                                          drawn=redrawn), art, crop)
         if panel.get("lines") and (not redrawn or panel.get("redrawKeepLines")):
             quad(f"Lines{k}", x, y, w, h, 0.02, lines_material(f"LinesMat{k}", panel["lines"]), lines_col, crop)
+        if panel.get("mannequin") and not redrawn:
+            quad(f"Mannequin{k}", x, y, w, h, 0.025, layer_material(f"MannequinMat{k}", panel["mannequin"]), figures, crop)
         if border:
             for bx, by, bw, bh in ((x - border, y - border, w + 2 * border, border), (x - border, y + h, w + 2 * border, border),
                                    (x - border, y, border, h), (x + w, y, border, h)):
@@ -344,15 +355,22 @@ def compose_page(cfg, page, n, out, font):
         "frames": render(scene, d / "frames.png", {"Frames"}, True),
         "balloons": render(scene, d / "balloons.png", {"Balloons"}, True),
         "text": render(scene, d / "text.png", {"Text"}, True),
-        "page": render(scene, out / f"page-{n:02d}.png", {"Art", "Lines", "Frames", "Balloons", "Text"}, False),
+        "page": render(scene, out / f"page-{n:02d}.png", {"Art", "Lines", "Mannequins", "Frames", "Balloons", "Text"}, False),
     }
+    if len(figures.objects):  # stand-ins on their own layer: draw over them, then hide it
+        files["mannequins"] = render(scene, d / "mannequins.png", {"Mannequins"}, True)
     layout["files"] = files
     # the same layers as one layered PSD (opens in Clip Studio Paint with names and blend modes)
     try:
         import psd_writer
         names = [("Screentone" if mode == "manga" else "Colour", "colour", "norm"), ("Lines", "lines", "mul "),
                  ("Frames", "frames", "norm"), ("Balloons", "balloons", "norm"), ("Lettering", "text", "norm")]
+        if files.get("mannequins"):
+            names.insert(2, ("Mannequins (hide when done)", "mannequins", "norm"))
         layers = [{"name": nm, "rgba": load_rgba(files[key], W, H), "blend": blend} for nm, key, blend in names]
+        if files.get("mannequins"):
+            import numpy as np
+            layers.insert(3, {"name": "Draw characters here", "rgba": np.zeros((H, W, 4), dtype=np.uint8), "blend": "norm"})
         psd = out / f"page-{n:02d}.psd"
         psd_writer.write_psd(str(psd), W, H, layers, load_rgba(files["page"], W, H))
         files["psd"] = str(psd)

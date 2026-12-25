@@ -16,6 +16,8 @@ export interface ClipInfo {
  audio: { from: number; to: number } | null;
  /** Cue indices (timeline.json "index") spoken in this clip. */
  cues: number[];
+ /** Sound effects as long as the clip. */
+ sfx?: string | null;
 }
 
 /** Rough speaking time when no voices were synthesised: about 14 characters a second, at least 1.2 s. */
@@ -103,7 +105,7 @@ export function toAss(words: { start: number; end: number; text: string }[], wid
  * dialogue track is input `audioInput`. Each clip's audio is its slice of the dialogue,
  * delayed by the clip's intro and padded or cut to the clip's length; clips play back to back.
  */
-export function muxGraph(clips: { length: number; audioOffset: number; audio: { from: number; to: number } | null }[], audioInput: number | null, subtitles: string | null,
+export function muxGraph(clips: { length: number; audioOffset: number; audio: { from: number; to: number } | null; sfxInput?: number }[], audioInput: number | null, subtitles: string | null,
  look: { glow?: boolean; height?: number } = {}) {
  const parts: string[] = [];
  clips.forEach((c, k) => {
@@ -115,8 +117,9 @@ export function muxGraph(clips: { length: number; audioOffset: number; audio: { 
   } else {
    parts.push(`anullsrc=r=44100:cl=stereo,atrim=end=${len}[a${k}]`);
   }
+  if (c.sfxInput !== undefined) parts.push(`[${c.sfxInput}:a]aresample=44100,aformat=channel_layouts=stereo,apad,atrim=end=${len}[x${k}]`, `[a${k}][x${k}]amix=inputs=2:duration=first:normalize=0,alimiter=limit=0.95[m${k}]`);
  });
- const inputs = clips.map((_, k) => `[v${k}][a${k}]`).join("");
+ const inputs = clips.map((c, k) => `[v${k}][${c.sfxInput === undefined ? "a" : "m"}${k}]`).join("");
  parts.push(`${inputs}concat=n=${clips.length}:v=1:a=1[vc][ac]`);
  let v = "vc";
  if (look.glow) {

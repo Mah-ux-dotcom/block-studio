@@ -14,7 +14,7 @@ export const runtime="nodejs";
 export async function POST(req:Request){
  try{
   const body=await req.json();
-  const mode=(["roblox","manga","manhwa","custom"].includes(body.mode)?body.mode:"custom") as WorkspaceMode;
+  const mode=(["roblox","manga","manhwa","animation","custom"].includes(body.mode)?body.mode:"custom") as WorkspaceMode;
   const quality=(["draft","standard","high","maximum"].includes(body.quality)?body.quality:"standard") as QualityLevel;
   const settings=await readIntegrationSettings();
   const enabled=Object.values(settings).filter(x=>x.enabled).map(x=>x.id) as IntegrationId[];

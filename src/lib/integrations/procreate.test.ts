@@ -26,7 +26,7 @@ test("procreate.export writes named pages to the shared folder and never overwri
  await settings(shared);
  await driver.execute(context);
  const out=path.join(shared,"manhwa-abcdef12");
- assert.deepEqual((await fs.readdir(out)).sort(),["READ ME.txt","manhwa-abcdef12-page-01.psd","manhwa-abcdef12-page-02.psd","preview"]);
+ assert.deepEqual((await fs.readdir(out)).sort(),["READ ME.txt","finished","manhwa-abcdef12-page-01.psd","manhwa-abcdef12-page-02.psd","preview"]);
  assert.equal(await fs.readFile(path.join(out,"manhwa-abcdef12-page-02.psd"),"utf8"),"page-02.psd");
  await assert.rejects(driver.execute(context),/will not be overwritten/);
 

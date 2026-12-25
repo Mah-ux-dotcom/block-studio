@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { direct, findCharacterIntros, findDialogue } from "./director";
+import { direct, filmStyle, fightWinner, findCharacterIntros, findDialogue } from "./director";
 import { parseCharacterSpec } from "../characters/characterSpec";
 import type { IntegrationId } from "../types";
 
@@ -39,7 +39,7 @@ test("manga mode adds pages and the Clip Studio handoff; saved characters are re
  const rook=parseCharacterSpec("a tall man with short black hair");rook.name="Rook";
  const r=direct({prompt:"Rook walks down a street at night.",mode:"manga",allowed:["blender","ffmpeg","clipStudioPaint"],saved:[rook],built:new Set([rook.id])});
  assert.equal(r.newCharacters.length,0);
- assert.deepEqual(r.steps.map(s=>s.action),["scene.render","pages.compose","handoff.prepare"]);
+ assert.deepEqual(r.steps.map(s=>s.action),["scene.render","pages.compose","handoff.prepare","publish.export"]);
  assert.equal(r.scenes[0].timeOfDay,"night");
 });
 
@@ -60,14 +60,14 @@ test("roblox mode plans voices, Blender animation per scene, the finished cut an
 
 test("manga mode: shots carry their lines, then Blender pages, Krita and Clip Studio",()=>{
  const r=direct({prompt:PROMPT,mode:"manga",allowed:["blender","ffmpeg","krita","clipStudioPaint"],saved:[],built:new Set()});
- assert.deepEqual(r.steps.map(s=>s.action),["character.build","character.build","scene.render","scene.render","pages.compose","krita.compose","handoff.prepare"]);
+ assert.deepEqual(r.steps.map(s=>s.action),["character.build","character.build","scene.render","scene.render","pages.compose","krita.compose","handoff.prepare","publish.export"]);
  const shots=(r.steps[2].params as {shots:{line?:{speaker:string}}[]}).shots;
  assert.equal(shots[1].line?.speaker,"Mara");
 });
 
 test("with AI redraw on, panels are redrawn in Krita before the pages, with each character's tags",()=>{
  const r=direct({prompt:PROMPT,mode:"manhwa",allowed:["blender","ffmpeg","krita","clipStudioPaint"],saved:[],built:new Set(),redraw:true});
- assert.deepEqual(r.steps.map(s=>s.action),["character.build","character.build","scene.render","scene.render","krita.redraw","pages.compose","krita.compose","handoff.prepare"]);
+ assert.deepEqual(r.steps.map(s=>s.action),["character.build","character.build","scene.render","scene.render","krita.redraw","pages.compose","krita.compose","handoff.prepare","publish.export"]);
  const chars=(r.steps[4].params as {characters:{name:string;tags:string}[]}).characters;
  assert.match(chars.find(c=>c.name==="Mara")!.tags,/1girl, red long hair/);
  assert.equal(direct({prompt:PROMPT,mode:"manhwa",allowed:["blender","ffmpeg","clipStudioPaint"],saved:[],built:new Set(),redraw:true}).steps.some(s=>s.action==="krita.redraw"),false);
@@ -84,4 +84,25 @@ test("Procreate gets the composed pages in comic modes, and only with Blender",(
  for(const mode of ["manga","manhwa"] as const)assert.deepEqual(plan(mode,["blender","procreate"]).steps.slice(-2).map(s=>s.action),["pages.compose","procreate.export"]);
  const without=plan("manga",["ffmpeg","procreate"]);
  assert.ok(!without.steps.some(s=>s.action==="procreate.export"));assert.match(without.notes.join(" "),/Procreate needs/);
+});
+
+test("comics: Blender, Krita, Clip Studio, Procreate, then publishing that waits for the artist",()=>{
+ const all:IntegrationId[]=["blender","krita","clipStudioPaint","procreate","ffmpeg"];
+ const r=direct({prompt:PROMPT,mode:"manhwa",allowed:all,saved:[],built:new Set()});
+ assert.deepEqual(r.steps.slice(-5).map(s=>s.action),["pages.compose","krita.compose","handoff.prepare","procreate.export","publish.export"]);
+ assert.equal(r.steps.at(-1)!.requiresApproval,true);
+ const auto=direct({prompt:PROMPT,mode:"manhwa",allowed:["blender","krita","ffmpeg"],saved:[],built:new Set()});
+ assert.equal(auto.steps.at(-1)!.requiresApproval,false);assert.match(auto.notes.join(" "),/not used: Clip Studio Paint, Procreate/);
+});
+test("animation mode: characters, voices, the fight and the finished video",()=>{
+ const make=(prompt:string)=>direct({prompt,mode:"animation",allowed:["blender","ffmpeg","piper"],saved:[],built:new Set()});
+ const r=make('Kai is a man with black hair and a red jacket. Ren is a man with blonde hair and a blue shirt. Anime style. They run at each other in the street at night and fight for 12 seconds.\nKai: "This ends here."\nRen beats Kai.');
+ assert.deepEqual(r.steps.map(s=>s.action),["character.build","character.build","tts.lines","audio.assemble","film.render","video.assemble"]);
+ const p=r.steps[4].params as {style:string;entrance:string;timeOfDay:string;fight:{seconds:number;winner:string}};
+ assert.deepEqual([p.style,p.entrance,p.timeOfDay,p.fight],["anime","run","night",{seconds:12,winner:"Ren"}]);
+ const calm=make("Mara is a woman with red hair. She walks in the park. Realistic.");
+ const q=calm.steps.find(s=>s.action==="film.render")!.params as {style:string;fight?:unknown};
+ assert.deepEqual([q.style,q.fight],["realistic",undefined]);
+ assert.equal(filmStyle("a semi-realistic duel"),"semi");
+ assert.equal(fightWinner("Kai is knocked out",["Kai","Ren"]),"Ren");
 });

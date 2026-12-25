@@ -215,6 +215,61 @@ async function renderAnimation(context:DriverContext){
  await context.log("Rendered "+report.frames+" frames ("+report.duration.toFixed(1)+" s) with "+(report.engine||"Blender")+".");
 }
 
+/** Human characters acting and fighting (blender/human_film.py). */
+async function renderFilm(context:DriverContext){
+ const p=context.step.params||{};
+ const style=["anime","semi","realistic"].includes(String(p.style))?String(p.style):"anime";
+ const location=String(p.location||"street");
+ if(!(LOCATIONS as readonly string[]).includes(location))throw new Error("film.render: unknown location '"+location+"'. Use one of: "+LOCATIONS.join(", ")+".");
+ const characters:{name:string;blend:string}[]=[];
+ for(const c of (Array.isArray(p.characters)?p.characters:[]) as Record<string,unknown>[]){
+  const blend=c.blendFile?String(c.blendFile):await latestCharacterBlend(String(c.characterId||""));
+  if(!blend||!await exists(blend))throw new Error("film.render: character "+String(c.name||c.characterId)+" has no build yet; run character.build first.");
+  characters.push({name:String(c.name||"Character "+(characters.length+1)),blend});
+ }
+ if(!characters.length)throw new Error("film.render needs at least one built character.");
+ const wanted=p.fight&&typeof p.fight==="object"?p.fight as Record<string,unknown>:null;
+ if(wanted&&characters.length!==2)throw new Error("film.render: a fight needs exactly two characters.");
+ const fight=wanted?{seconds:Math.min(40,Math.max(4,Number(wanted.seconds)||9)),winner:Math.max(0,characters.findIndex(c=>c.name.toLowerCase()===String(wanted.winner||"").toLowerCase()))}:null;
+ const timelinePath=path.join(context.workspace,"audio","timeline.json");
+ const voiced=await exists(timelinePath);
+ const given=Array.isArray(p.lines)?p.lines as {speaker:string;text:string}[]:[];
+ const indices=Array.isArray(p.cues)?(p.cues as unknown[]).map(Number).filter(Number.isFinite):undefined;
+ // a scene without lines must not pick up another scene's voices
+ const slice=indices&&!indices.length?null:sliceTimeline(voiced?await readJson<Cue[]>(timelinePath):estimateTimeline(given),voiced?indices:undefined);
+ const vertical=p.aspect==="vertical",draft=context.job.plan.quality==="draft";
+ const [long,short]=draft?[640,360]:context.job.plan.quality==="standard"?[1280,720]:[1920,1080];
+ const config={style,location,timeOfDay:p.timeOfDay||"day",quality:context.job.plan.quality,fps:24,width:vertical?short:long,height:vertical?long:short,
+  engine:String(p.engine||"auto"),seed:Number(p.seed)||7,characters,lines:slice?.cues||[],intro:Number(p.intro??2.5),outro:Number(p.outro??1.5),
+  entrance:["walk","run","none"].includes(String(p.entrance))?p.entrance:"walk",fight};
+ const out=await ensureDir(path.join(context.workspace,"animation",String(context.stepIndex+1).padStart(2,"0")+"-"+location));
+ const cfgPath=path.join(out,"film.json");
+ const args=["--python",script("human_film.py"),"--",cfgPath,out];
+ await writeJson(cfgPath,config);
+ await context.log("Animating "+characters.map(c=>c.name).join(" & ")+" in the "+location.replace("_"," ")+": "+style+" style"+(fight?", "+fight.seconds+" s fight":"")+", "+config.width+"x"+config.height+".");
+ const label="film render",limit=6*60*60*1000;
+ try{await runBlender(context,args,label,limit);}
+ catch(e){
+  const crashed=e instanceof Error&&e.message.startsWith("Blender exited with code");
+  if(!crashed||config.engine==="cycles"||await context.isCancelled())throw e;
+  await context.log("Blender stopped while rendering with EEVEE (usually a missing or old GPU driver). Trying again with Cycles, which is slower.","warn");
+  config.engine="cycles";await writeJson(cfgPath,config);
+  await runBlender(context,args,label,limit);
+ }
+ const report=await readJson<{status:string;errors:string[];warnings:string[];engine:string;blender:string;shading?:string;fps:number;frames:number;duration:number;audioOffset:number;framesDir:string;sfx:string|null;blend:string;events:{kind:string}[]}>(path.join(out,"film-report.json"));
+ if(report.status!=="succeeded")throw new Error("Animation failed: "+report.errors.join("; "));
+ for(const w of report.warnings)await context.log(w,"warn");
+ const clip:ClipInfo={framesDir:report.framesDir,fps:report.fps,frames:report.frames,audioOffset:report.audioOffset,
+  audio:voiced&&slice?{from:slice.from,to:slice.to}:null,cues:slice?slice.cues.map(c=>c.index):[],sfx:report.sfx};
+ const clipsPath=path.join(context.workspace,"animation","clips.json");
+ const clips=await exists(clipsPath)?await readJson<ClipInfo[]>(clipsPath):[];
+ clips.push(clip);await writeJson(clipsPath,clips);
+ await context.addOutputs("animation",[path.join(report.framesDir,"frame_0001.png"),path.join(out,"film-report.json")]);
+ await context.addOutputs("exports",[report.blend]);
+ const blows=report.events.filter(e=>e.kind!=="fall").length;
+ await context.log("Rendered "+report.frames+" frames ("+report.duration.toFixed(1)+" s"+(blows?", "+blows+" blows":"")+") with "+report.engine+(report.shading?", "+report.shading:"")+".");
+}
+
 /** Blender actions on an R15 rig -> Roblox animations: clips.json for roblox.importAnimations and a model
  * file to insert by hand. Without params.source the starter pack (idle, walk, run, jump...) is made. */
 async function exportAnimations(context:DriverContext){
@@ -279,11 +334,12 @@ registerIntegrationDriver("blender",{
   if(action==="panels.render")return renderPanels(context);
   if(action==="scene.render")return renderScene(context);
   if(action==="animation.render")return renderAnimation(context);
+  if(action==="film.render")return renderFilm(context);
   if(action==="animation.export")return exportAnimations(context);
   if(action==="pages.compose")return composePages(context);
   if(action==="story.render")return renderStory(context,(cfg,out)=>runBlender(context,["--python",script("story_video.py"),"--",cfg,out],"story render",24*60*60*1000));
   const text=(context.step.title+" "+context.step.description).toLowerCase();
   if(!action&&(text.includes("probe mpfb2")||text.includes("inspect mpfb2 installation")))return probe(context);
-  throw new Error("Blender step has no supported action. Supported: mpfb.probe, character.build, panels.render, scene.render, animation.render, animation.export, pages.compose, story.render.");
+  throw new Error("Blender step has no supported action. Supported: mpfb.probe, character.build, panels.render, scene.render, animation.render, film.render, animation.export, pages.compose, story.render.");
  }
 });

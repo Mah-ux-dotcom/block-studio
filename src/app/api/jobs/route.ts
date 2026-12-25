@@ -26,7 +26,7 @@ async function saveCharacter(spec:CharacterSpec){
 
 export async function GET(){return NextResponse.json({jobs:await listJobs()});}
 export async function POST(req:Request){try{const body=await req.json();const prompt=String(body.prompt??"").trim();if(!prompt)return NextResponse.json({error:"Describe the work you want BlockTales to plan."},{status:400});if(prompt.length>12000)return NextResponse.json({error:"Prompt is too long (12,000 character limit)."},{status:400});
-const mode=(["roblox","manga","manhwa","custom"].includes(body.mode)?body.mode:"roblox") as WorkspaceMode;
+const mode=(["roblox","manga","manhwa","animation","custom"].includes(body.mode)?body.mode:"roblox") as WorkspaceMode;
 const quality=(["draft","standard","high","maximum"].includes(body.quality)?body.quality:"standard") as QualityLevel;
 const settings=await readIntegrationSettings();const enabled=Object.values(settings).filter(x=>x.enabled).map(x=>x.id) as IntegrationId[];
 if(body.planner==="ollama"){const plan=await createProductionPlan({prompt,mode,quality,model:String(body.model||"llama3.2"),enabled});const job=await createJob(plan);return NextResponse.json({job},{status:201});}

@@ -9,7 +9,7 @@ const SYSTEM=`You are BlockTales Studio's local production planner, not a conten
 Rules: use ONLY the action ids listed in availableActions, with params shaped like each action's "params" example.
 Order steps so later steps can use earlier outputs (e.g. tts.lines before audio.assemble; character.build before panels.render; panels.render before pages.assemble, handoff.prepare or krita.compose).
 Never invent actions, files, characters or installed tools. If the instruction needs something no action can do, say so in "summary" and leave it out.
-Clip Studio Paint has no scripting API: only handoff.prepare. Procreate (iPad) neither: only procreate.export, after pages.compose. Roblox recording is manual: video.assemble needs a recording path from the user.`;
+Clip Studio Paint has no scripting API: only handoff.prepare. Procreate (iPad) neither: only procreate.export, after pages.compose. publish.export comes last for comics. Anime, realistic and fight animation of built characters is film.render, then video.assemble. Roblox recording is manual: video.assemble needs a recording path from the user.`;
 
 export interface StepInput{title?:string;action?:string;params?:unknown;description?:string;requiresApproval?:boolean}
 

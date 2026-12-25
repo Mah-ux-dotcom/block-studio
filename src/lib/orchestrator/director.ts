@@ -63,6 +63,23 @@ function sentences(text:string):string[]{
  return out;
 }
 
+const FIGHT=/\b(?:fight(?:s|ing)?|battles?|battling|duel(?:s|ing)?|spar(?:s|ring)?|brawl(?:s|ing)?|punch(?:es|ing)?|kick(?:s|ing)?|clash(?:es)?|attack(?:s|ing)?|martial arts|showdown)\b/i;
+/** Look of human animation from the prompt's own words; anime when it does not say. */
+export function filmStyle(text:string):"anime"|"semi"|"realistic"{
+ const s=text.toLowerCase();
+ if(/\bsemi[- ]?reali(?:stic|sm)\b/.test(s))return "semi";
+ if(/\b(?:anime|cel[- ]shaded|shonen|manga[- ]style)\b/.test(s))return "anime";
+ return /\b(?:reali(?:stic|sm)|photoreal(?:istic)?|live[- ]action|cinematic)\b/.test(s)?"realistic":"anime";
+}
+/** Who wins, when the prompt says so: "Kai beats Ren", "Ren is knocked out by Kai", "Kai wins". */
+export function fightWinner(text:string,names:string[]):string|undefined{
+ const n=names.map(x=>x.replace(/[^A-Za-z0-9 ]/g,"")).filter(Boolean).join("|");if(!n)return undefined;
+ const lost=text.match(new RegExp("\\b("+n+")\\s+(?:loses|lost|is (?:beaten|defeated|knocked out))\\b","i"));
+ if(lost){const other=names.filter(x=>x.toLowerCase()!==lost[1].toLowerCase());if(other.length===1)return other[0];}
+ const won=text.match(new RegExp("\\b("+n+")\\s+(?:finally\\s+)?(?:wins|won|beats?|defeats?|knocks\\s+(?:out|down)|finishes|takes\\s+(?:down|out))\\b","i"));
+ return won?names.find(x=>x.toLowerCase()===won[1].toLowerCase()):undefined;
+}
+
 function timeOf(text:string,fallback:DirectedScene["timeOfDay"]):DirectedScene["timeOfDay"]{
  const s=text.toLowerCase();return NIGHT.test(s)?"night":DUSK.test(s)?"dusk":fallback;
 }
@@ -77,7 +94,7 @@ export function findCharacterIntros(text:string):{name:string;description:string
   const start=(m.index??0)+m[0].length;
   const stop=i+1<anchors.length?anchors[i+1].index??plain.length:plain.length;
   let desc=plain.slice(start,stop).split(/[.;:()"“”\n]/)[0];
-  desc=desc.replace(/\s+(?:meet|meets|walk|walks|talk|talks|sit|sits|stand|stands|are|were|go|goes|run|runs|enter|enters|wait|waits|arrive|arrives|argue|argues|chat|chats|look|looks|stare|stares|study|studies|eat|eats|work|works)\b.*$/i,"");
+  desc=desc.replace(/\s+(?:meet|meets|walk|walks|talk|talks|sit|sits|stand|stands|are|were|go|goes|run|runs|enter|enters|wait|waits|arrive|arrives|argue|argues|fight|fights|battle|battles|duel|duels|spar|spars|charge|charges|attack|attacks|punch|punches|kick|kicks|beat|beats|defeat|defeats|face|faces|chat|chats|look|looks|stare|stares|study|studies|eat|eats|work|works)\b.*$/i,"");
   desc=desc.replace(/(?:,?\s*(?:and|with|while))?\s*,?\s*$/i,"").trim();
   const name=m[1];
   if(found.has(name)||desc.length<3)return;
@@ -203,17 +220,18 @@ export function direct(input:{prompt:string;mode:WorkspaceMode;allowed:Integrati
  //  custom:        characters, shots, voices
  const steps:StepInput[]=[];
  const comic=mode==="manga"||mode==="manhwa";
- const roblox=mode==="roblox";
+ const roblox=mode==="roblox",film=mode==="animation";
+ const style=filmStyle(prompt.replace(QUOTE," "));
  const allLines=scenes.length?scenes.flatMap(s=>s.lines):lines;
  let cue=0;const sceneCues=scenes.map(sc=>sc.lines.map(()=>++cue));
  const castOf=(sc:DirectedScene)=>sc.characters.map(n=>byName(n)).filter((c):c is {name:string;id:string;isNew:boolean}=>!!c);
  if(!has("blender"))notes.push("Blender is not enabled in this mode, so no characters, locations or renders can be made.");
  if(has("blender")&&!roblox){
   for(const c of characters){
-   if(c.isNew||!input.built.has(c.id))steps.push({action:"character.build",title:"Build "+c.name+" in Blender",params:{characterId:c.id,pose:"relaxed",rig:"default",skin:"procedural"}});
+   if(c.isNew||!input.built.has(c.id))steps.push({action:"character.build",title:"Build "+c.name+" in Blender",params:{characterId:c.id,pose:"relaxed",rig:"default",skin:"procedural",...(film?{sculpt:style==="anime"?"manhwa":"none"}:{})}});
    else notes.push(c.name+" already has a build; reusing it.");
   }
-  scenes.forEach((sc,i)=>{
+  if(!film)scenes.forEach((sc,i)=>{
    const cast=castOf(sc);
    const shots:{shot:string;target:number|null;yaw:number;angle?:string;line?:{speaker:string;text:string}}[]=[];
    if(cast.length)shots.push({shot:"wide",target:null,yaw:0});
@@ -242,11 +260,38 @@ export function direct(input:{prompt:string;mode:WorkspaceMode;allowed:Integrati
    if(has("blender"))steps.push({action:"procreate.export",title:"Send the "+(mode==="manhwa"?"strips":"pages")+" to Procreate (layered PSD)",params:{}});
    else notes.push("Procreate needs pages composed in Blender, so nothing is sent to it. Enable Blender.");
   }
+  if(has("ffmpeg")){
+   const artist=[has("clipStudioPaint")&&"Clip Studio",has("procreate")&&has("blender")&&"Procreate"].filter(Boolean).join(" or ");
+   steps.push({action:"publish.export",title:artist?"Publish: approve when your pages from "+artist+" are in the finished folder, or right away to publish Krita's / Blender's version":"Export the publish-ready "+(mode==="manhwa"?"slices":"pages"),params:{waitForArtist:!!artist},requiresApproval:!!artist});
+  }else notes.push("Enable FFmpeg to get publish-ready files.");
+  const missing=([["blender","Blender"],["krita","Krita"],["clipStudioPaint","Clip Studio Paint"],["procreate","Procreate"]] as const).filter(([id])=>!has(id)).map(([,n])=>n);
+  if(missing.length)notes.push("Not enabled, so not used: "+missing.join(", ")+".");
  }
  if(allLines.length&&has("piper")){
   steps.push({action:"tts.lines",title:"Voice "+allLines.length+" line(s) with Piper",params:{lines:allLines}});
   if(has("ffmpeg"))steps.push({action:"audio.assemble",title:"Assemble dialogue track and subtitles",params:{gapSeconds:0.4}});
  }else if(allLines.length&&!comic)notes.push("Dialogue found but Piper is not enabled for this mode, so no voices are planned.");
+ if(film&&scenes.length&&has("blender")){
+  let animated=0;
+  scenes.forEach((sc,i)=>{
+   let cast=castOf(sc);if(!cast.length)return;
+   const plain=sc.text.replace(QUOTE," ");
+   const fights=FIGHT.test(plain)||(scenes.length===1&&FIGHT.test(prompt.replace(QUOTE," ")));
+   if(fights&&cast.length<2)notes.push("Scene "+(i+1)+" mentions a fight but has one character; name a second one to get it.");
+   if(fights&&cast.length>2){notes.push("Fights are one against one: "+cast[0].name+" against "+cast[1].name+" in scene "+(i+1)+".");cast=cast.slice(0,2);}
+   const fight=fights&&cast.length===2;
+   const names=cast.map(c=>c.name),told=fight?fightWinner(plain,names)||fightWinner(prompt.replace(QUOTE," "),names):undefined;
+   if(fight&&!told)notes.push(names[0]+" wins the fight; write \""+names[1]+" wins\" to change that.");
+   const seconds=Number(prompt.match(/\b(\d{1,2})[- ]?(?:s|sec|seconds?)\b/i)?.[1])||(fight?9:0);
+   animated++;
+   steps.push({action:"film.render",title:"Animate scene "+(i+1)+" ("+sc.preset.replace("_"," ")+(fight?", fight":"")+") in Blender, "+(style==="semi"?"semi-realistic":style)+" style",
+    params:{style,location:sc.preset,timeOfDay:sc.timeOfDay,characters:cast.map(c=>({characterId:c.id,name:c.name})),cues:sceneCues[i],lines:sc.lines,
+     entrance:/\b(?:run|runs|running|rush(?:es)?|charges?|sprints?|dash(?:es)?|chases?)\b/i.test(plain)?"run":"walk",
+     aspect:/\b(?:vertical|tiktok|shorts?|reels?)\b/i.test(prompt)?"vertical":"wide",...(fight?{fight:{seconds,winner:told||names[0]}}:{})}});
+  });
+  if(animated&&has("ffmpeg"))steps.push({action:"video.assemble",title:"Cut the finished video with sound"+(allLines.length?", voices and subtitles":""),params:{burnSubtitles:true,glow:style==="anime"}});
+  if(animated)notes.push("Style: "+(style==="semi"?"semi-realistic":style)+". Write anime, semi-realistic or realistic to change it.");
+ }
  if(roblox&&scenes.length){
   const animated:number[]=[];
   if(has("blender"))scenes.forEach((sc,i)=>{

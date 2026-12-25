@@ -17,6 +17,20 @@ async function panelLayers(context:DriverContext){
  return (await readJson<{panels:PanelEntry[]}>(manifest)).panels;
 }
 
+/** The job's pages as layered PSDs with a flat preview: finished in Krita when that ran, else Blender's. */
+async function layeredPages(context:DriverContext){
+ const comic=path.join(context.workspace,"comic"),krita=path.join(context.workspace,"final","krita");
+ const names=await exists(comic)?(await fs.readdir(comic)).filter(f=>/^page-\d+\.psd$/.test(f)).sort():[];
+ const pages=await Promise.all(names.map(async name=>{const dir=await exists(path.join(krita,name))?krita:comic;return {name,psd:path.join(dir,name),png:path.join(dir,name.replace(/\.psd$/,".png")),krita:dir===krita};}));
+ return pages;
+}
+/** A folder the artist saves finished pages in; publish.export looks there. */
+async function finishedFolder(context:DriverContext,app:string,target:string){
+ const dir=await ensureDir(path.join(target,"finished"));
+ const list=path.join(context.workspace,"finished-folders.json");
+ await writeJson(list,[...(await exists(list)?await readJson<{app:string;dir:string}[]>(list):[]),{app,dir}]);
+ return dir;
+}
 // ---------------------------------------------------------------- Clip Studio Paint
 /** "Ctrl+Shift+F9" -> SendKeys "^+{F9}" (WScript.Shell). Returns null for an unusable shortcut. */
 export function sendKeysFor(shortcut:string):string|null{
@@ -60,9 +74,9 @@ async function clipHandoff(context:DriverContext){
   for(const [layer,src] of [["1-tone",tone],["2-lines",lines],["3-redraw",p.redraw]] as const){if(!src||!await exists(src))continue;const dst=path.join(dir,layer+".png");await fs.copyFile(src,dst);files.push(dst);}
  }
  // composed pages (pages.compose): one layered PSD per page opens directly in Clip Studio Paint
- const comic=path.join(context.workspace,"comic");const psds:string[]=[];
- if(await exists(comic))for(const f of (await fs.readdir(comic)).sort())if(f.endsWith(".psd")){
-  const dst=path.join(await ensureDir(path.join(target,"pages-psd")),f);await fs.copyFile(path.join(comic,f),dst);files.push(dst);psds.push(dst);}
+ const psds:string[]=[];const layered=await layeredPages(context);
+ for(const pg of layered){const dst=path.join(await ensureDir(path.join(target,"pages-psd")),pg.name);await fs.copyFile(pg.psd,dst);files.push(dst);psds.push(dst);}
+ if(psds.length){await finishedFolder(context,"Clip Studio Paint",target);if(layered.some(x=>x.krita))await context.log("The Clip Studio pages carry Krita's finished colours.");}
  if(psds.length){const fin=await ensureDir(path.join(context.workspace,"final","clip-studio"));for(const f of psds)await fs.copyFile(f,path.join(fin,path.basename(f)));}
  const pagesDir=path.join(context.workspace,"pages");
  if(await exists(pagesDir)){const pd=await ensureDir(path.join(target,"pages"));for(const f of await fs.readdir(pagesDir)){if(f.endsWith(".png")){await fs.copyFile(path.join(pagesDir,f),path.join(pd,f));files.push(path.join(pd,f));}}}
@@ -74,7 +88,8 @@ async function clipHandoff(context:DriverContext){
   "- File → New → choose " + (vertical?"Webtoon":"Comic") + " and enter the size above.","",
   ...(psds.length?["## Finished pages (folder pages-psd) — start here","1. File → Open → `pages-psd/page-NN.psd`. Each page opens with its layers: Screentone/Colour, Lines (Multiply), Frames, Balloons, Lettering.",
    "2. Convert to a Clip Studio file (File → Save As → .clip). Re-letter with the Text tool on a new layer if you want editable text (the Lettering layer is raster; the Krita file has editable text).",
-   "3. Ink and tone on NEW layers above the rendered ones.",""]:[]),
+   "3. Ink and tone on NEW layers above the rendered ones.",
+   "4. To publish your version: File → Export (Single Layer) → .png into the `finished` folder, keeping page-NN in the name. Then approve the Publish step in BlockTales.",""]:[]),
   "## Automatic finishing with an Auto Action (set up once)",
   "Clip Studio has no scripting API, but it can replay an Auto Action. Record one once and BlockTales will fire it on every page it opens:",
   "1. Open one page PSD. Auto Actions palette → new set `BlockTales`, new action `Finish`, press Record.",
@@ -119,7 +134,7 @@ registerIntegrationDriver("clipStudioPaint",{async execute(context){
 /** Procreate has no API and runs on another device: put layered PSDs where the iPad can open them. */
 async function procreateExport(context:DriverContext){
  const comic=path.join(context.workspace,"comic");
- const pages=await exists(comic)?(await fs.readdir(comic)).filter(f=>/^page-\d+\.psd$/.test(f)).sort():[];
+ const pages=await layeredPages(context);
  if(!pages.length)throw new Error("Procreate needs layered pages: run pages.compose (Blender) earlier in this job.");
  const shared=(await readIntegrationSettings()).procreate.executablePath.trim();
  let root=path.join(dataRoot(),"handoff","procreate");
@@ -133,11 +148,11 @@ async function procreateExport(context:DriverContext){
  const target=path.join(root,name);
  if(await exists(target))throw new Error("Procreate folder already exists and will not be overwritten: "+target);
  await ensureDir(path.join(target,"preview"));
- for(const f of pages){
-  await fs.copyFile(path.join(comic,f),path.join(target,name+"-"+f));
-  const png=f.replace(/\.psd$/,".png");
-  await fs.copyFile(path.join(comic,png),path.join(target,"preview",name+"-"+png));
+ for(const pg of pages){
+  await fs.copyFile(pg.psd,path.join(target,name+"-"+pg.name));
+  await fs.copyFile(pg.png,path.join(target,"preview",name+"-"+path.basename(pg.png)));
  }
+ await finishedFolder(context,"Procreate",target);
  // .txt: opens with a tap in the iPad's Files app
  await fs.writeFile(path.join(target,"READ ME.txt"),["BlockTales pages for Procreate","",
   "OPEN","In Procreate: Gallery > Import, then choose a .psd from this folder. The preview folder has the finished look of each "+(manhwa?"strip":"page")+".","",
@@ -146,9 +161,10 @@ async function procreateExport(context:DriverContext){
   "2. Add your own layers between Lines and "+(manhwa?"Balloons":"Frames")+", and ink there. Hide the guide layers when you are done.",
   "3. To fill flats, set your ink layer as Reference and ColorDrop on a layer below it.",
   "Lettering is a picture, not editable text. To change words, hide it and use Actions > Add > Add text.","",
-  "EXPORT","Actions > Share > PSD keeps the layers; PNG is the flat "+(manhwa?"strip":"page")+".",""].join("\r\n"),"utf8");
+  "EXPORT","Actions > Share > PSD keeps the layers; PNG is the flat "+(manhwa?"strip":"page")+".",
+  "To publish your version: save the PNG in the finished folder here, keeping page-01 (and so on) in its name. Then approve the Publish step in BlockTales.",""].join("\r\n"),"utf8");
  await context.addOutputs("handoff",[target]);
- await context.log("Procreate: "+pages.length+" layered "+(manhwa?"strip(s)":"page(s)")+" ready in "+target+".");
+ await context.log("Procreate: "+pages.length+" layered "+(manhwa?"strip(s)":"page(s)")+" ready in "+target+(pages.some(x=>x.krita)?", with Krita's finished colours":"")+".");
 }
 registerIntegrationDriver("procreate",{async execute(context){
  if(context.step.action==="procreate.export")return procreateExport(context);

@@ -1,4 +1,4 @@
-export type WorkspaceMode = "roblox" | "manga" | "manhwa" | "custom";
+export type WorkspaceMode = "roblox" | "manga" | "manhwa" | "animation" | "custom";
 export type QualityLevel = "draft" | "standard" | "high" | "maximum";
 export type IntegrationId = "blender" | "robloxStudio" | "clipStudioPaint" | "procreate" | "krita" | "piper" | "ffmpeg";
 export type JobStatus = "queued" | "awaiting_approval" | "awaiting_step_approval" | "running" | "succeeded" | "failed" | "cancelled";

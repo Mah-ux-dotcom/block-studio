@@ -12,6 +12,7 @@ The current implementation is being rebuilt around the supplied project brief. T
 - Roblox: Blender, Roblox Studio MCP, Piper and FFmpeg.
 - Manga: Blender, Clip Studio Paint/Krita/Procreate and FFmpeg. Roblox Studio is excluded.
 - Manhwa: Manga workflow adapted to vertical page/strip layouts.
+- Animation: Blender characters in anime, semi-realistic or realistic scenes and fights (see ANIMATION.md), Piper and FFmpeg.
 - Custom: individually enabled integrations.
 
 ### Current foundation committed

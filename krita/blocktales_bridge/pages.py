@@ -198,6 +198,39 @@ def _log(msg):
         print("BT:", msg, flush=True)
 
 
+def save_psd(doc, path, nodes, balloons, text):
+    """The finished page as plain paint layers in a PSD, for Clip Studio Paint and Procreate: they know
+    neither Krita's filter layers nor its vector layers, so the finished art is flattened under the lines."""
+    w, h = doc.width(), doc.height()
+    above = [(n, node) for n, node in (("Lines", nodes.get("lines")), ("Frames", nodes.get("frames")),
+                                       ("Balloons", balloons), ("Lettering", text)) if node is not None]
+    layers = [(n, node.projectionPixelData(0, 0, w, h), node.blendingMode()) for n, node in above]
+    for _, node in above:
+        node.setVisible(False)
+    _settle(doc, 0.5)
+    art = doc.pixelData(0, 0, w, h)
+    out = Krita.instance().createDocument(w, h, "psd", "RGBA", "U8", "", doc.resolution())
+    out.setBatchmode(True)
+    root, below = out.rootNode(), None
+    for old in root.childNodes():
+        old.remove()
+    for n, data, blending in [("Finished art", art, "normal")] + layers:
+        node = out.createNode(n, "paintlayer")
+        root.addChildNode(node, below)
+        node.setPixelData(data, 0, 0, w, h)
+        node.setBlendingMode(blending)
+        below = node
+    out.refreshProjection()
+    out.waitForDone()
+    ok = out.exportImage(path, InfoObject())
+    out.close()
+    for _, node in above:
+        node.setVisible(True)
+    if not ok:
+        raise RuntimeError("Krita could not export " + path)
+    return path
+
+
 def compose_page(page, out_dir, font_family="Comic Neue, Comic Sans MS, sans-serif", finish=True):
     mode = page.get("mode", "manga")
     dpi = DPI.get(mode, 150.0)
@@ -245,8 +278,13 @@ def compose_page(page, out_dir, font_family="Comic Neue, Comic Sans MS, sans-ser
     info.setProperty("alpha", False)
     if not doc.exportImage(png, info):
         raise RuntimeError("Krita could not export " + png)
+    psd = None
+    try:
+        psd = save_psd(doc, os.path.join(out_dir, name + ".psd"), nodes, balloons, text)
+    except Exception as exc:  # the .kra and .png are complete without it
+        finished = finished + ["(no PSD: %s)" % exc]
     doc.close()
-    return {"kra": kra, "png": png, "balloons": len(page.get("balloons", [])), "finish": finished}
+    return {"kra": kra, "png": png, "psd": psd, "balloons": len(page.get("balloons", [])), "finish": finished}
 
 
 def compose_pages(layout, out_dir, font_family=None, finish=True):

@@ -132,14 +132,16 @@ async function assembleAnimation(context:DriverContext,clipsPath:string){
  if(burn&&captions==="words"&&size){await fs.writeFile(path.join(dir,"video.ass"),toAss(wordCaptions(edl.subtitles),size.w,size.h),"utf8");subFile="video.ass";}
  else if(burn&&captions!=="none")subFile="video.srt";
  const inputs=edl.clips.flatMap(c=>["-framerate",String(c.fps),"-start_number","1","-i",path.join(c.framesDir,"frame_%04d.png")]);
- const graph=muxGraph(edl.clips,hasDialogue?edl.clips.length:null,subFile,{glow:p.glow!==false,height:size?.h});
+ const effects=edl.clips.flatMap(c=>c.sfx?["-i",c.sfx]:[]);
+ let next=edl.clips.length+(hasDialogue?1:0);
+ const graph=muxGraph(edl.clips.map(c=>c.sfx?{...c,sfxInput:next++}:c),hasDialogue?edl.clips.length:null,subFile,{glow:p.glow!==false,height:size?.h});
  const outDir=await ensureDir(path.join(context.workspace,"video"));const out=path.join(outDir,"final.mp4");
  const fps=String(edl.clips[0].fps);
- await ffmpeg(context,[...inputs,...(hasDialogue?["-i",wav]:[]),"-filter_complex",graph,"-map","[vout]","-map","[ac]","-r",fps,
+ await ffmpeg(context,[...inputs,...(hasDialogue?["-i",wav]:[]),...effects,"-filter_complex",graph,"-map","[vout]","-map","[ac]","-r",fps,
   "-c:v","libx264","-preset","medium","-crf","18","-pix_fmt","yuv420p","-c:a","aac","-b:a","160k","-movflags","+faststart",out],{cwd:dir,label:"animation assembly",timeoutMs:2*60*60*1000});
  const fin=path.join(await ensureDir(path.join(context.workspace,"final","blender")),"animation.mp4");await fs.copyFile(out,fin);
  await context.addOutputs("video",[fin,...(edl.subtitles.length?[path.join(dir,"video.srt")]:[])]);
- await context.log("Finished video: "+edl.clips.length+" clip(s), "+edl.duration.toFixed(1)+" s"+(hasDialogue?", with dialogue":", silent (no dialogue.wav)")+(subFile?(subFile.endsWith(".ass")?" and word-by-word captions":" and burned-in subtitles"):"")+(p.glow!==false?", warm glow grade":"")+".");
+ await context.log("Finished video: "+edl.clips.length+" clip(s), "+edl.duration.toFixed(1)+" s"+(hasDialogue?", with dialogue":effects.length?", no dialogue":", silent (no dialogue.wav)")+(effects.length?" and sound effects":"")+(subFile?(subFile.endsWith(".ass")?" and word-by-word captions":" and burned-in subtitles"):"")+(p.glow!==false?", warm glow grade":"")+".");
 }
 
 async function assembleVideo(context:DriverContext){
@@ -157,6 +159,78 @@ async function assembleVideo(context:DriverContext){
  await ffmpeg(context,args,{cwd:dir,label:"video assembly",timeoutMs:2*60*60*1000});
  await context.addOutputs("video",[out]);
  if(!hasDialogue)await context.log("No dialogue.wav in this job; kept the recording's own audio.","warn");
+}
+
+/** Where to cut a strip into slices no taller than max: in the blank gaps between panels when there is one in
+ * reach, else through the art. blank[y]: row y has a single colour. */
+export function planSlices(blank:boolean[],max=1280):{y:number;h:number;clean:boolean}[]{
+ const out:{y:number;h:number;clean:boolean}[]=[];let y=0;
+ while(blank.length-y>max){
+  let cut=-1;
+  for(let e=y+max;e>y+max*0.35;e--)if(blank[e-1]){let s=e;while(s-1>y&&blank[s-2])s--;cut=Math.floor((s+e)/2);break;}
+  const clean=cut>y;if(!clean)cut=y+max;
+  out.push({y,h:cut-y,clean});y=cut;
+ }
+ out.push({y,h:blank.length-y,clean:true});return out;
+}
+const SLICE={width:800,height:1280,bytes:2*1024*1024,total:20*1024*1024,images:100}; // WEBTOON CANVAS limits
+/** The newest version of every page: the artist's, then Krita's, then Blender's. */
+export async function newestPages(workspace:string):Promise<{n:number;file:string;from:string}[]>{
+ const pages=new Map<number,{n:number;file:string;from:string}>();
+ const take=async(dir:string,from:string,re:RegExp)=>{
+  if(!await exists(dir))return;
+  const found:{n:number;file:string;at:number}[]=[];
+  for(const f of await fs.readdir(dir)){const m=f.match(re);if(m)found.push({n:Number(m[1]),file:path.join(dir,f),at:(await fs.stat(path.join(dir,f))).mtimeMs});}
+  for(const f of found.sort((a,b)=>a.at-b.at))pages.set(f.n,{n:f.n,file:f.file,from});
+ };
+ await take(path.join(workspace,"pages"),"FFmpeg",/^(?:page|strip)-(\d+)\.png$/);
+ await take(path.join(workspace,"comic"),"Blender",/^page-(\d+)\.png$/);
+ await take(path.join(workspace,"final","krita"),"Krita",/^page-(\d+)\.png$/);
+ const known=new Set(pages.keys());
+ const folders=path.join(workspace,"finished-folders.json");
+ const artist:{n:number;file:string;from:string;at:number}[]=[];
+ if(await exists(folders))for(const d of await readJson<{app:string;dir:string}[]>(folders)){
+  if(!await exists(d.dir))continue;
+  for(const f of await fs.readdir(d.dir)){const m=f.match(/page-(\d+)[^\d]*\.(?:png|jpe?g|psd)$/i);
+   if(m&&known.has(Number(m[1])))artist.push({n:Number(m[1]),file:path.join(d.dir,f),from:d.app,at:(await fs.stat(path.join(d.dir,f))).mtimeMs});}
+ }
+ for(const a of artist.sort((x,y)=>x.at-y.at))pages.set(a.n,{n:a.n,file:a.file,from:a.from});
+ return [...pages.values()].sort((a,b)=>a.n-b.n);
+}
+async function publish(context:DriverContext){
+ const pages=await newestPages(context.workspace);
+ if(!pages.length)throw new Error("publish.export needs finished pages: run pages.compose first.");
+ const layoutPath=path.join(context.workspace,"comic","layout.json");
+ const manhwa=await exists(layoutPath)?(await readJson<{pages:{mode:string}[]}>(layoutPath)).pages[0]?.mode==="manhwa":context.job.plan.mode==="manhwa";
+ const out=path.join(context.workspace,"final","publish");
+ await fs.rm(out,{recursive:true,force:true});await ensureDir(out); // this step's own folder
+ const files:string[]=[];let number=0,through=0,total=0;
+ for(const p of pages){
+  await context.log("Page "+p.n+": using "+(p.from==="Clip Studio Paint"||p.from==="Procreate"?"your finished drawing from "+p.from:p.from+"'s version")+".");
+  // see-through areas become white paper
+  const flat=path.join(out,"_page.png");
+  const paper=(scale:string)=>"[0:v]"+scale+"format=rgba,split[a][b];[b]drawbox=c=white:t=fill:replace=1[w];[w][a]overlay=format=rgb,format=rgb24[out]";
+  await ffmpeg(context,["-i",p.file,"-filter_complex",paper(manhwa?"scale="+SLICE.width+":-1:flags=lanczos,":""),"-map","[out]","-frames:v","1",flat],{label:"page "+p.n});
+  const size=await pngSize(flat);if(!size)throw new Error("Could not read page "+p.n+": "+p.file);
+  if(!manhwa){const dst=path.join(out,"page-"+String(p.n).padStart(3,"0")+".png");await fs.rename(flat,dst);files.push(dst);total+=(await fs.stat(dst)).size;continue;}
+  const raw=path.join(out,"_page.gray");
+  await ffmpeg(context,["-i",flat,"-pix_fmt","gray","-f","rawvideo",raw],{label:"page rows"});
+  const px=await fs.readFile(raw);const blank:boolean[]=[];
+  for(let y=0;y<size.h;y++){let lo=255,hi=0;for(let i=y*size.w;i<(y+1)*size.w;i++){const v=px[i];if(v<lo)lo=v;if(v>hi)hi=v;}blank.push(hi-lo<6);}
+  for(const s of planSlices(blank,SLICE.height)){
+   const dst=path.join(out,String(++number).padStart(3,"0")+".jpg");if(!s.clean)through++;
+   for(const q of ["2","4","7","11"]){
+    await ffmpeg(context,["-i",flat,"-vf","crop="+size.w+":"+s.h+":0:"+s.y,"-frames:v","1","-q:v",q,dst],{label:"slice "+number});
+    if((await fs.stat(dst)).size<=SLICE.bytes)break;
+   }
+   files.push(dst);total+=(await fs.stat(dst)).size;
+  }
+  await fs.rm(flat);await fs.rm(raw);
+ }
+ if(manhwa&&through)await context.log(through+" slice(s) cut through a panel, because it is taller than "+SLICE.height+" px. Readers will not see a gap, but check them.","warn");
+ if(manhwa&&(files.length>SLICE.images||total>SLICE.total))await context.log("This is "+files.length+" images, "+(total/1048576).toFixed(1)+" MB. WEBTOON takes 100 images and 20 MB per episode: split it into two.","warn");
+ await context.addOutputs("publish",files);
+ await context.log("Publish-ready: "+files.length+(manhwa?" slice(s) of at most 800 x 1280 px":" page(s)")+", "+(total/1048576).toFixed(1)+" MB, in "+out+". Read them through once before you upload.");
 }
 
 export interface PageLayout{pages:{panels:number[];positions:{x:number;y:number;w:number;h:number}[];width:number;height:number}[]}
@@ -204,6 +278,7 @@ registerIntegrationDriver("ffmpeg",{async execute(context){
  if(a==="audio.assemble")return assembleAudio(context);
  if(a==="video.assemble")return assembleVideo(context);
  if(a==="pages.assemble")return assemblePages(context);
+ if(a==="publish.export")return publish(context);
  if(a==="story.assemble")return assembleStory(context,(args,cwd)=>ffmpeg(context,args,{cwd,label:"story assembly",timeoutMs:2*60*60*1000}));
- throw new Error("FFmpeg step has no supported action. Supported: audio.assemble, video.assemble, pages.assemble, story.assemble.");
+ throw new Error("FFmpeg step has no supported action. Supported: audio.assemble, video.assemble, pages.assemble, publish.export, story.assemble.");
 }});

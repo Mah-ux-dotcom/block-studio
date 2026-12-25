@@ -11,7 +11,7 @@ export const card="rounded-lg border border-ink-700 bg-ink-900 p-5";
 export const input="mt-1 w-full rounded border border-ink-600 bg-ink-950 p-2 text-sm text-mist-100";
 export const label="block text-xs text-mist-500";
 export const primary="rounded bg-monitor px-5 py-3 text-sm font-bold text-ink-950 disabled:opacity-40";
-export interface DirectStep{action:string;title?:string;params?:Record<string,unknown>}
+export interface DirectStep{action:string;title?:string;params?:Record<string,unknown>;requiresApproval?:boolean}
 /** Post explicit steps to /api/jobs/direct; the job waits for approval in the queue. */
 export function useJobLauncher(){
  const [busy,setBusy]=useState(false),[message,setMessage]=useState("");

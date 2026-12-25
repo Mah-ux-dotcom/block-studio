@@ -393,21 +393,10 @@ def ring_mesh(K, name, r, thick, mat):
     return p.build(name)
 
 
-# every rank has a design of its own. rows: (feathers, shortest, longest, width, depth, first angle, last angle, bend, shape, bands);
+# Only rank 6 has feathers; every other rank is built from something else (see MADE below).
+# feather rows: (feathers, shortest, longest, width, depth, first angle, last angle, bend, shape, bands);
 # bands: ((up to this part of the feather, material), ...). arm: the curve of the wing's leading edge, in studs
 DESIGNS = {
-    "sparrow": {"arm": ((0.0, -0.1), (0.05, 1.6), (1.2, 2.2), (2.1, 1.5)), "edge": "b", "rows": (
-        (9, 1.0, 1.7, 0.62, 0.14, -98, -40, -0.2, "round", ((0.45, "a"), (0.60, "c"), (0.80, "a"), (1, "c"))), (8, 0.75, 1.05, 0.56, 0.05, -98, -46, -0.2, "round", ((0.72, "b"), (1, "c"))), (7, 0.45, 0.62, 0.50, -0.03, -98, -50, -0.2, "round", ((1, "b"),)))},
-    "swan": {"arm": ((0.0, -0.15), (0.10, 2.3), (1.4, 3.1), (2.5, 2.1)), "edge": "b", "rows": (
-        (15, 1.3, 3.1, 0.42, 0.14, -96, -46, -0.45, "round", ((1, "a"),)), (13, 0.9, 1.9, 0.38, 0.06, -96, -50, -0.36, "round", ((1, "b"),)), (12, 0.5, 1.0, 0.34, -0.02, -96, -54, -0.25, "round", ((1, "b"),)))},
-    "owl": {"arm": ((0.0, -0.1), (0.05, 2.2), (1.7, 3.0), (2.8, 1.9)), "edge": "c", "spots": True, "rows": (
-        (11, 1.5, 2.5, 0.68, 0.14, -100, -30, -0.15, "broad", ((0.30, "a"), (0.42, "c"), (0.62, "a"), (0.74, "c"), (1, "a"))), (9, 1.0, 1.55, 0.62, 0.05, -100, -38, -0.15, "broad", ((0.80, "b"), (1, "c"))), (8, 0.55, 0.85, 0.54, -0.04, -100, -44, -0.1, "broad", ((1, "b"),)))},
-    "crystal": {"arm": ((0.0, -0.1), (0.5, 1.2), (1.5, 2.6), (2.6, 3.9)), "edge": "gem", "rows": (
-        (15, 1.4, 3.0, 0.66, 0.12, -92, 38, 0.0, "blade", ((0.50, "a"), (0.84, "b"), (1, "c"))), (13, 0.9, 1.6, 0.60, 0.02, -88, 30, 0.0, "blade", ((0.6, "b"), (1, "c"))))},
-    "eagle": {"arm": ((0.0, -0.1), (-0.05, 2.7), (1.5, 3.8), (3.0, 3.0)), "edge": "armour", "rows": (
-        (13, 1.5, 3.4, 0.50, 0.14, -98, -22, -0.30, "round", ((0.80, "a"), (1, "c"))), (11, 1.0, 1.9, 0.46, 0.05, -98, -30, -0.28, "round", ((0.84, "b"), (1, "c"))), (9, 0.6, 1.0, 0.42, -0.04, -98, -38, -0.2, "round", ((1, "b"),)))},
-    "flame": {"arm": ((0.0, -0.1), (0.1, 2.0), (1.3, 3.0), (2.5, 2.8)), "edge": "c", "rows": (
-        (12, 1.3, 3.3, 0.62, 0.14, -100, 24, 0.55, "flame", ((0.35, "a"), (0.70, "b"), (1, "c"))), (10, 0.9, 1.9, 0.54, 0.04, -100, 16, 0.5, "flame", ((0.40, "b"), (1, "c"))), (8, 0.5, 0.9, 0.44, -0.05, -100, 8, 0.4, "flame", ((1, "c"),)))},
     "star": {"arm": ((0.0, -0.1), (0.05, 2.4), (1.4, 3.3), (2.6, 2.5)), "edge": "b", "tips": True, "rows": (
         (12, 1.6, 3.5, 0.44, 0.14, -98, -26, -0.55, "round", ((0.40, "b"), (0.72, "a"), (1, "c"))), (10, 1.0, 1.9, 0.42, 0.05, -98, -34, -0.40, "round", ((0.70, "b"), (1, "a"))), (9, 0.6, 1.0, 0.36, -0.03, -98, -40, -0.3, "round", ((1, "b"),)))},
 }
@@ -450,10 +439,177 @@ def feather(p, root, angle, long, wide, mats, bands, y, side, bend=0.0, shape="r
     return spots
 
 
+def skin(p, rings, mat, smooth=True, closed=False):
+    """Join rings of points (already in place) into a surface; closed: the last ring meets the first."""
+    vs = [[p.bm.verts.new(v) for v in r] for r in rings]
+    if mat not in p.mats:
+        p.mats.append(mat)
+    m, n = p.mats.index(mat), len(vs[0])
+    faces = [[q[i], q[(i + 1) % n], r[(i + 1) % n], r[i]] for q, r in zip(vs, vs[1:] + vs[:1] if closed else vs[1:]) for i in range(n)]
+    if not closed:
+        faces += [vs[0], vs[-1]]
+    for f in faces:
+        f = p.bm.faces.new(f)
+        f.material_index, f.smooth = m, smooth
+
+
+def rope(p, side, pts, radius, mat, y=0.0):
+    """A round line through (x, z) points; radius: a number or a function of 0..1."""
+    rings = []
+    for k, (x, z) in enumerate(pts):
+        (x0, z0), (x1, z1) = pts[max(0, k - 1)], pts[min(len(pts) - 1, k + 1)]
+        d = math.hypot(x1 - x0, z1 - z0) or 1
+        nx, nz = -(z1 - z0) / d, (x1 - x0) / d
+        r = radius(k / (len(pts) - 1)) if callable(radius) else radius
+        rings.append([(side * (x + nx * r * math.cos(a)), y + r * math.sin(a), z + nz * r * math.cos(a)) for a in (i * math.tau / 8 for i in range(8))])
+    skin(p, rings, mat)
+
+
+def sheet(p, side, outline, mat, y, thick=0.05, smooth=False):
+    """A flat plate cut to an outline of (x, z) points."""
+    skin(p, [[(side * x, y + d, z) for x, z in outline] for d in (-thick, thick)], mat, smooth)
+
+
+def cloud_wing(p, side, m):
+    """Rank 1: soft puffs of cloud with curls, no feathers at all."""
+    puffs = ((0.45, 0.35, 0.62), (0.75, 1.10, 0.74), (1.45, 1.65, 0.86), (2.35, 1.80, 0.80), (3.15, 1.45, 0.66), (3.75, 0.95, 0.46),
+             (1.25, 0.65, 0.70), (2.10, 0.85, 0.72), (2.95, 0.60, 0.56), (1.75, 0.05, 0.50), (2.50, 0.02, 0.40), (1.05, -0.05, 0.42), (4.15, 0.55, 0.28))
+    for k, (x, z, r) in enumerate(puffs):
+        p.ball((side * x, 0.05 + 0.10 * (k % 3), z), r, m["a" if k % 4 else "b"], (1, 0.55, 0.92), 3)
+    for x, z, r, start in ((1.45, 1.55, 0.52, 0.4), (2.55, 1.50, 0.44, 1.2), (2.05, 0.60, 0.40, 2.4), (0.75, 0.80, 0.36, 0.0), (3.35, 1.05, 0.30, 1.0)):
+        rope(p, side, [(x + r * (1 - t) * math.cos(start + t * 9), z + r * (1 - t) * math.sin(start + t * 9)) for t in (i / 30 for i in range(28))], 0.045, m["c"], -0.42)
+
+
+def butterfly_wing(p, side, m):
+    """Rank 2: a stained-glass butterfly wing, an upper and a lower lobe."""
+    def lobe(cx, a0, long, wide, y, dots):
+        shape = []
+        for k in range(56):
+            q = k / 56 * math.tau
+            u, w = (1 - math.cos(q)) / 2, math.sin(q)
+            r = long * u
+            v = wide * w * (u ** 0.62) * (1 + 0.05 * math.cos(q * 9) * u)
+            shape.append((cx[0] + r * math.cos(a0) - v * math.sin(a0), cx[1] + r * math.sin(a0) + v * math.cos(a0)))
+        mid = (cx[0] + long * 0.10 * math.cos(a0), cx[1] + long * 0.10 * math.sin(a0))
+        grow = lambda f: [(mid[0] + (x - mid[0]) * f, mid[1] + (z - mid[1]) * f) for x, z in shape]  # noqa: E731
+        for f, mat, d in ((1.0, "gold", 0.0), (0.90, "a", -0.05), (0.66, "b", -0.10), (0.36, "c", -0.15)):
+            sheet(p, side, grow(f), m[mat], y + d, 0.03)
+        for k in range(8, 50, 5):  # veins
+            x, z = shape[k]
+            rope(p, side, [mid, ((mid[0] + x) / 2 + 0.06, (mid[1] + z) / 2 + 0.06), (x * 0.99 + mid[0] * 0.01, z * 0.99 + mid[1] * 0.01)], lambda t: 0.055 - 0.02 * t, m["gold"], y - 0.17)
+        for k in range(10, 48, 5):
+            x, z = grow(0.955)[k + 1]
+            p.ball((side * x, y - 0.06, z), dots, m["gem"], (1, 0.5, 1), 2)
+    lobe((0.0, 0.25), math.radians(42), 4.5, 1.75, 0.10, 0.10)
+    lobe((0.0, 0.05), math.radians(-38), 3.0, 1.30, 0.22, 0.085)
+
+
+def moon_wing(p, side, m):
+    """Rank 3: crescent moons one inside the other, with stars at their points."""
+    for k, r in enumerate((1.15, 1.95, 2.80, 3.70)):
+        a0, a1, w = math.radians(-48 - 2 * k), math.radians(48 + 2 * k), 0.25 + 0.115 * k
+        outer = [(r * math.cos(a), r * math.sin(a)) for a in (a0 + (a1 - a0) * i / 30 for i in range(31))]
+        inner = [((r - w * math.sin(math.pi * i / 30) ** 0.8) * math.cos(a), (r - w * math.sin(math.pi * i / 30) ** 0.8) * math.sin(a)) for i, a in ((i, a0 + (a1 - a0) * i / 30) for i in range(29, 0, -1))]
+        sheet(p, side, outer + inner, m["a" if k % 2 else "b"], 0.05 * k, 0.09)
+        rope(p, side, outer, lambda t: 0.05 * math.sin(math.pi * t) + 0.012, m["c"], 0.05 * k - 0.08)
+        for i, size in ((0, 0.20), (30, 0.26 + 0.03 * k)):
+            star(p, side, *outer[i], size, m["gem"], 0.05 * k - 0.12)
+    for x, z, size in ((1.55, 0.35, 0.16), (2.25, 1.15, 0.20), (3.10, 0.10, 0.22), (2.30, -0.55, 0.15), (2.85, 1.75, 0.16)):
+        star(p, side, x, z, size, m["gem"], -0.10)
+
+
+def star(p, side, x, z, r, mat, y):
+    sheet(p, side, [(x + (r if k % 2 == 0 else r * 0.34) * math.sin(k * math.pi / 4), z + (r if k % 2 == 0 else r * 0.34) * math.cos(k * math.pi / 4)) for k in range(8)], mat, y, 0.05)
+
+
+def ice_wing(p, side, m):
+    """Rank 4: a burst of long cut crystals with small ones branching off, like a snowflake."""
+    def gem(x, z, a, long, r, mat, y=0.0):
+        d, n = (math.cos(a), math.sin(a)), (-math.sin(a), math.cos(a))
+        skin(p, [[(side * (x + d[0] * long * t + n[0] * r * f * math.cos(q)), y + r * f * math.sin(q), z + d[1] * long * t + n[1] * r * f * math.cos(q)) for q in (i * math.tau / 6 + 0.3 for i in range(6))]
+                 for t, f in ((0, 0.04), (0.14, 0.8), (0.72, 1.0), (1, 0.03))], mat, False)
+    for k, (deg, long) in enumerate(((80, 3.0), (58, 4.1), (36, 4.7), (14, 4.2), (-8, 3.3), (-30, 2.4))):
+        a, d0 = math.radians(deg), 0.55
+        gem(d0 * math.cos(a), d0 * math.sin(a), a, long, 0.27, m["b" if k % 2 else "a"], 0.06 * k)
+        for t, f in ((0.42, 0.95), (0.64, 0.70)):
+            x, z = (d0 + long * t) * math.cos(a), (d0 + long * t) * math.sin(a)
+            for s in (-1, 1):
+                gem(x, z, a + s * math.radians(48), f, 0.10, m["c"], 0.06 * k - 0.10)
+    gem(0.0, -0.45, math.radians(90), 1.5, 0.42, m["gem"], -0.12)
+
+
+def sword_wing(p, side, m):
+    """Rank 5: a golden arm that holds a fan of long swords, with a wheel at the shoulder."""
+    p.cyl((side * 0.35, -0.05, 0.35), 0.62, 0.22, m["gold"], (90, 0, 0), seg=28)
+    for k in range(10):
+        a = k * math.tau / 10
+        p.ball((side * (0.35 + 0.66 * math.cos(a)), -0.05, 0.35 + 0.66 * math.sin(a)), 0.13, m["gold"], sub=1)
+    p.ball((side * 0.35, -0.20, 0.35), 0.27, m["gem"], (1, 0.6, 1), 3)
+    elbow, tip = (1.5, 2.5), (4.0, 2.9)
+    rope(p, side, [(0.35, 0.35), elbow], 0.17, m["gold"], 0.0)
+    rope(p, side, [elbow, tip], lambda t: 0.17 - 0.09 * t, m["gold"], 0.0)
+    p.ball((side * elbow[0], -0.02, elbow[1]), 0.30, m["gold"], sub=3).ball((side * elbow[0], -0.26, elbow[1]), 0.13, m["gem"], sub=2)
+    for k in range(7):
+        t = k / 6
+        x, z = elbow[0] * 0.75 + (tip[0] - elbow[0] * 0.75) * t, (elbow[1] - 0.45) + (tip[1] - elbow[1] + 0.40) * t
+        a, long, w = math.radians(-92 + 62 * t), 2.0 + 1.15 * math.sin(math.pi * (0.25 + 0.6 * t)), 0.17
+        d, n = (math.cos(a), math.sin(a)), (-math.sin(a), math.cos(a))
+        at = lambda u, v: (x + d[0] * u + n[0] * v, z + d[1] * u + n[1] * v)  # noqa: E731,B023
+        y = 0.05 * (k % 2)
+        rings = [[(side * at(u, w * f)[0], y, at(u, w * f)[1]), (side * at(u, 0)[0], y - 0.09 * f, at(u, 0)[1]),
+                  (side * at(u, -w * f)[0], y, at(u, -w * f)[1]), (side * at(u, 0)[0], y + 0.09 * f, at(u, 0)[1])] for u, f in ((0.25, 0.85), (0.25 + long * 0.80, 1.0), (0.25 + long, 0.02))]
+        skin(p, rings, m["a"], False)
+        rope(p, side, [at(0.24, -0.34), at(0.30, 0), at(0.24, 0.34)], 0.075, m["gold"], y)
+        rope(p, side, [at(-0.15, 0), at(0.28, 0)], 0.085, m["c"], y)
+        p.ball((side * at(0.29, 0)[0], y - 0.10, at(0.29, 0)[1]), 0.085, m["gem"], sub=2)
+
+
+def dragon_wing(p, side, m):
+    """Rank 6 of a cruel god: burning skin stretched between long black fingers, with claws."""
+    wrist = (1.35, 2.7)
+    ends = ((4.7, 3.6), (4.9, 1.7), (4.2, -0.1), (2.9, -1.4), (0.35, -1.2))
+    def finger(end, n=14):
+        cx, cz = (wrist[0] + end[0]) / 2 + 0.10 * (end[1] - wrist[1]) * -1, (wrist[1] + end[1]) / 2 + 0.28
+        return [((1 - t) ** 2 * wrist[0] + 2 * t * (1 - t) * cx + t * t * end[0], (1 - t) ** 2 * wrist[1] + 2 * t * (1 - t) * cz + t * t * end[1]) for t in (i / n for i in range(n + 1))]
+    lines = [finger(e) for e in ends]
+    for q, r in zip(lines, lines[1:]):  # skin: bands of heat, its edge curved in between the fingers
+        for lo, hi, mat in ((0, 5, "c"), (5, 9, "b"), (9, 14, "a")):
+            grid = []
+            for i in range(lo, hi + 1):
+                row = []
+                for j in range(9):
+                    v = j / 8
+                    pull = 1 - 0.26 * math.sin(math.pi * v) * (i / 14) ** 2
+                    x, z = q[i][0] * (1 - v) + r[i][0] * v, q[i][1] * (1 - v) + r[i][1] * v
+                    x, z = wrist[0] + (x - wrist[0]) * pull, wrist[1] + (z - wrist[1]) * pull
+                    row.append((side * x, 0.10 + 0.16 * math.sin(math.pi * v), z))
+                grid.append(row + [(x, y + 0.05, z) for x, y, z in reversed(row)])
+            skin(p, grid, m[mat])
+    for k, line in enumerate(lines):
+        rope(p, side, line, lambda t: 0.13 - 0.085 * t, m["bone"])
+        (x0, z0), (x1, z1) = line[-2], line[-1]
+        d = math.hypot(x1 - x0, z1 - z0)
+        if k < 4:
+            rope(p, side, [(x1, z1), (x1 + (x1 - x0) / d * 0.40, z1 + (z1 - z0) / d * 0.40)], lambda t: 0.085 * (1 - t) + 0.005, m["gold"])
+    rope(p, side, [(0.0, -0.1), (0.35, 1.3), wrist], lambda t: 0.21 - 0.05 * t, m["bone"])
+    rope(p, side, [wrist, (1.25, 3.25), (1.55, 3.65)], lambda t: 0.15 * (1 - t) + 0.01, m["gold"])
+    p.ball((side * wrist[0], -0.05, wrist[1]), 0.24, m["gem"], sub=3)
+
+
+MADE = {"cloud": cloud_wing, "butterfly": butterfly_wing, "moon": moon_wing, "ice": ice_wing, "sword": sword_wing, "dragon": dragon_wing}
+
+
 def wing(side, U, design, mats, tilt=0.0):
-    """A wing around its shoulder joint, in one of the DESIGNS. mats: materials a, b, c and gold, gem.
+    """A wing around its shoulder joint, in one of the DESIGNS or MADE. mats: materials a, b, c and gold, gem.
     tilt: degrees the whole wing is turned up."""
-    p, plan = Parts(), DESIGNS[design]
+    p = Parts()
+    turn = Matrix.Rotation(math.radians(-side * tilt), 3, "Y")
+    if design in MADE:
+        MADE[design](p, side, mats)
+        for v in p.bm.verts:
+            v.co = turn @ v.co * U
+        return p
+    plan = DESIGNS[design]
 
     def arm(t):
         u, (a, b, c, d) = 1 - t, plan["arm"]
@@ -482,7 +638,6 @@ def wing(side, U, design, mats, tilt=0.0):
                 p.cyl((side * x, -0.08, z), 0.22 - 0.09 * t, 0.30, mats["gem"], (0, side * 38, 0), r2=0.03, seg=6)
         else:
             p.ball((side * x, -0.02, z), 0.21 - 0.12 * t, mats[edge], (1, 0.72, 1), 2)
-    turn = Matrix.Rotation(math.radians(-side * tilt), 3, "Y")
     for v in p.bm.verts:
         v.co = turn @ v.co * U
     return p

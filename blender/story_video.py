@@ -518,7 +518,7 @@ class Film:
         if rank:  # the rank is the number of wings; higher ranks have bigger and brighter ones
             size, power, design, colours, gem = G.TYRANT if c.get("cruel") and rank == 6 else G.RANKS[rank]
             mats = {n: shining(K, x, power * f) for n, x, f in zip("abc", colours, (1.0, 1.0, 1.5))}
-            mats.update(gold=K.flat((1.0, 0.72, 0.20), 0.2), gem=K.glow(f"Gem{rank}{design}", gem, 1.0 if rank == 5 else 3.0))
+            mats.update(bone=K.flat((0.09, 0.03, 0.04), 0.5), gold=K.flat((1.0, 0.72, 0.20), 0.2), gem=K.glow(f"Gem{rank}{design}", gem, 1.0 if rank == 5 else 3.0))
             for s, tilt, k in G.wing_places(rank):
                 q = wing(s, U * size * k, design, mats, tilt)
                 o = q.build(f"Wing{c['name']}{len(who.wings)}", neck + Vector((s * 0.35, (0.84 if c.get("cape") else 0.62) + 0.05 * (len(who.wings) // 2), -0.62 - 0.30 * (tilt < -40) + 0.25 * (tilt > 0 and rank > 3))) * U)

@@ -43,6 +43,19 @@ async function synthesise(context:DriverContext){
  const lengthScale=Math.min(2,Math.max(0.5,Number(p.lengthScale)||1));
  const out=await ensureDir(path.join(context.workspace,"audio"));
  const results:LineFile[]=[];
+ if(typeof p.lively==="string"&&p.lively){
+  // the lively narrator speaks all lines in one go, because loading it takes a few seconds
+  if(!/^[a-z]{2}_[a-z]+$/.test(p.lively))throw new Error("Unknown lively voice: "+p.lively);
+  const folder=settings.piper.options?.livelyFolder||"";
+  if(!folder||!await exists(path.join(folder,"model.onnx")))throw new Error("The lively narrator is not set up yet: see STORY_VIDEOS.md, then set its folder under Studios & integrations → Piper.");
+  const files=lines.map((_,i)=>path.join(out,"line-"+String(i+1).padStart(3,"0")+".wav"));
+  const r=await runProcess(context,settings.piper.options?.livelyPython||"python",[path.join(process.cwd(),"tools","lively_voice.py"),"--folder",folder],{input:JSON.stringify({voice:p.lively,speed:1.16/lengthScale,lines:lines.map((l,i)=>({text:l.text,file:files[i]}))}),timeoutMs:30*60*1000,label:"Lively narrator"});
+  for(const [i,l] of lines.entries()){if(r.code!==0||!await exists(files[i]))throw new Error("The lively narrator failed: "+tail(r.stderr||r.stdout));results.push({index:i+1,speaker:l.speaker,text:l.text,file:files[i]});}
+  await writeJson(path.join(out,"lines.json"),results);
+  await context.addOutputs("audio",files);
+  await context.log("Recorded "+lines.length+" lines with the lively narrator ("+p.lively+").");
+  return;
+ }
  for(const [i,line] of lines.entries()){
   if(await context.isCancelled())throw new Error("Cancelled.");
   const model=line.voice||voices[line.speaker]||defaultVoice;

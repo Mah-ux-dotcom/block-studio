@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import json
 import math
+import random
 import sys
 import traceback
 from pathlib import Path
@@ -21,12 +22,13 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import bpy  # type: ignore
 from mathutils import Vector  # type: ignore
 
+import anim_logic as A  # noqa: E402
 import clip_logic as C  # noqa: E402
 import roblox_animation as R  # noqa: E402
 import scene_builder as SB  # noqa: E402
 import story_logic as G  # noqa: E402
 import story_sound  # noqa: E402
-from story_kit import Dog, Look, Parts, Person  # noqa: E402
+from story_kit import HAIR, Dog, Look, Parts, Person  # noqa: E402
 from story_sets import World, hide  # noqa: E402
 
 SIZES = {"kid": 0.80, "teen": 0.92, "adult": 1.05}
@@ -51,6 +53,30 @@ def cap(colour):
         m = K.flat(colour, 0.5)
         p.ball(c + Vector((0, 0.05, 0.52)) * U, 0.74 * U, m, (1, 1, 0.72)).box(c + Vector((0, -0.8, 0.5)) * U, (0.95 * U, 0.75 * U, 0.08 * U), m)
     return make
+
+
+def headphones(K, p, c, U):
+    m, pad = K.flat((0.10, 0.11, 0.14), 0.3), K.flat((0.95, 0.25, 0.2), 0.45)
+    for k in range(15):
+        a = math.radians(-8 + 196 * k / 14)
+        p.ball(c + Vector((math.cos(a) * 0.82, 0.02, 0.12 + math.sin(a) * 0.86)) * U, 0.085 * U, m, sub=2)
+    for s in (-1, 1):
+        p.cyl(c + Vector((s * 0.76, 0.0, 0.0)) * U, 0.3 * U, 0.2 * U, pad, (0, 90, 0)).cyl(c + Vector((s * 0.88, 0.0, 0.0)) * U, 0.22 * U, 0.1 * U, m, (0, 90, 0))
+
+
+def officer(K, p, c, U):
+    m = K.flat((0.10, 0.14, 0.32), 0.5)
+    p.cyl(c + Vector((0, 0.02, 0.62)) * U, 0.70 * U, 0.34 * U, m).cyl(c + Vector((0, 0.0, 0.90)) * U, 0.74 * U, 0.26 * U, m, r2=0.92 * U)
+    p.box(c + Vector((0, -0.78, 0.50)) * U, (0.95 * U, 0.42 * U, 0.07 * U), K.flat((0.05, 0.05, 0.07), 0.2), (12, 0, 0)).ball(c + Vector((0, -0.80, 0.84)) * U, 0.13 * U, K.flat((1, 0.8, 0.25), 0.2), (1, 0.4, 1.1), 2)
+
+
+def moustache(K, p, c, U):
+    m = K.flat((0.88, 0.88, 0.90), 0.7)
+    for s in (-1, 1):
+        p.ball(c + Vector((s * 0.16, -0.64, -0.17)) * U, 0.17 * U, m, (1.25, 0.5, 0.62), 3).ball(c + Vector((s * 0.62, 0.15, 0.05)) * U, 0.2 * U, m, (0.5, 1.4, 1.2), 3)
+
+
+EXTRAS = {"bow": lambda _: bow, "cap": lambda shirt: cap(tuple(min(1, x * 0.7 + 0.1) for x in shirt)), "headphones": lambda _: headphones, "officer": lambda _: officer, "moustache": lambda _: moustache}
 
 
 def bow(K, p, c, U):
@@ -83,6 +109,11 @@ def make_props(K, wanted):
                 p.cyl((0.14 * math.cos(a), 0.14 * math.sin(a), 0.16), 0.014, 0.13, f((0.3, 0.6, 0.95)), seg=8).ball((0.14 * math.cos(a), 0.14 * math.sin(a), 0.245), 0.025, K.glow("Flame", (1, 0.7, 0.2), 4), (0.7, 0.7, 1.3), 1)
         elif n == "key":
             p.cyl((0, 0, 0.12), 0.09, 0.03, f((1, 0.78, 0.2), 0.2), (90, 0, 0)).box((0, 0, -0.08), (0.035, 0.03, 0.28), f((1, 0.78, 0.2), 0.2)).box((0.05, 0, -0.18), (0.08, 0.03, 0.035), f((1, 0.78, 0.2), 0.2)).box((0.05, 0, -0.11), (0.06, 0.03, 0.035), f((1, 0.78, 0.2), 0.2))
+        elif n == "spoon":
+            p.cyl((0, 0, -0.06), 0.017, 0.3, f((0.85, 0.87, 0.9), 0.2)).ball((0, 0, 0.13), 0.065, f((0.85, 0.87, 0.9), 0.2), (1, 0.4, 1.35), 3)
+        elif n == "scissors":
+            for s in (-1, 1):
+                p.box((s * 0.03, 0, 0.14), (0.045, 0.02, 0.36), f((0.82, 0.85, 0.9), 0.2), (0, s * 12, 0)).cyl((s * 0.09, 0, -0.12), 0.085, 0.035, f((0.9, 0.2, 0.2), 0.4), (90, 0, 0)).cyl((s * 0.09, 0, -0.12), 0.045, 0.04, f((0.15, 0.1, 0.1)), (90, 0, 0))
         elif n == "photo":
             p.box((0, 0, 0), (0.36, 0.03, 0.42), f((0.55, 0.35, 0.18), 0.5), bevel=0.01).box((0, -0.018, 0), (0.29, 0.006, 0.35), f((0.65, 0.82, 0.95)))
             for x, c in ((-0.06, (0.9, 0.3, 0.3)), (0.07, (0.3, 0.6, 0.35))):
@@ -104,6 +135,15 @@ def act(action, t, u, i, n, side):
         return C.walk((t / 0.8 + i * 0.4) % 1), 0, 0
     if action == "run":
         return C.run((t / 0.54 + i * 0.4) % 1), 0, 0
+    if action == "zombie":
+        pose = dict(C.walk((t / 1.5 + i * 0.4) % 1))
+        sway = math.sin(t * 2.2 + i * 2)
+        for k, s in enumerate(("Left", "Right")):
+            pose[s + "UpperArm"], pose[s + "LowerArm"] = C.limb(s, 78 + 8 * math.sin(t * 1.9 + k * 2 + i), 3), C.elbow(12)
+        return {**pose, "UpperTorso": C.lean(9, 5 * sway), "Head": C.lean(-4 + 4 * sway, 9)}, 0, 0
+    if action == "ring":
+        k = max(0.0, math.sin(t * 6.6))
+        return {**idle, "UpperTorso": C.lean(4 + 9 * k), "Head": C.lean(-8), **{s + "UpperArm": C.limb(s, 128 - 46 * k, -16) for s in ("Left", "Right")}, **{s + "LowerArm": C.elbow(20 + 30 * k) for s in ("Left", "Right")}}, 0, 0
     if action == "wave":
         return {**idle, "RightUpperArm": C.limb("Right", 0, 140 * ease(u / 0.12)), "RightLowerArm": (0, 26 * math.sin(t * 9), 0)}, 0, 0
     if action == "cheer":
@@ -144,12 +184,12 @@ def act(action, t, u, i, n, side):
         arms = {s + "UpperArm": (-(84 * k), 0, (-34 if s == "Left" else 34) * k) for s in ("Left", "Right")}
         arms.update({s + "LowerArm": (0, 0, (-45 if s == "Left" else 45) * k) for s in ("Left", "Right")})
         return {**idle, **arms, "Head": C.lean(4, 28 * k)}, 0, 0
-    if action == "hold":
+    if action in ("hold", "cut"):
         return {**idle, "Head": C.lean(8), **{s + "UpperArm": C.limb(s, 58, -7) for s in ("Left", "Right")}, **{s + "LowerArm": C.elbow(26) for s in ("Left", "Right")}}, 0, 0
     return idle, 0, 0
 
 
-SPEED = {"walk": 1.3, "run": 4.2}  # metres per second
+SPEED = {"walk": 1.3, "run": 4.2, "zombie": 0.5}  # metres per second
 
 
 class Film:
@@ -160,15 +200,33 @@ class Film:
         self.K = Look()
         self.world = World(self.K, {x["place"] for x in self.lines}, int(cfg.get("seed", 11)))
         self.people = {}
-        used = {n for x in self.lines for n in x["who"]}
+        used = {n for x in self.lines for n in (*x["who"], *x["behind"])}
+        if any(x["crowd"] for x in self.lines):
+            self.world.make_horde(26)
         for i, c in enumerate(self.story["cast"]):
             if c["name"] not in used:
                 continue
             shirt = rgb(c.get("top"), (0.2, 0.5, 0.85))
-            extra = {"cap": cap(tuple(min(1, x * 0.7 + 0.1) for x in shirt)), "bow": bow}.get(c.get("extra"))
-            hair = c.get("hair") if c.get("hair") in ("curly", "long", "buzz", "bun") else "buzz"
-            self.people[c["name"]] = Person(self.K, f"P{i}", rgb(c.get("skin"), (0.95, 0.76, 0.6)), shirt, rgb(c.get("bottom"), (0.2, 0.3, 0.55)),
-                                            hair, rgb(c.get("hairColour"), (0.2, 0.12, 0.07)), SIZES.get(c.get("age"), 0.92), extra=extra)
+            trousers, skin, variant = rgb(c.get("bottom"), (0.2, 0.3, 0.55)), rgb(c.get("skin"), (0.95, 0.76, 0.6)), c.get("variant")
+            worn = "headphones" if variant == "headphones" else c.get("extra")
+            extra = EXTRAS[worn](shirt) if worn in EXTRAS else None
+            hair = c.get("hair") if c.get("hair") in HAIR else "short"
+            if variant == "muddy":
+                trousers = tuple(x * 0.75 + 0.06 for x in trousers)
+            if variant == "zombie":
+                skin = tuple(a * 0.28 + b * 0.72 for a, b in zip(skin, (0.44, 0.66, 0.34)))
+                shirt, trousers = (tuple(x * 0.62 + 0.05 for x in q) for q in (shirt, trousers))
+            shoes = (0.30, 0.19, 0.10) if variant in ("zombie", "muddy") else (0.95, 0.95, 0.95)
+            self.people[c["name"]] = Person(self.K, f"P{i}", skin, shirt, trousers,
+                                            hair, rgb(c.get("hairColour"), (0.2, 0.12, 0.07)), SIZES.get(c.get("age"), 0.92), shoes=shoes, extra=extra, zombie=variant == "zombie")
+            if variant == "muddy":
+                r, U = random.Random(2), A.STUD
+                for s in (-1, 1):
+                    q = Parts()
+                    for _ in range(11):
+                        z = r.uniform(0.02, 0.34)
+                        q.ball((s * 0.5 * U + r.uniform(-0.12, 0.12), -0.5 * U - 0.005, z), r.uniform(0.022, 0.055) * (1.2 - 2 * z), self.K.flat((0.24, 0.14, 0.07), 0.6), (1.2, 0.35, 1), 2)
+                    self.people[c["name"]].add(q.build(f"Mud{i}{s}"), ("Left" if s < 0 else "Right") + "LowerLeg")
         self.dog = None
         if self.story["pet"] and any(x["pet"] for x in self.lines):
             fur = rgb(self.story["pet"].get("fur"), (0.93, 0.70, 0.40))
@@ -177,7 +235,7 @@ class Film:
 
     def hide_cast(self, line):
         for n, x in self.people.items():
-            if n not in line["who"] or line["action"] == "place":
+            if line["action"] == "place" or n not in line["who"] and n not in line["behind"]:
                 x.show(False)
         if self.dog and not (line["pet"] and line["action"] != "place"):
             self.dog.show(False)
@@ -191,8 +249,16 @@ class Film:
         u = min(1.0, t / max(length, 0.1))
         self.hide_cast(line)
         place = self.world.use(line["place"], line["time"], line["action"] != "place")
+        self.world.ring(line["action"], t, u)
+        if line["place"] == "wall":
+            self.world.crowd([(x, y - (1.6 * u if line["view"] else 0), z, turn) for x, y, z, turn in self.world.field()], t, 1.0 if line["view"] else ease((u - 0.25) / 0.6))
+        elif line["crowd"]:
+            r = random.Random(5)
+            self.world.crowd([(*place.world(-5.2 + 6.2 * r.random(), 1.6 + k * 0.42 + 0.5 * (0.5 - u)), 0) for k in range(26)], t, 0.9)
+        elif self.world.horde:
+            self.world.crowd([], t, 0)
         if line["action"] == "place":
-            a, b, at, lens = place.views[(shot["line"] + shot["part"]) % len(place.views)] if shot["part"] else place.views[0]
+            a, b, at, lens = place.views[(line["view"] + shot["part"]) % len(place.views)]
             pos = Vector(a).lerp(Vector(b), u)
             self.world.look(pos, at, lens)
             if line["glow"]:
@@ -208,9 +274,9 @@ class Film:
         w, p = self.world, self.people[line["who"][0]]
         p.at(0.72, 1.9, 0.94, 0).pose({}, LeftUpperArm=C.limb("Left", 0, 4), Head=C.lean(28)).face("peace")
         p.rig.rotation_euler = (math.radians(-90), 0, math.radians(-90))
-        w.look(Vector((-0.2, 0.55, 2.3)).lerp(Vector((-0.7, 0.2, 2.35)), u), (1.62, 1.8, 0.95), 34)
+        w.look(Vector((0.35, 0.75, 2.15)).lerp(Vector((0.15, 0.6, 2.2)), u), (1.78, 1.86, 1.0), 40)
         dark = line["time"] in ("night", "storm", "fog")
-        w.key.location, w.key.data.color, w.key.data.energy = (-1.9, 0.0, 2.1), (0.2, 0.42, 1.0) if dark else (1, 0.9, 0.75), 330 if dark else 150
+        w.key.location, w.key.data.color, w.key.data.energy = (-1.9, 0.0, 2.1), (0.42, 0.6, 1.0) if dark else (1, 0.9, 0.75), 460 if dark else 150
         hide(w.key, False)
         if line["glow"]:
             w.glow(Vector((2.2, 2.6, 1.9)), u, power=0.12)
@@ -229,12 +295,15 @@ class Film:
         framing = "medium" if action == "hug" and shot["framing"] == "side" else shot["framing"]
         lens, back, z, aim, off = {
             "close": (42, 2.7, head + 0.16, head * 0.97, 0.55), "medium": (35, 3.7, head * 0.96, head * 0.78, 0.7), "wide": (28, 4.9, head * 0.9 + 0.6, head * 0.75, 1.2),
-            "low": (28, 3.1, 0.5, head * 0.86, 0.6), "side": (36, 3.2, head + 0.05, head * 0.85, 2.2)}[framing]
+            "low": (28, 3.1, 0.5, head * 0.86, 0.6), "side": (36, 3.2, head + 0.05, head * 0.85, 2.2),
+            "feet": (46, 1.6, 0.34, 0.10, 0.45)}[framing]
         if not cast:
             back, z, aim = back * 0.62, 0.55, 0.42
-        width = 0.95 + (n - 1) * gap + (0.9 if beside else 0) + (0.4 if action in ("cheer", "point", "wave") else 0)
+        width = 1.2 + (0.25 if action == "zombie" else 0) + (n - 1) * gap + (0.9 if beside else 0) + (0.4 if action in ("cheer", "point", "wave") else 0)
         scene = bpy.context.scene.render
         shape = min(1.0, scene.resolution_x / scene.resolution_y)
+        if framing == "feet":
+            width = 1.0
         back = max(back, width * lens / (36 * shape) * 1.08)
         if back > place.reach:  # a small room: use a wider lens instead of backing through the wall
             lens, back = max(18, lens * place.reach / back), place.reach
@@ -321,10 +390,14 @@ class Film:
             pose, turn, up = act(acting, t, u, i, n, side)
             if n > 1 and action in ("talk", "hug", "angry", "laugh"):
                 turn += (90 if action == "hug" else 38) * (1 if x < 0 else -1 if x > 0 else 0)
-            elif action not in ("walk", "run"):
+            elif action not in SPEED:
                 turn += side * 9 - x * 6
             at = place.world(x + road, along, up)
             p.at(*at, place.turn + turn).pose(pose).face("peace" if action == "sleep" else line["mood"] if i == 0 or line["mood"] not in ("laugh",) else "laugh")
+        for i, name in enumerate(line["behind"]):  # somebody chasing or following them
+            p = self.people[name]
+            pose, turn, up = act("zombie" if p.zombie else action, t * 1.8, u, i + n, 9, side)
+            p.at(*place.world(road + 0.75 + i * 1.1, along + 2.3 + 0.8 * (1 - u) + i * 0.6, up), place.turn).pose(pose).face("angry")
         if line["pet"] and self.dog:
             x, y, turn = ((n - 1) / 2 * gap + 0.78, 0.1, -12) if cast else (0, 0, 18)
             if alone_with_dog:
@@ -336,9 +409,15 @@ class Film:
         if line["prop"] and cast:
             o, p = self.props[line["prop"]], cast[0]
             x = -(n - 1) / 2 * gap + road
-            held = action in ("hold", "walk", "stand", "talk", "look_up", "sad", "cry")
-            o.location = place.world(x + (0 if action == "hold" else side * 0.42), along - (0.66 if action == "hold" else 0.5) * p.size, (0.88 if held else 0.75) * p.size + 0.015 * math.sin(t * 2))
+            if action == "cut":
+                x += 0.44
+            held = action in ("hold", "cut", "walk", "stand", "talk", "look_up", "sad", "cry")
+            o.location = place.world(x + (0 if action in ("hold", "cut") else side * 0.42), along - (0.66 if action in ("hold", "cut") else 0.5) * p.size, (0.88 if held else 0.75) * p.size + 0.015 * math.sin(t * 2))
             o.rotation_euler = (math.radians(-12), 0, math.radians(place.turn + side * 9))
+            if line["drop"] and u > 0.55:  # it slips out of the hand
+                fall = 4.9 * ((u - 0.55) * length) ** 2
+                o.rotation_euler.y = min(1.6, 5 * fall)
+                o.location.z = max(place.mark[2] + 0.05, o.location.z - fall)
             hide(o, False)
         pos, aim, lens, centre, head = self.camera(line, shot, place, side, along, u, off_scale, closer)
         w.look(pos, aim, lens)
@@ -398,7 +477,7 @@ def main():
             (out / "progress.json").write_text(json.dumps({"done": k + 1, "total": len(todo)}))
         total = ranges[-1][1] / fps
         if not cfg.get("stills"):
-            story_sound.write(out / "music.wav", film.lines, shots, total)
+            story_sound.write(out / "music.wav", film.lines, shots, total, cfg.get("music", True))
         report.update({"status": "succeeded", "engine": engine, "fps": fps, "frames": len(todo), "duration": total, "files": [str(x[3]) for x in todo] if cfg.get("stills") else [],
                        "memories": [[s["start"], s["end"]] for s in shots if film.lines[s["line"]]["memory"]], "music": None if cfg.get("stills") else str(out / "music.wav")})
     except Exception as exc:

@@ -21,6 +21,17 @@ test("a role without a name becomes a character with a fitting look",()=>{
  assert.deepEqual(cast.map(c=>c.name),["Leo","Mom","Grandpa"]);
  assert.equal(cast[1].age,"adult");
 });
+test("zombie lines turn the people in them, never the narrator",()=>{
+ const s=planStory("My name is Kojo. My sister Mina helped me. Mina groaned like a zombie. We ran to the bell tower.");
+ const z=s.lines[2];assert.equal(z.action,"zombie");assert.ok(z.who.includes("Mina:zombie")&&!z.who.some(n=>n.startsWith("Me")));
+ assert.equal(s.lines[3].place,"tower");assert.ok(!s.lines[3].who.some(n=>n.includes(":")));
+});
+test("hand-made storyboards keep their extras, bad ones are dropped",()=>{
+ const s=cleanStory({cast:[{name:"Mina",hair:"afro",extra:"headphones"},{name:"Pell"}],lines:[{text:"Run",who:["Mina:zombie","Nobody:zombie","Mina:dragon"],behind:["Pell:zombie"],crowd:true,framing:"feet",view:1,sound:"bell:5",pause:9,place:"belfry"},{text:"x",sound:"rm -rf",framing:"toString",view:-1}]});
+ assert.deepEqual(s.lines[0].who,["Mina:zombie"]);assert.deepEqual(s.lines[0].behind,["Pell:zombie"]);
+ assert.equal(s.lines[0].framing,"feet");assert.equal(s.lines[0].sound,"bell:5");assert.equal(s.lines[0].pause,3);assert.equal(s.cast[0].hair,"afro");
+ assert.ok(!("sound" in s.lines[1])&&!("framing" in s.lines[1])&&!("view" in s.lines[1]));
+});
 test("a family looks alike, others do not",()=>{
  const {cast}=findCast(STORY+" My friend Zoe laughed.");const by=Object.fromEntries(cast.map(c=>[c.name,c]));
  assert.equal(by.Sam.skin,by.Me.skin);assert.notEqual(by.Zoe.skin,by.Me.skin);

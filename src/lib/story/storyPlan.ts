@@ -3,23 +3,29 @@
  * Pure and client-safe: the Story video page runs it as you type, and every choice can be changed there.
  * It works from words, not understanding, so the result is a first draft for the user to correct.
  */
-export const PLACES = { town: "Street", home: "In front of the house", woods: "Woods", bedroom: "Bedroom", living_room: "Living room", kitchen: "Kitchen", classroom: "Classroom", hallway: "School hallway", park: "Park", shop: "Shop", cafe: "Café", office: "Office" } as const;
-export const TIMES = { day: "Day", sunset: "Sunset", night: "Night", storm: "Storm", snow: "Snow", fog: "Fog" } as const;
-export const ACTIONS = { place: "Show the place", stand: "Stand", talk: "Talk", walk: "Walk", run: "Run", wave: "Wave", cheer: "Cheer", laugh: "Laugh", sad: "Look down, sad", cry: "Cry", scared: "Scared", angry: "Angry", point: "Point", look_up: "Look up", hug: "Hug", sleep: "Sleep", jump: "Jump", kneel: "Kneel", hold: "Hold something" } as const;
-export const MOODS = { smile: "Smile", grin: "Big smile", look: "Calm", laugh: "Laughing", sleep: "Asleep", peace: "Peaceful", sad: "Sad", worried: "Worried", cry: "Crying", shock: "Shocked", angry: "Angry" } as const;
-export const PROPS = { ball: "Ball", gift: "Gift", letter: "Letter", phone: "Phone", book: "Book", cake: "Cake", key: "Key", photo: "Photo" } as const;
-export const HAIR = { curly: "Curly", long: "Long", buzz: "Short", bun: "Buns" } as const;
+export const PLACES = { town: "Street", home: "In front of the house", woods: "Woods", bedroom: "Bedroom", living_room: "Living room", kitchen: "Kitchen", classroom: "Classroom", hallway: "School hallway", park: "Park", shop: "Shop", cafe: "Café", office: "Office", rooftop: "Rooftop", tower: "Bell tower", belfry: "Inside the bell tower", wall: "Town wall and the horde" } as const;
+export const TIMES = { day: "Day", sunset: "Sunset", night: "Night", storm: "Storm", snow: "Snow", fog: "Fog", eerie: "Eerie green night" } as const;
+export const ACTIONS = { place: "Show the place", stand: "Stand", talk: "Talk", walk: "Walk", run: "Run", wave: "Wave", cheer: "Cheer", laugh: "Laugh", sad: "Look down, sad", cry: "Cry", scared: "Scared", angry: "Angry", point: "Point", look_up: "Look up", hug: "Hug", sleep: "Sleep", jump: "Jump", kneel: "Kneel", hold: "Hold something", zombie: "Zombie walk", ring: "Ring the bell", cut: "Cut the rope" } as const;
+export const MOODS = { smile: "Smile", grin: "Big smile", look: "Calm", laugh: "Laughing", sleep: "Asleep", peace: "Peaceful", sad: "Sad", worried: "Worried", cry: "Crying", shock: "Shocked", angry: "Angry", zombie: "Zombie" } as const;
+export const PROPS = { ball: "Ball", gift: "Gift", letter: "Letter", phone: "Phone", book: "Book", cake: "Cake", key: "Key", photo: "Photo", spoon: "Spoon", scissors: "Scissors" } as const;
+export const HAIR = { short: "Short", curly: "Curly", spiky: "Spiky", long: "Long", ponytail: "Ponytail", bob: "Bob", bun: "Buns", afro: "Afro", buzz: "Buzz cut", bald: "Bald" } as const;
 export const AGES = { kid: "Kid", teen: "Teen", adult: "Adult" } as const;
-export const EXTRAS = { none: "Nothing", cap: "Cap", bow: "Bow" } as const;
+export const EXTRAS = { none: "Nothing", cap: "Cap", bow: "Bow", headphones: "Headphones", officer: "Police cap", moustache: "Moustache" } as const;
+export const FRAMINGS = ["close", "medium", "wide", "low", "side", "feet"] as const;
+/** "Mina:zombie" in `who` is Mina, turned. */
+export const VARIANTS = ["zombie", "muddy", "headphones"] as const;
+export const baseName = (n: string) => { const k = n.lastIndexOf(":"); return k > 0 && (VARIANTS as readonly string[]).includes(n.slice(k + 1)) ? n.slice(0, k) : n; };
 
 export type Place = keyof typeof PLACES; export type Time = keyof typeof TIMES; export type Action = keyof typeof ACTIONS;
 export type Mood = keyof typeof MOODS; export type Prop = keyof typeof PROPS;
 export interface StoryCharacter { name: string; age: keyof typeof AGES; skin: string; hair: keyof typeof HAIR; hairColour: string; top: string; bottom: string; extra: keyof typeof EXTRAS }
 export interface StoryPet { name: string; fur: string; collar: string }
-export interface StoryLine { text: string; who: string[]; pet: boolean; place: Place; time: Time; action: Action; mood: Mood; prop: Prop | null; glow: boolean; memory: boolean }
+export interface StoryLine { text: string; who: string[]; pet: boolean; place: Place; time: Time; action: Action; mood: Mood; prop: Prop | null; glow: boolean; memory: boolean;
+ /** optional extras, used by hand-made storyboards */
+ behind?: string[]; crowd?: boolean; drop?: boolean; framing?: typeof FRAMINGS[number]; view?: number; sound?: string; pause?: number }
 export interface Story { cast: StoryCharacter[]; pet: StoryPet | null; lines: StoryLine[] }
 
-export const MAX_LINES = 80, MAX_CAST = 8, MAX_LINE = 220;
+export const MAX_LINES = 80, MAX_CAST = 12, MAX_LINE = 220;
 
 // ---------------------------------------------------------------- text
 /** One line per sentence; very long sentences are cut at a comma so the picture keeps changing. */
@@ -44,11 +50,11 @@ export function splitStory(text: string): string[] {
 // ---------------------------------------------------------------- characters
 const ROLES: Record<string, { name: string; age: StoryCharacter["age"]; hair: StoryCharacter["hair"] }> = {
  mom: { name: "Mom", age: "adult", hair: "long" }, mum: { name: "Mom", age: "adult", hair: "long" }, mother: { name: "Mom", age: "adult", hair: "long" }, mama: { name: "Mom", age: "adult", hair: "long" },
- dad: { name: "Dad", age: "adult", hair: "buzz" }, father: { name: "Dad", age: "adult", hair: "buzz" }, papa: { name: "Dad", age: "adult", hair: "buzz" },
+ dad: { name: "Dad", age: "adult", hair: "short" }, father: { name: "Dad", age: "adult", hair: "short" }, papa: { name: "Dad", age: "adult", hair: "short" },
  brother: { name: "Brother", age: "kid", hair: "curly" }, sister: { name: "Sister", age: "kid", hair: "long" },
- grandma: { name: "Grandma", age: "adult", hair: "bun" }, grandmother: { name: "Grandma", age: "adult", hair: "bun" }, grandpa: { name: "Grandpa", age: "adult", hair: "buzz" }, grandfather: { name: "Grandpa", age: "adult", hair: "buzz" },
- friend: { name: "Friend", age: "kid", hair: "curly" }, teacher: { name: "Teacher", age: "adult", hair: "long" }, bully: { name: "Bully", age: "teen", hair: "buzz" }, neighbor: { name: "Neighbor", age: "adult", hair: "buzz" }, neighbour: { name: "Neighbor", age: "adult", hair: "buzz" },
- stranger: { name: "Stranger", age: "adult", hair: "buzz" }, doctor: { name: "Doctor", age: "adult", hair: "long" },
+ grandma: { name: "Grandma", age: "adult", hair: "bun" }, grandmother: { name: "Grandma", age: "adult", hair: "bun" }, grandpa: { name: "Grandpa", age: "adult", hair: "short" }, grandfather: { name: "Grandpa", age: "adult", hair: "short" },
+ friend: { name: "Friend", age: "kid", hair: "curly" }, teacher: { name: "Teacher", age: "adult", hair: "long" }, bully: { name: "Bully", age: "teen", hair: "short" }, neighbor: { name: "Neighbor", age: "adult", hair: "short" }, neighbour: { name: "Neighbor", age: "adult", hair: "short" },
+ stranger: { name: "Stranger", age: "adult", hair: "short" }, doctor: { name: "Doctor", age: "adult", hair: "long" },
 };
 const FAMILY = new Set(["Mom", "Dad", "Brother", "Sister", "Grandma", "Grandpa"]);
 const NOT_NAMES = new Set(("I A An The And But Or So Then When While Where What Why Who How If Because Until After Before Now Once One Every Everyone Everybody Nobody Somebody Someone Something Nothing Everything Never Always Maybe Just Only Even Still That This These Those There Here He She It We They You His Her Its Our Their My Your In On At To From For With Without Of By As Not No Yes Oh Okay Please Thank Thanks Sorry Hello Hi Hey Wait Stop Go Come Look Let Don't Can't Won't Didn't Suddenly Finally Later Today Tomorrow Yesterday Tonight Morning Night Day Monday Tuesday Wednesday Thursday Friday Saturday Sunday January February March April May June July August September October November December Christmas Easter Halloween Roblox God Mr Mrs Ms Dr School Street Town City Park House Home America English All Some Many Most Two Three Four Five Six Seven Eight Nine Ten Nine Next Last First Kids Children People Inside Outside Down Up Out Far Away Straight Instead Slowly Quickly Years Weeks Days Hours Mom Mum Dad Mama Papa Mother Father Grandma Grandpa Grandmother Grandfather Brother Sister Teacher Doctor").split(" "));
@@ -58,7 +64,7 @@ const BOTTOMS = ["#35507a", "#efe6d8", "#3a3d47", "#5b4a86", "#6b4a32"], HAIRS =
 
 const escapeRe = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 export function newCharacter(name: string, i: number, base: Partial<StoryCharacter> = {}): StoryCharacter {
- return { name, age: "kid", skin: SKINS[i % SKINS.length], hair: (["curly", "bun", "buzz", "long"] as const)[i % 4], hairColour: HAIRS[i % HAIRS.length], top: TOPS[i % TOPS.length], bottom: BOTTOMS[i % BOTTOMS.length], extra: "none", ...base };
+ return { name, age: "kid", skin: SKINS[i % SKINS.length], hair: (["curly", "ponytail", "short", "long", "spiky", "bob"] as const)[i % 6], hairColour: HAIRS[i % HAIRS.length], top: TOPS[i % TOPS.length], bottom: BOTTOMS[i % BOTTOMS.length], extra: "none", ...base };
 }
 
 export function findCast(text: string): { cast: StoryCharacter[]; pet: StoryPet | null } {
@@ -108,7 +114,7 @@ export function findCast(text: string): { cast: StoryCharacter[]; pet: StoryPet 
 // ---------------------------------------------------------------- reading a line
 const first = <T,>(rules: [RegExp, T][], s: string): T | null => { for (const [re, v] of rules) if (re.test(s)) return v; return null; };
 const PLACE_RULES: [RegExp, Place][] = [
- [/\b(bed|bedroom|asleep|fell asleep|pillow|under the covers|his room|her room|my room)\b/i, "bedroom"], [/\b(woods|forest|trees|jungle|camp(?:ing)?)\b/i, "woods"],
+ [/\b(rooftop|on the roof)\b/i, "rooftop"], [/\b(bell ?tower|clock ?tower|the tower)\b/i, "tower"], [/\b(bed|bedroom|asleep|fell asleep|pillow|under the covers|his room|her room|my room)\b/i, "bedroom"], [/\b(woods|forest|trees|jungle|camp(?:ing)?)\b/i, "woods"],
  [/\b(kitchen|breakfast|dinner|cook(?:ing|ed)?|fridge)\b/i, "kitchen"], [/\b(classroom|class|teacher|homework|lesson|exam)\b/i, "classroom"], [/\b(hallway|lockers?|school)\b/i, "hallway"],
  [/\b(living room|couch|sofa|tv|television)\b/i, "living_room"], [/\b(playground|park|bench|picnic)\b/i, "park"], [/\b(store|shop|supermarket|mall)\b/i, "shop"], [/\b(caf[eé]|coffee|restaurant|diner)\b/i, "cafe"], [/\b(office|hospital|police station)\b/i, "office"],
  [/\b((?:front |the )door|doorstep|porch|front yard|knock(?:ed|s)?|came home|got home|way home|went home|all the way home|the house|our house|my house|his house|her house|doorbell)\b/i, "home"], [/\b(street|road|town|sidewalk|city|outside|neighbou?rhood|truck|bus|streetlights?)\b/i, "town"],
@@ -131,6 +137,7 @@ const MOOD_RULES: [RegExp, Mood][] = [
  [/\b(cried|crying|tears|sobb)/i, "cry"], [/\b(scared|terrified|scream|suddenly|shock(?:ed)?|couldn't believe|impossible|ghost|monster)\b/i, "shock"], [/\b(worried|lost|alone|nervous|help|please|couldn't find|danger|storm|dark)\b/i, "worried"],
  [/\b(sad|died|missed|miss|sorry|lonely|goodbye|broke(?:n)?|hurt|gone)\b/i, "sad"], [/\b(angry|mad|furious|hate)\b/i, "angry"], [/\b(laugh|funny|joke)/i, "laugh"], [/\b(won|best day|amazing|surprise|birthday|excited|yay|love[ds]?)\b/i, "grin"], [/\b(happy|smil(?:e|ed|ing)|friends?|home|safe|together|proud|thank)\b/i, "smile"],
 ];
+const ZOMBIE = /\b(zombies?|undead|horde|groan(?:s|ed|ing)?|moan(?:s|ed|ing)?)\b/i;
 const PROP_RULES: [RegExp, Prop][] = [[/\b(gift|present)\b/i, "gift"], [/\b(letter|note|envelope)\b/i, "letter"], [/\b(phone|text message)\b/i, "phone"], [/\b(book|diary|notebook)\b/i, "book"], [/\b(cake|cupcake)\b/i, "cake"], [/\bkeys?\b/i, "key"], [/\b(photo|photograph|picture)\b/i, "photo"], [/\bball\b/i, "ball"]];
 const GLOW = /\b(magic(?:al)?|glow(?:s|ed|ing)?|angel|ghost|shining|shone|miracle|golden light|wish(?:es)?)\b/i;
 const MEMORY = /\b(years ago|used to|i remember|remembered when|when (?:i|he|she|we) (?:was|were) (?:little|young|a kid|kids))\b/i;
@@ -171,6 +178,10 @@ export function planStory(text: string, known?: { cast: StoryCharacter[]; pet: S
   if (!who.length && !petHere) action = "place";
   const mood: Mood = hit?.[1] ?? first(MOOD_RULES, s) ?? (action === "sad" ? "sad" : action === "hug" ? "peace" : action === "wave" || action === "cheer" ? "smile" : time === "storm" || time === "fog" ? "worried" : "look");
   if (who.length) last = who; lastPet = petHere;
+  if (ZOMBIE.test(s) && !/"/.test(s)) { // the people in this line are shown as zombies, with more of them behind
+   const turned = (who.length ? who : cast.map(c => c.name)).filter(n => n !== "Me").slice(0, 3).map(n => n + ":zombie");
+   return { text: s, who: turned, pet: petHere, place, time: time === "day" ? "sunset" : time, action: turned.length ? "zombie" : "place", mood: "zombie", prop: null, glow: false, memory: false, crowd: true, sound: "groan:2" };
+  }
   return { text: s, who: who.slice(0, 3), pet: petHere, place, time, action, mood, prop: prop && who.length ? prop : null, glow: GLOW.test(s), memory: MEMORY.test(s) };
  });
  return { cast, pet, lines: lines.slice(0, MAX_LINES) };
@@ -196,9 +207,18 @@ export function cleanStory(raw: unknown): Story {
   const text = String(l?.text ?? "").replace(/\s+/g, " ").trim();
   if (!/[\p{L}\p{N}]/u.test(text)) throw new Error("Line " + (i + 1) + " is empty.");
   if (text.length > 600) throw new Error("Line " + (i + 1) + " is too long.");
-  const who = [...new Set((Array.isArray(l.who) ? l.who : []).map(String))].filter(n => cast.some(c => c.name === n)).slice(0, 3);
+  const who = [...new Set((Array.isArray(l.who) ? l.who : []).map(String))].filter(n => cast.some(c => c.name === baseName(n))).slice(0, 3);
+  const extra: Partial<StoryLine> = {};
+  const behind = [...new Set((Array.isArray(l.behind) ? l.behind : []).map(String))].filter(n => cast.some(c => c.name === baseName(n)) && !who.includes(n)).slice(0, 3);
+  if (behind.length) extra.behind = behind;
+  if (l.crowd === true) extra.crowd = true;
+  if (l.drop === true) extra.drop = true;
+  if ((FRAMINGS as readonly unknown[]).includes(l.framing)) extra.framing = l.framing as StoryLine["framing"];
+  if (Number.isInteger(l.view) && (l.view as number) > 0 && (l.view as number) < 10) extra.view = l.view as number;
+  if (typeof l.sound === "string" && /^(bell|groan|snip)(:\d)?$/.test(l.sound)) extra.sound = l.sound;
+  if (typeof l.pause === "number" && l.pause > 0) extra.pause = Math.min(3, l.pause);
   const prop = typeof l.prop === "string" && Object.prototype.hasOwnProperty.call(PROPS, l.prop) ? l.prop as Prop : null;
-  return { text, who, pet: !!l.pet && !!pet, place: pick(PLACES, l.place, "town"), time: pick(TIMES, l.time, "day"), action: pick(ACTIONS, l.action, "stand"), mood: pick(MOODS, l.mood, "look"), prop, glow: l.glow === true, memory: l.memory === true };
+  return { text, who, pet: !!l.pet && !!pet, place: pick(PLACES, l.place, "town"), time: pick(TIMES, l.time, "day"), action: pick(ACTIONS, l.action, "stand"), mood: pick(MOODS, l.mood, "look"), prop, glow: l.glow === true, memory: l.memory === true, ...extra };
  });
  return { cast, pet, lines };
 }

@@ -16,7 +16,7 @@ from mathutils import Matrix, Vector  # type: ignore
 
 import set_library as S
 import set_locations as L
-from story_kit import WARM, Look, Parts, car, disc, house, lamp_post, lin, link, pine, round_tree, set_halo
+from story_kit import zombie_parts, WARM, Look, Parts, car, disc, house, lamp_post, lin, link, pine, round_tree, set_halo
 from story_logic import INDOOR
 
 
@@ -43,11 +43,12 @@ SKIES = {
     "night": ((0.02, 0.03, 0.12), (0.10, 0.14, 0.34), (0.28, 0.37, 0.70), 0.80, (40, 40), (0.55, 0.68, 1.0), 0.35, (0.08, 0.11, 0.26), 0.012),
     "storm": ((0.03, 0.04, 0.09), (0.09, 0.12, 0.20), (0.32, 0.42, 0.66), 0.90, (40, 40), (0.6, 0.72, 1.0), 0.25, (0.09, 0.12, 0.20), 0.022),
     "snow": ((0.55, 0.64, 0.80), (0.84, 0.89, 0.96), (0.72, 0.82, 1.0), 0.95, (50, -30), (0.9, 0.94, 1.0), 1.4, (0.84, 0.89, 0.96), 0.018),
+    "eerie": ((0.02, 0.05, 0.07), (0.13, 0.27, 0.20), (0.34, 0.55, 0.50), 0.85, (38, -25), (0.66, 0.95, 0.78), 2.2, (0.12, 0.24, 0.19), 0.013),
     "fog": ((0.30, 0.36, 0.48), (0.36, 0.42, 0.54), (0.48, 0.56, 0.74), 0.65, (40, 40), (0.6, 0.7, 1.0), 0.1, (0.36, 0.42, 0.54), 0.085),
 }
 # soft light near the camera so faces read: colour, watts at about 3 m
-KEYS = {"day": ((1, 0.95, 0.88), 25), "sunset": ((1, 0.85, 0.68), 50), "night": ((1, 0.86, 0.68), 210), "storm": ((0.74, 0.86, 1), 250), "snow": ((0.9, 0.95, 1), 60), "fog": ((0.78, 0.87, 1), 230)}
-DARK = ("night", "storm", "fog")
+KEYS = {"day": ((1, 0.95, 0.88), 25), "sunset": ((1, 0.85, 0.68), 50), "night": ((1, 0.86, 0.68), 210), "storm": ((0.74, 0.86, 1), 250), "snow": ((0.9, 0.95, 1), 60), "fog": ((0.78, 0.87, 1), 230), "eerie": ((0.80, 1, 0.86), 200)}
+DARK = ("night", "storm", "fog", "eerie")
 
 
 def hide(o, hidden):
@@ -68,7 +69,7 @@ def light(name, kind, size=0.1):
 class World:
     def __init__(self, K: Look, places, seed=11):
         self.K, self.rng, self.shown, self.lit, self.grass_now = K, random.Random(seed), None, None, None
-        self.sets, self.places, self.halos, self.blocking = {}, {}, [], {}
+        self.sets, self.places, self.halos, self.blocking, self.horde = {}, {}, [], {}, []
         self.grass = K.flat((0.24, 0.58, 0.18), 0.95, "noise", 1.2, 0.35)
         self._sky()
         wanted = {"town" if p == "home" else p for p in places}
@@ -76,6 +77,7 @@ class World:
             before = set(bpy.data.objects)
             getattr(self, "_" + name, lambda n=name: self._library(n))()
             self.sets[name] = [o for o in bpy.data.objects if o not in before]
+        self._stars()
         self.key, self.magic = light("Key", "POINT", 0.35), light("Magic", "POINT", 0.4)
         self.street = [light(f"Street{i}", "POINT", 0.2) for i in range(4)] if "town" in wanted else []
         self.magic_halo = disc("MagicHalo", K.halo("MagicHalo"), 1.7)
@@ -144,6 +146,185 @@ class World:
                 p.ball((x, y, 0.05), r.uniform(0.2, 0.55), K.flat((0.42, 0.44, 0.48), 0.95), (1, 1.2, 0.7), sub=2)
         p.build("Woods")
         self.places["woods"] = Place((0, 2, 0), 0, 9, 14, 0, [((0.9, -10, 2.2), (0.5, -8.4, 2.2), (0, 8, 3.0), 27), ((-0.8, -3, 0.8), (-0.6, -2, 0.9), (0.3, 10, 4.2), 25)])
+
+    def _stars(self):
+        """Stars and a moon that travel with the camera."""
+        r, p = random.Random(9), Parts()
+        m = self.K.glow("Star", (0.95, 0.97, 1.0), 1.6)
+        for _ in range(260):
+            a, up = r.uniform(0, math.tau), r.uniform(0.08, 1.35)
+            p.ball((90 * math.cos(up) * math.cos(a), 90 * math.cos(up) * math.sin(a), 90 * math.sin(up)), r.uniform(0.10, 0.26), m, sub=1)
+        p.ball((-26, 80, 40), 5.0, self.K.glow("Moon", (0.98, 0.96, 0.84), 1.15), sub=4)
+        self.stars = p.build("Stars")
+        self.stars.visible_shadow = self.stars.visible_diffuse = self.stars.visible_glossy = False
+        self.stars.hide_render = True
+
+    def make_horde(self, count):
+        """Crowd of simple zombies; they share their meshes, so hundreds cost little."""
+        kinds = [zombie_parts(self.K, a, b) for a, b in (((0.30, 0.34, 0.45), (0.22, 0.20, 0.22)), ((0.48, 0.24, 0.22), (0.20, 0.24, 0.32)), ((0.42, 0.40, 0.30), (0.26, 0.20, 0.16)), ((0.28, 0.42, 0.42), (0.18, 0.18, 0.22)))]
+        r = random.Random(21)
+        while len(self.horde) < count:
+            body, head = (link(bpy.data.objects.new(o.name, o.data)) for o in kinds[len(self.horde) % 4])
+            head.parent, head.location = body, (0, 0, 1.28)
+            k = r.uniform(0.92, 1.12)
+            body.scale = (k, k, k * r.uniform(0.95, 1.06))
+            body.hide_render = head.hide_render = True
+            self.horde.append((body, head, r.random()))
+
+    def crowd(self, spots, t, lift, step=0.0):
+        """spots: [(x, y, z, heading)]; lift 0 = heads hanging, 1 = heads up and staring."""
+        for (body, head, luck), (x, y, z, turn) in zip(self.horde, spots):
+            body.location = (x, y, z + 0.02 * abs(math.sin(t * 3 + luck * 9)))
+            body.rotation_euler = (math.radians(4 + 3 * math.sin(t * 1.3 + luck * 7)), math.radians(4 * math.sin(t * 2.1 + luck * 20)), math.radians(turn + 14 * (luck - 0.5)))
+            up = max(0.0, min(1.0, lift * 1.7 - luck * 0.7))
+            head.rotation_euler = (math.radians(38 - 50 * up), math.radians((luck - 0.5) * 34), 0)
+            hide(body, False), hide(head, False)
+        for body, head, _ in self.horde[len(spots):]:
+            hide(body, True), hide(head, True)
+
+    def _skyline(self, y0, y1, base, seed):
+        """Far houses and flats with lit windows, for places high up."""
+        r, p = random.Random(seed), Parts()
+        glass = self.K.glow("Window", (1, 0.74, 0.36), 1.0)
+        for i in range(34):
+            x, y, w, h = -52 + i * 3.2 + r.uniform(-1, 1), r.uniform(y0, y1), r.uniform(3.5, 6), r.uniform(5, 13)
+            c = r.choice(((0.42, 0.33, 0.40), (0.34, 0.38, 0.52), (0.50, 0.38, 0.34), (0.36, 0.44, 0.46)))
+            p.box((x, y, base + h / 2), (w, 5, h), self.K.flat(c, 0.9)).prism((x, y, base + h), (w + 0.5, 5.4, 1.6), self.K.flat((0.30, 0.18, 0.20), 0.9))
+            for a in range(int(w // 1.3)):
+                for b in range(int(h // 1.9)):
+                    if r.random() < 0.55:
+                        p.box((x - w / 2 + 0.8 + a * 1.25, y - 2.52, base + 1.2 + b * 1.9), (0.6, 0.06, 0.85), glass)
+        p.build("Skyline")
+
+    def _clock(self, p, at, r):
+        """Clock face on local -Y showing six o'clock."""
+        x, y, z = at
+        p.cyl((x, y, z), r * 1.12, 0.2, self.K.flat((0.75, 0.56, 0.2), 0.3), (90, 0, 0), seg=40).cyl((x, y - 0.08, z), r, 0.14, self.K.glow("Clock", (1.0, 0.93, 0.72), 0.9), (90, 0, 0), seg=40)
+        ink = self.K.flat((0.08, 0.07, 0.08), 0.5)
+        for k in range(12):
+            a = k * math.tau / 12
+            p.box((x + math.sin(a) * r * 0.82, y - 0.17, z + math.cos(a) * r * 0.82), (r * 0.07, 0.03, r * (0.22 if k % 3 == 0 else 0.12)), ink, (0, math.degrees(a), 0))
+        p.box((x, y - 0.19, z + r * 0.36), (r * 0.08, 0.03, r * 0.8), ink).box((x, y - 0.19, z - r * 0.25), (r * 0.12, 0.03, r * 0.56), ink).cyl((x, y - 0.2, z), r * 0.1, 0.05, ink, (90, 0, 0))
+
+    def _bell_mesh(self, name, k):
+        gold = self.K.flat((0.86, 0.62, 0.18), 0.25)
+        p = Parts()
+        p.cyl((0, 0, -0.75 * k), 0.62 * k, 0.9 * k, gold, r2=0.36 * k, seg=32).cyl((0, 0, -1.26 * k), 0.82 * k, 0.16 * k, gold, r2=0.62 * k, seg=32).ball((0, 0, -0.32 * k), 0.37 * k, gold, (1, 1, 0.6))
+        p.cyl((0, 0, -0.1 * k), 0.07 * k, 0.3 * k, gold).ball((0, 0, -1.4 * k), 0.15 * k, self.K.flat((0.25, 0.2, 0.15), 0.4), sub=2)
+        return p.build(name)
+
+    def _tower(self):
+        K, rng, p = self.K, self.rng, Parts()
+        stone, trim = K.flat((0.58, 0.55, 0.56), 0.9, "brick", 1.3), K.flat((0.74, 0.71, 0.68), 0.8)
+        p.box((0, 30, -0.3), (220, 220, 0.6), self.grass).box((0, -6, 0.0), (4.2, 26, 0.06), K.flat((0.66, 0.62, 0.58), 0.95, "brick", 1.0))
+        p.box((0, 9, 5.5), (5, 5, 11), stone).box((0, 9, 0.4), (5.6, 5.6, 0.8), trim).box((0, 9, 11.1), (5.7, 5.7, 0.4), trim).box((0, 9, 7.2), (5.3, 5.3, 0.25), trim)
+        for sx in (-1, 1):
+            for sy in (-1, 1):
+                p.box((sx * 2.1, 9 + sy * 2.1, 12.7), (0.8, 0.8, 3.0), stone)
+        p.box((0, 9, 14.3), (5.7, 5.7, 0.4), trim).cyl((0, 9, 16.3), 4.1, 3.6, K.flat((0.42, 0.18, 0.20), 0.8), (0, 0, 45), r2=0.05, seg=4)
+        p.box((0, 6.42, 1.7), (1.7, 0.2, 2.6), trim).box((0, 6.36, 1.6), (1.35, 0.2, 2.35), K.flat((0.36, 0.22, 0.14), 0.7, "planks", 2))
+        self._clock(p, (0, 6.42, 9.2), 1.45)
+        p.build("Tower")
+        b = self._bell_mesh("TowerBell", 1.15)
+        b.location = (0, 9, 14.0)
+        for i, (x, y, turn) in enumerate(((-13, 6, 35), (13.5, 8, -35), (-16, 22, 30), (17, 24, -30))):
+            house(K, f"TownHouse{i}", (x, y, 0), turn, ((0.93, 0.78, 0.45), (0.45, 0.62, 0.78), (0.86, 0.5, 0.45), (0.5, 0.68, 0.52))[i], (0.92, 0.92, 0.9), (0.15, 0.3, 0.85), (0.35, 0.25, 0.3), rng)
+        t = Parts()
+        for x, y in ((-6, 9), (6.2, 10), (-8, 16), (8.5, 17), (-5, -7), (5.6, -9)):
+            round_tree(K, t, x, y, rng.uniform(0.9, 1.15), rng)
+        for _ in range(40):
+            pine(K, t, rng.uniform(-50, 50), rng.uniform(34, 70), rng.uniform(1.5, 2.8))
+        t.build("Trees")
+        self.places["tower"] = Place((0, -1, 0.03), 0, 8, 12, 0, [((1.6, -11, 1.3), (1.1, -9.2, 1.5), (0, 9, 7.6), 25), ((0.7, -2.6, 7.4), (0.35, -0.6, 8.4), (0, 6.4, 9.2), 33)])
+
+    def _belfry(self):
+        K, p = self.K, Parts()
+        stone, wood = K.flat((0.58, 0.55, 0.56), 0.9, "brick", 1.3), K.flat((0.45, 0.30, 0.19), 0.7, "planks", 1.4)
+        p.box((0, 0, -0.15), (7.4, 7.4, 0.3), wood)
+        for sx in (-1, 1):
+            p.box((sx * 3.3, 3.3, 2.3), (0.9, 0.9, 4.9), stone).box((sx * 3.5, 0, 0.35), (0.4, 7, 0.7), stone)
+        p.box((0, 3.5, 0.35), (7, 0.4, 0.7), stone).box((0, 0, 5.0), (8, 8, 0.4), wood)
+        for y in (-0.6, 1.7, 3.3):
+            p.box((0, y, 4.65), (7.6, 0.35, 0.4), wood)
+        p.build("Belfry")
+        self.bell = self._bell_mesh("Bell", 1.5)
+        self.bell.location = (0, 1.7, 4.5)
+        rope = K.flat((0.82, 0.68, 0.42), 0.95)
+        for name, a, b in (("RopeTop", 1.55, 4.5), ("RopeEnd", 0.12, 1.55)):
+            q = Parts()
+            q.cyl((0, 0, (a + b) / 2), 0.035, b - a, rope, seg=10)
+            if name == "RopeEnd":
+                q.ball((0, 0, 0.16), 0.08, rope, sub=2)
+            o = q.build(name)
+            o.location = (0.46, -0.85, 0)
+            setattr(self, name.lower(), o)
+        o = light("BellLight", "POINT", 0.3)
+        o.location, o.data.energy, o.data.color = (-1.7, -1.6, 1.4), 650, (1.0, 0.80, 0.55)
+        self._skyline(26, 60, -13, 4)
+        self.places["belfry"] = Place((0, -0.35, 0.0), 0, 5.4, 0, 0, [((1.5, -4.4, 0.9), (0.9, -3.8, 1.1), (0, 1.7, 3.2), 26), ((-1.6, -3.6, 1.6), (-1.2, -2.9, 1.8), (0, 1.7, 3.2), 32)])
+
+    def ring(self, action, t, u):
+        """Move the bell and its rope for this moment."""
+        if "belfry" not in self.sets:
+            return
+        k = {"ring": 24.0}.get(action, 1.5)
+        self.bell.rotation_euler = (math.radians(k * math.sin(t * 6.6)), 0, 0)
+        pull = 0.16 * max(0.0, math.sin(t * 6.6)) if action == "ring" else 0.0
+        fallen = max(0.0, u - 0.42) if action == "cut" else 0.0
+        self.ropetop.location.z = -pull + min(0.5, fallen * 4)
+        self.ropeend.location.z = -pull - min(1.0, 14 * fallen ** 2) * 0.1
+        self.ropeend.rotation_euler = (math.radians(min(84, 900 * fallen ** 2)), 0, math.radians(35))
+
+    def _rooftop(self):
+        K, p = self.K, Parts()
+        brick, cap = K.flat((0.55, 0.30, 0.25), 0.9, "brick", 1.6), K.flat((0.78, 0.76, 0.74), 0.8)
+        p.box((0, 0, -0.2), (13, 11, 0.4), K.flat((0.36, 0.38, 0.45), 0.95, "noise", 2, 0.25)).box((0, 5.4, 0.4), (13, 0.35, 0.9), brick).box((0, 5.4, 0.9), (13.2, 0.55, 0.14), cap)
+        for s in (-1, 1):
+            p.box((s * 6.4, 0, 0.4), (0.35, 11, 0.9), brick).box((s * 6.4, 0, 0.9), (0.55, 11.2, 0.14), cap)
+        p.box((-3.6, 3.7, 1.2), (1.3, 1.1, 2.4), brick).box((-3.6, 3.7, 2.45), (1.6, 1.4, 0.2), cap).cyl((-3.8, 3.7, 2.8), 0.2, 0.5, K.flat((0.5, 0.25, 0.2))).cyl((-3.3, 3.7, 2.8), 0.2, 0.5, K.flat((0.5, 0.25, 0.2)))
+        tank = K.flat((0.55, 0.38, 0.26), 0.8, "planks", 2)
+        p.cyl((4.0, 3.6, 2.6), 1.15, 1.9, tank).cyl((4.0, 3.6, 3.9), 1.3, 0.8, K.flat((0.32, 0.34, 0.40)), r2=0.05)
+        for x in (3.3, 4.7):
+            for y in (2.9, 4.3):
+                p.box((x, y, 0.85), (0.14, 0.14, 1.7), K.flat((0.25, 0.22, 0.22)))
+        iron = K.flat((0.2, 0.2, 0.24), 0.5)
+        p.cyl((1.3, 5.0, 1.9), 0.04, 2.6, iron)
+        for z in (2.5, 2.8, 3.1):
+            p.box((1.3, 5.0, z), (1.0 - (z - 2.5), 0.05, 0.05), iron)
+        # the bell tower, in the distance
+        p.box((-5, 34, 0), (4.5, 4.5, 22), K.flat((0.36, 0.33, 0.40), 0.9)).cyl((-5, 34, 13), 4.0, 4, K.flat((0.26, 0.12, 0.16), 0.9), (0, 0, 45), r2=0.05, seg=4)
+        self._clock(p, (-5, 31.6, 7.4), 1.5)
+        p.build("Roof")
+        self._skyline(18, 48, -11, 6)
+        self.places["rooftop"] = Place((0, 0, 0), 0, 8, 3, 0, [((1.2, -5.4, 1.5), (0.7, -4.5, 1.7), (-0.8, 20, 3.4), 28)])
+
+    def _wall(self):
+        K, r, p = self.K, random.Random(12), Parts()
+        stone, dark = K.flat((0.46, 0.46, 0.48), 0.95, "brick", 0.8), K.flat((0.30, 0.20, 0.13), 0.8, "planks", 1.2)
+        p.box((0, 30, -0.3), (240, 240, 0.6), K.flat((0.20, 0.30, 0.17), 0.95, "noise", 0.8, 0.45))
+        for s in (-1, 1):
+            p.box((s * 26, 6, 3.5), (47, 1.5, 7), stone)
+        p.box((0, 6, 6.2), (6, 1.5, 1.6), stone).box((0, 6, 2.7), (5, 0.5, 5.4), dark)
+        for z in (1.0, 2.7, 4.4):
+            p.box((0, 5.7, z), (5, 0.12, 0.25), K.flat((0.18, 0.18, 0.2), 0.4))
+        for k in range(-26, 27):
+            p.box((k * 1.8, 6, 7.35), (0.95, 1.6, 0.8), stone)
+        for x in (-4, 4):
+            p.cyl((x, 5.0, 2.9), 0.05, 0.9, dark, (20, 0, 0)).ball((x, 4.85, 3.45), 0.2, K.glow("Torch", (1.0, 0.55, 0.15), 5), (0.7, 0.7, 1.4), 2)
+        for _ in range(70):
+            x, y = r.uniform(-60, 60), r.uniform(50, 95)
+            pine(K, p, x, y, r.uniform(1.6, 3.0), 0.9)
+        p.build("Wall")
+        for x in (-4, 4):
+            o = light("TorchLight", "POINT", 0.2)
+            o.location, o.data.energy, o.data.color = (x, 4.3, 3.6), 260, (1.0, 0.55, 0.22)
+        self.make_horde(300)
+        self.places["wall"] = Place((0, 0, 0), 0, 9, 6, 0, [((0, -1.0, 8.9), (0, 5.2, 11.0), (0, 24, 0.3), 27), ((0.3, 10.6, 1.25), (0.1, 12.6, 1.35), (0, 26, 1.75), 32)])
+
+    def field(self):
+        """Where the horde stands: a wide field outside the gate, in untidy rows."""
+        r = random.Random(33)
+        return [(r.uniform(-1, 1) * (3.0 + row * 1.05) + r.uniform(-0.3, 0.3), 15.2 + row * 1.5 + r.uniform(-0.5, 0.5), 0.0, 0) for row in range(24) for _ in range(6 + row)][:300]
 
     def _bedroom(self):
         K = self.K
@@ -285,6 +466,9 @@ class World:
         if self.lit != (lit, shown):  # material and lamp changes, only when the light changes
             self.lit = (lit, shown)
             self.relight(shown, lit)
+        for o in (self.stars,):
+            hide(o, indoor or time not in ("night", "eerie"))
+            o.location = self.cam.location
         self.colour_grass((0.90, 0.93, 0.98) if time == "snow" else (0.24, 0.58, 0.18))
         if lit and shown == "town":
             at = Vector(self.places[place].mark[:2])
@@ -348,5 +532,6 @@ class World:
         self.cam.location = pos
         self.cam.rotation_euler = (Vector(at) - Vector(pos)).to_track_quat("-Z", "Y").to_euler()
         self.cam.data.lens = lens
+        self.stars.location = pos
         for o in (self.magic_halo, *self.halos):
             o.rotation_euler = self.cam.rotation_euler

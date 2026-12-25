@@ -5,13 +5,14 @@ This turns lines plus their voice timing into camera shots, and picks the framin
 """
 from __future__ import annotations
 
-PLACES = ("town", "home", "woods", "bedroom", "living_room", "kitchen", "classroom", "hallway", "park", "shop", "cafe", "office")
+PLACES = ("town", "home", "woods", "bedroom", "living_room", "kitchen", "classroom", "hallway", "park", "shop", "cafe", "office", "rooftop", "tower", "belfry", "wall")
 INDOOR = ("bedroom", "living_room", "kitchen", "classroom", "hallway", "shop", "cafe", "office")
-TIMES = ("day", "sunset", "night", "storm", "snow", "fog")
-ACTIONS = ("place", "stand", "talk", "walk", "run", "wave", "cheer", "laugh", "sad", "cry", "scared", "angry", "point", "look_up", "hug", "sleep", "jump", "kneel", "hold")
-MOODS = ("smile", "grin", "look", "laugh", "sleep", "peace", "sad", "worried", "cry", "shock", "angry")
-PROPS = ("ball", "gift", "letter", "phone", "book", "cake", "key", "photo")
-FRAMINGS = ("close", "medium", "wide", "low", "side")
+TIMES = ("day", "sunset", "night", "storm", "snow", "fog", "eerie")
+ACTIONS = ("place", "stand", "talk", "walk", "run", "wave", "cheer", "laugh", "sad", "cry", "scared", "angry", "point", "look_up", "hug", "sleep", "jump", "kneel", "hold", "zombie", "ring", "cut")
+MOODS = ("smile", "grin", "look", "laugh", "sleep", "peace", "sad", "worried", "cry", "shock", "angry", "zombie")
+PROPS = ("ball", "gift", "letter", "phone", "book", "cake", "key", "photo", "spoon", "scissors")
+FRAMINGS = ("close", "medium", "wide", "low", "side", "feet")
+VARIANTS = ("zombie", "muddy", "headphones")  # "Mina:zombie" is Mina, turned
 
 MAX_SHOT = 3.4  # a longer line is cut into two framings, so the picture changes every few seconds
 TAIL = 2.6      # picture after the last word
@@ -23,14 +24,22 @@ SUITS = {
     "angry": ("close", "low", "medium"), "laugh": ("medium", "close"), "sleep": ("medium", "close"),
     "cheer": ("low", "medium", "wide"), "jump": ("low", "wide"), "look_up": ("low", "medium"),
     "hug": ("medium", "side"), "wave": ("medium", "low"), "hold": ("medium", "close"), "kneel": ("medium", "wide"),
+    "zombie": ("low", "medium", "close"), "ring": ("medium", "low"), "cut": ("medium", "close"),
     "point": ("medium", "low"), "stand": ("medium", "close", "low"), "place": ("wide", "medium"),
 }
 
 
 def clean(story):
     """Validated copy of a story; unknown values fall back to safe ones instead of failing the render."""
-    cast = [dict(c) for c in story.get("cast", [])][:8]
-    names = [c["name"] for c in cast]
+    cast = [dict(c) for c in story.get("cast", [])][:12]
+    known = {c["name"]: c for c in cast}
+    names = set(known)
+    for raw in story.get("lines", []):  # changed versions of a character are extra members of the cast
+        for n in [*(raw.get("who") or []), *(raw.get("behind") or [])]:
+            base, _, variant = str(n).rpartition(":")
+            if n not in names and base in known and variant in VARIANTS:
+                cast.append({**known[base], "name": n, "variant": variant})
+                names.add(n)
     lines = []
     for raw in story.get("lines", []):
         who = [n for n in dict.fromkeys(raw.get("who") or []) if n in names][:3]
@@ -45,6 +54,8 @@ def clean(story):
             "mood": raw.get("mood") if raw.get("mood") in MOODS else "look",
             "prop": raw.get("prop") if raw.get("prop") in PROPS else None,
             "glow": bool(raw.get("glow")), "memory": bool(raw.get("memory")),
+            "behind": [n for n in raw.get("behind") or [] if n in names and n not in who][:3], "crowd": bool(raw.get("crowd")), "drop": bool(raw.get("drop")),
+            "framing": raw.get("framing") if raw.get("framing") in FRAMINGS else None, "view": int(raw.get("view") or 0), "sound": str(raw.get("sound") or ""),
         })
     if not lines:
         raise ValueError("The story has no lines.")
@@ -74,6 +85,7 @@ def plan_shots(lines, cues, tail=TAIL, max_shot=MAX_SHOT):
                 framing = "wide"
             else:
                 framing = options[(i + k) % len(options)] if line["action"] in ("stand", "walk") else options[0]
+            framing = line.get("framing") or framing if k == 0 else framing
             previous = framing
             a = start + (cues[i]["end"] - start) * k / parts if k else start
             b = start + (cues[i]["end"] - start) * (k + 1) / parts if k + 1 < parts else end
@@ -97,6 +109,6 @@ def tone(line):
     """Music colour of a line: warm, sad or tense."""
     if line["mood"] in ("cry", "sad", "peace") or line["memory"]:
         return "sad"
-    if line["mood"] in ("shock", "worried", "angry") or line["time"] in ("storm", "fog") or line["action"] == "scared":
+    if line["mood"] in ("shock", "worried", "angry", "zombie") or line["time"] in ("storm", "fog", "eerie") or line["action"] == "scared":
         return "tense"
     return "warm"

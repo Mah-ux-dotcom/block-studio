@@ -24,7 +24,7 @@ export async function renderStory(context: DriverContext, blender: (config: stri
  if (cues.length !== story.lines.length) throw new Error("The voice has " + cues.length + " lines but the storyboard has " + story.lines.length + ". Make the voice from the same storyboard.");
  const q = STORY_QUALITY[stills ? "draft" : context.job.plan.quality];
  const long = Math.round(q.side * 16 / 9 / 2) * 2;
- const config = { ...story, cues, fps: q.fps, samples: q.samples, width: wide ? long : q.side, height: wide ? q.side : long, engine: String(p.engine || "auto"), seed: Number(p.seed) || 11, stills };
+ const config = { ...story, cues, fps: q.fps, samples: q.samples, width: wide ? long : q.side, height: wide ? q.side : long, engine: String(p.engine || "auto"), seed: Number(p.seed) || 11, stills, music: p.music === true };
  const out = await ensureDir(path.join(context.workspace, "story"));
  const cfgPath = path.join(out, "storyboard.json"); await writeJson(cfgPath, config);
  await context.log(stills ? "Rendering one picture for each of the " + story.lines.length + " lines." : "Rendering " + story.lines.length + " lines, about " + Math.round(cues.at(-1)!.end + 2.6) + " s of video (" + config.width + "x" + config.height + ", " + q.fps + " fps). This is the long step.");

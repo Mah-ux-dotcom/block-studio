@@ -7,9 +7,12 @@ Open BlockTales and click **★ Story video**.
 1. Install [Node.js](https://nodejs.org) 20 or newer, [Blender](https://www.blender.org/download/) and a full [FFmpeg](https://ffmpeg.org/download.html) build.
 2. In the BlockTales folder run `npm install`, then `npm run dev`, and open http://127.0.0.1:3000.
 3. **Studios & integrations**: set the paths to `blender.exe` and `ffmpeg.exe`, press *Test connection* on both, and save.
-4. For a narrator, install Piper and download a voice (`.onnx` **and** `.onnx.json`) from the `rhasspy/piper-voices` page on
+4. **Lively narrator (recommended).** Install [Python](https://www.python.org/downloads/), then run
+   `pip install kokoro-onnx soundfile` and `python tools/lively_voice.py --download C:\voices\lively` (about 330 MB, once).
+   Under **Studios & integrations → Piper**, turn Piper on and set *Lively narrator folder* to `C:\voices\lively`.
+5. For the calm narrator instead, install Piper and download a voice (`.onnx` **and** `.onnx.json`) from the `rhasspy/piper-voices` page on
    Hugging Face. `en_US-ryan-high` is the voice in *The Light on Maple Street*. Turn Piper on and set the voice model path.
-   Without Piper you still get music and captions.
+   Without either you still get captions and sound effects.
 
 ## Making a video
 1. **Your story.** Every sentence becomes a scene. 10 to 30 sentences is a good length.
@@ -20,13 +23,19 @@ Open BlockTales and click **★ Story video**.
 
 The finished file is `data/workspace/<job>/final/story-video.mp4`, always 1080p, vertical or wide.
 
+Background music is off unless you tick it, so you can add a TikTok sound yourself. Bells, groans, rain and thunder are always in.
+
+**Storyboard files.** *Open a storyboard file* loads a finished `.json` storyboard (cast, scenes and camera), ready to render.
+
+**Zombies.** Tick *Zombies* on a scene, or write *zombie*, *groaned* or *horde* in the sentence.
+
 ## Writing stories it understands
 - Name people, and say the place: *in the woods*, *in the kitchen*, *at school*, *in the park*.
 - One action per sentence: ran, walked, cried, laughed, hugged, waved, jumped, slept, shouted, pointed.
 - Say the weather and time once; they stay until you change them: *That night there was a storm.*
 
 It matches words, it does not understand the story. Things it has no model for (a dragon, a bike, a cat) are not shown;
-pets always look like a puppy. Mouths do not move. One voice reads everything.
+pets always look like a puppy. Mouths do not move. One voice reads everything. Zombies exist; vampires, dragons and other creatures do not yet.
 
 ## Under the hood
 `src/lib/story/storyPlan.ts` (story to storyboard) → `story.render` → `blender/story_video.py` (shots from `story_logic.py`,

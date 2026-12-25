@@ -77,6 +77,14 @@ class StoryLogic(unittest.TestCase):
         s = story(line(mood="cry"), line(time="storm"), line(mood="grin"))["lines"]
         self.assertEqual([G.tone(x) for x in s], ["sad", "tense", "warm"])
 
+    def test_changed_versions_join_the_cast(self):
+        s = story(line(who=["Leo:zombie", "Mia", "Leo:dragon"], behind=["Mia:zombie", "Mia"], action="zombie"), line(framing="feet"), line(framing="nonsense"))
+        self.assertEqual(s["lines"][0]["who"], ["Leo:zombie", "Mia"])
+        self.assertEqual(s["lines"][0]["behind"], ["Mia:zombie"])
+        self.assertEqual({c["name"]: c.get("variant") for c in s["cast"]}, {"Leo": None, "Mia": None, "Leo:zombie": "zombie", "Mia:zombie": "zombie"})
+        self.assertEqual([x["framing"] for x in s["lines"]], [None, "feet", None])
+        self.assertEqual(G.plan_shots(s["lines"], cues(1, 1, 1))[1]["framing"], "feet")
+
 
 if __name__ == "__main__":
     unittest.main()

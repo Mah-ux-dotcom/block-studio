@@ -731,6 +731,8 @@ def main():
                     target = tgt["head"] + Vector((0, 0, -0.2))  # head about a third down the frame, also in 16:9
                 else:
                     target = tgt["head"] + Vector((0, 0, -0.7))
+                if mannequins and kind != "wide":  # room above the head for hair and the balloon
+                    target = target + Vector((0, 0, 0.17 if kind == "close" else 0.30))
                 facing = tgt["facing"]
                 # two-shot: frame the midpoint of everyone for wide shots with several characters
                 if kind == "wide" and len(placed) > 1 and shot.get("target") is None:
@@ -744,7 +746,7 @@ def main():
                 diff = (facing - base_dir + 180) % 360 - 180
                 base_dir += diff * 0.6
             yaw = math.radians(base_dir + float(shot.get("yaw", 15)))
-            dist = SHOT_DISTANCE[kind]
+            dist = SHOT_DISTANCE[kind] * (1.45 if mannequins and kind == "close" else 1.0)
             front = Vector((math.sin(yaw), -math.cos(yaw), 0))
             cam.location = clamp(target + front * dist + Vector((0, 0, ANGLE_HEIGHT.get(shot.get("angle", "eye"), 0.0))))
             if placed:

@@ -95,9 +95,6 @@ def build(name, height=1.7, gender="unspecified", age=25, index=0):
     # torso: rib cage, waist, hips
     sh, hip, wa = abs(A["upper_arm.L"].x), abs(A["thigh.L"].x), (0.056 if f else 0.066) * k
     s.limb(A["chest"] - Vector((0, 0, 0.012 * k)), B["chest"], [(0, wa * 1.08), (0.25, sh * 0.80), (0.62, sh * 0.90), (0.85, sh * 0.80), (0.95, sh * 0.52), (1, sh * 0.25)], "chest", flat=0.62)
-    if f:
-        for x in (-1, 1):
-            s.ball((x * sh * 0.40, -sh * 0.42, A["chest"].z + (B["chest"].z - A["chest"].z) * 0.42), (sh * 0.33, sh * 0.30, sh * 0.32), "chest")
     s.limb(A["spine"] - Vector((0, 0, 0.022 * k)), B["spine"] + Vector((0, 0, 0.022 * k)), [(0, wa * 1.02), (0.5, wa * 0.94), (1, wa * 1.02)], "spine", 1, 0.70)
     s.limb(A["pelvis"] - Vector((0, 0, 0.035 * k)), B["pelvis"], [(0, hip * 0.7), (0.2, hip * 1.45), (0.5, hip * (1.75 if f else 1.6)), (0.85, wa * 1.15), (1, wa)], "pelvis", flat=0.72)
     for side in ("L", "R"):

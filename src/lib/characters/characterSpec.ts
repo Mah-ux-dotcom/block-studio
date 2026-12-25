@@ -1,9 +1,12 @@
 import { randomUUID } from "node:crypto";
+import { garments, hairStyle, parseLook, type CharacterLook } from "./characterLook";
 export type HairLength="bald"|"short"|"medium"|"long";
 export interface CharacterSpec {
  id:string; name:string; description:string; gender:"female"|"male"|"androgynous"|"unspecified";
  age:number; muscle:number; weight:number; height:number; race:string; proportions:{shoulderWidth:number;hipWidth:number;legLength:number};
  skinTone:string; hair:{length:HairLength;style:string;color:string}; facialHair:string;
+ /** Face and body as described, for the moulder (see characterLook.ts). */
+ look?:CharacterLook;
  clothing:string[]; details:string[]; revision:number; updatedAt:string;
 }
 const clamp=(n:number,min:number,max:number)=>Math.max(min,Math.min(max,n));
@@ -63,8 +66,8 @@ export function parseCharacterSpec(description:string,base?:CharacterSpec):Chara
  else if(has(s,/\blight skin\b/))spec.skinTone="light";
  else if(has(s,/\bolive skin\b/))spec.skinTone="olive";
  else if(has(s,/\bmedium skin\b/))spec.skinTone="medium";
- else if(has(s,/\bdark skin\b/))spec.skinTone="dark";
- else if(has(s,/\bdeep skin\b/))spec.skinTone="deep";
+ else if(has(s,/\b(?:dark(?:[- ]brown)?[- ]skin(?:ned)?|(?:black|brown)[- ]skin(?:ned)?|(?:black|african) (?:man|woman|boy|girl|male|female))\b/))spec.skinTone="dark";
+ else if(has(s,/\b(?:deep|very dark|ebony)[- ]skin(?:ned)?\b/))spec.skinTone="deep";
  if(has(s,/\b(long|waist[- ]length|flowing)(?:\s+[a-z]+){0,2}\s+hair\b/)||has(s,/\bhair down to\b/))spec.hair.length="long";
  else if(has(s,/\b(medium[- ]length|medium|shoulder[- ]length)(?:\s+[a-z]+){0,2}\s+hair\b/))spec.hair.length="medium";
  else if(has(s,/\bshort(?:\s+[a-z]+){0,2}\s+hair\b/)||has(s,/\b(buzz cut|crew cut)\b/))spec.hair.length="short";
@@ -79,9 +82,17 @@ export function parseCharacterSpec(description:string,base?:CharacterSpec):Chara
  if(has(s,/\b(beard|bearded)\b/))spec.facialHair="beard";
  else if(has(s,/\b(moustache|mustache)\b/))spec.facialHair="moustache";
  else if(has(s,/\b(clean[- ]shaven)\b/))spec.facialHair="none";
+ const style=hairStyle(s);if(style)spec.hair.style=style;
+ const hairWords=s.match(/\b(black|brown|blonde|blond|red|ginger|white|silver|grey|gray|blue|pink|purple|green)(?:[ ,-]+(?!and\b|eyes?\b|skin\b|with\b)[a-z-]+){1,3}?[ -]hair(?:ed)?\b/);const styleWords=s.match(/\b(black|brown|blonde|blond|red|ginger|white|silver|grey|gray|blue|pink|purple|green)(?:[ ,-]+(?!and\b|eyes?\b|skin\b|with\b)[a-z-]+){0,3}?[ -](?:pony ?tail|braids?|bun|top ?knot|mohawk|afro|undercut|dreadlocks|locs|curls|buzz ?cut|bob|bangs|fringe)\b/);
+ if(!hairColor&&(hairWords||styleWords))spec.hair.color=(hairWords||styleWords)![1];
+ const lengthWords=s.match(/\b(long|medium|short|shoulder[- ]length|waist[- ]length)(?:[ ,-]+(?!and\b|eyes?\b|skin\b|with\b|legs?\b)[a-z-]+){1,4}?[ -](?:hair|braids?|ponytail|dreadlocks|locs|afro)\b/);
+ if(lengthWords)spec.hair.length=/long|waist/.test(lengthWords[1])?"long":lengthWords[1]==="short"?"short":"medium";
+ else if(style&&["ponytail","braided"].includes(style)&&!base&&!/\bshort\b/.test(s))spec.hair.length="long";
+ spec.look=parseLook(description,base?.look);
  const colors=["red","blue","black","white","green","yellow","brown","purple","grey","gray"];
  for(const g of ["jeans","shorts","skirt","hoodie","t-shirt","sweater","jacket","dress","suit"]){if(new RegExp("\\b(?:an?|in|wearing|and)\\s+"+g+"\\b").test(s)&&!spec.clothing.some(x=>x.split(" ").pop()===g))spec.clothing.push(g);}
  for(const color of colors){const re=new RegExp("\\b"+color+"\\s+(?:leather\\s+)?(jacket|coat|hoodie|t-shirt|tshirt|shirt|sweater|blouse|top|suit|dress|skirt|trousers|pants|jeans|shorts)\\b");const m=s.match(re);if(m){const item=color+" "+m[1];spec.clothing=spec.clothing.filter(x=>x.split(" ").pop()!==m[1]);spec.clothing.push(item);}}
+ for(const item of garments(s)){const g=item.split(" ").pop();const at=spec.clothing.findIndex(x=>x.split(" ").pop()===g);if(at<0)spec.clothing.push(item);else if(item.includes(" "))spec.clothing[at]=item;}
  if(has(s,/\b(glasses|spectacles)\b/)&&!spec.details.includes("glasses"))spec.details.push("glasses");
  if(has(s,/\b(scar|scarred)\b/)&&!spec.details.includes("scar"))spec.details.push("scar");
  const removed=s.match(/\b(?:no|without|remove(?: the)?)\s+(?:\w+\s+)?(jacket|coat|hoodie|shirt|suit|dress|trousers|pants|glasses|beard|moustache|mustache)\b/g)||[];

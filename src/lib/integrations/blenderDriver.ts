@@ -1,4 +1,5 @@
 import fs from "node:fs/promises";
+import { notUnderstood } from "../characters/characterLook";
 import path from "node:path";
 import { registerIntegrationDriver } from "../jobs/driverRegistry";
 import { readIntegrationSettings } from "./settings";
@@ -47,7 +48,7 @@ async function buildCharacter(context:DriverContext){
  const specPath=path.join(charactersDir(),characterId+".json");
  if(!await exists(specPath))throw new Error("Character "+characterId+" has no saved specification.");
  const out=await ensureDir(path.join(buildsDir(characterId),context.job.id));
- const options={quality:context.job.plan.quality,pose:p.pose||"relaxed",rig:p.rig||"default",skin:p.skin||"procedural",
+ const options={quality:context.job.plan.quality,pose:p.pose||"relaxed",rig:p.rig||"default",skin:p.skin||"procedural",maker:p.maker==="mpfb"?"mpfb":"mould",
   renders:Array.isArray(p.renders)?p.renders:undefined,exports:Array.isArray(p.exports)?p.exports:undefined};
  const optionsPath=path.join(out,"options.json");
  // comic modes mould the body and face toward manhwa/manga drawing (MPFB targets, see build_logic.COMIC_SCULPT);
@@ -57,7 +58,9 @@ async function buildCharacter(context:DriverContext){
  const sculpt=p.sculpt!==undefined?String(p.sculpt):(spec.sculpt!==undefined?String(spec.sculpt):(mode==="manga"||mode==="manhwa"?mode:"none"));
  await writeJson(path.join(out,"spec.json"),{...spec,sculpt:sculpt==="none"?null:sculpt});
  await writeJson(optionsPath,options);
- await context.log("Building character in Blender (quality "+options.quality+", pose "+options.pose+", rig "+options.rig+(sculpt!=="none"?", "+sculpt+" sculpt":"")+").");
+ const missing=notUnderstood(String(spec.description||"")).filter(w=>!JSON.stringify(spec.clothing||[]).includes(w));
+ if(missing.length)await context.log("Not made yet, so left out: "+missing.join(", ")+".","warn");
+ await context.log(options.maker==="mould"?"Moulding the character from basic shapes in Blender (quality "+options.quality+", pose "+options.pose+").":"Building character with MPFB2 (quality "+options.quality+", pose "+options.pose+", rig "+options.rig+(sculpt!=="none"?", "+sculpt+" sculpt":"")+").");
  await runBlender(context,["--python",script("character_engine.py"),"--","build",path.join(out,"spec.json"),out,optionsPath],"character build",90*60*1000);
  const reportPath=path.join(out,"character-stage-report.json");
  const report=await readJson<StageReport>(reportPath);
@@ -73,14 +76,25 @@ async function buildCharacter(context:DriverContext){
   const failed=(report.stages||[]).filter(s=>s.status==="failed").map(s=>s.name).join(", ");
   throw new Error("Character build failed"+(failed?" at: "+failed:"")+(report.error?" — "+report.error:"")+". See "+reportPath);
  }
+ // the face library: the newest three views of every character, for comics, reference and reuse
+ const faces=await ensureDir(faceDir(characterId));let kept=0;
+ for(const [view,name] of [["face_front","front"],["face_34","three-quarter"],["face_side","side"]] as const){
+  const src=report.outputs?.renders?.[view];if(!src||!await exists(src))continue;
+  await fs.copyFile(src,path.join(faces,name+".png"));await fs.rm(path.join(faces,"drawn-"+name+".png"),{force:true});kept++;
+ }
+ if(kept){await writeJson(path.join(faces,"face.json"),{characterId,name:spec.name,description:spec.description,look:spec.look||{},hair:spec.hair,builtBy:context.job.id});await context.log("Face saved to the library: "+faces);}
  await context.log("Character build "+report.status+": "+renders.length+" renders, "+exportsList.length+" exports.");
 }
 
-/** Newest built .blend for a character, if any. */
-export async function latestCharacterBlend(characterId:string):Promise<string|null>{
+/** Where a character's face is kept: front, three-quarter and side, moulded and (drawn-*) as drawn by Krita's AI. */
+export function faceDir(characterId:string){if(!uuid.test(characterId))throw new Error("Invalid character id.");return path.join(charactersDir(),"faces",characterId);}
+/** Newest built .blend for a character, if any. mouldedOnly skips characters built before moulding. */
+export async function latestCharacterBlend(characterId:string,mouldedOnly=false):Promise<string|null>{
  let runs:string[];try{runs=await fs.readdir(buildsDir(characterId));}catch{return null;}
  const found:{file:string;mtime:number}[]=[];
- for(const run of runs){const dir=path.join(buildsDir(characterId),run,"exports");let files:string[]=[];try{files=await fs.readdir(dir);}catch{continue;}
+ for(const run of runs){const dir=path.join(buildsDir(characterId),run,"exports");
+  if(mouldedOnly){try{const r=await readJson<{maker?:string}>(path.join(buildsDir(characterId),run,"character-stage-report.json"));if(r.maker!=="mould")continue;}catch{continue;}}
+  let files:string[]=[];try{files=await fs.readdir(dir);}catch{continue;}
   for(const f of files.filter(x=>x.endsWith(".blend")))found.push({file:path.join(dir,f),mtime:(await fs.stat(path.join(dir,f))).mtimeMs});}
  found.sort((a,b)=>b.mtime-a.mtime);return found[0]?.file??null;
 }

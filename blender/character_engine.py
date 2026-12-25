@@ -192,7 +192,8 @@ def probe_mpfb():
     }
 
 def run_pipeline(spec: dict, output_dir: str, probe_only: bool = False, options: dict | None = None):
-    """probe: discovery only. build: full MPFB2 character build (blender/mpfb_build.py)."""
+    """probe: discovery only. build: a moulded character (blender/mould_build.py), or an MPFB2 one
+    (blender/mpfb_build.py) with options["maker"] = "mpfb"."""
     if probe_only:
         report = {"version": REPORT_VERSION, "character_id": spec.get("id"), "stages": [], "status": "probed"}
         probe = probe_mpfb()
@@ -201,6 +202,9 @@ def run_pipeline(spec: dict, output_dir: str, probe_only: bool = False, options:
     here = str(Path(__file__).resolve().parent)
     if here not in sys.path:
         sys.path.insert(0, here)
+    if (options or {}).get("maker", "mould") == "mould":
+        import mould_build  # noqa: E402
+        return mould_build.build(spec, output_dir, options or {})
     import mpfb_build  # noqa: E402  (needs bpy; only imported inside Blender)
     return mpfb_build.build(spec, output_dir, options or {})
 

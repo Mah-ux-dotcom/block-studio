@@ -84,6 +84,10 @@ function timeOf(text:string,fallback:DirectedScene["timeOfDay"]):DirectedScene["
  const s=text.toLowerCase();return NIGHT.test(s)?"night":DUSK.test(s)?"dusk":fallback;
 }
 
+/** "She has long hair", "His jaw is sharp", "Ada wears a red coat": a sentence that only says what someone looks like. */
+function describes(sentence:string,name=""){
+ return new RegExp("^(?:(?:He|She|They"+(name?"|"+name:"")+")\\s+(?:also\\s+)?(?:has|have|wears?|(?:is|are)\\s+(?:also\\s+)?(?:wearing|dressed|very|tall|short|muscular|slim|shirtless))|(?:His|Her|Their)\\s+(?:[a-z-]+\\s+){0,4}(?:hair|eyes?|face|jaw|jawline|chin|nose|lips|cheekbones|cheeks|eyebrows|brows|skin|abs|body|clothes|outfit)\\s+(?:is|are))\\b").test(sentence);
+}
 /** Character introductions: "Mara, a 20 year old woman with...", "a boy named Kai", "Rook is a tall man...". */
 export function findCharacterIntros(text:string):{name:string;description:string}[]{
  const found=new Map<string,string>();
@@ -94,11 +98,16 @@ export function findCharacterIntros(text:string):{name:string;description:string
   const start=(m.index??0)+m[0].length;
   const stop=i+1<anchors.length?anchors[i+1].index??plain.length:plain.length;
   let desc=plain.slice(start,stop).split(/[.;:()"“”\n]/)[0];
-  desc=desc.replace(/\s+(?:meet|meets|walk|walks|talk|talks|sit|sits|stand|stands|are|were|go|goes|run|runs|enter|enters|wait|waits|arrive|arrives|argue|argues|fight|fights|battle|battles|duel|duels|spar|spars|charge|charges|attack|attacks|punch|punches|kick|kicks|beat|beats|defeat|defeats|face|faces|chat|chats|look|looks|stare|stares|study|studies|eat|eats|work|works)\b.*$/i,"");
+  desc=desc.replace(/\s+(?:meet|meets|walk|walks|talk|talks|sit|sits|stand|stands|are|were|go|goes|run|runs|enter|enters|wait|waits|arrive|arrives|argue|argues|fight|fights|battle|battles|duel|duels|spar|spars|charge|charges|attack|attacks|punch|punches|kick|kicks|beat|beats|defeat|defeats|chat|chats|study|studies|eat|eats|work|works)\b.*$/i,"");
+  // "face", "look" and "stare" are also parts of a description ("a slim face", "a cold stare"): only cut the action
+  desc=desc.replace(/\s+(?:(?:face|faces)\s+(?:each other|one another|off|down|him|her|them|[A-Z])|(?:look|looks|stare|stares)\s+(?:at|out|up|down|away|around|back|over|into)\b).*$/,"");
   desc=desc.replace(/(?:,?\s*(?:and|with|while))?\s*,?\s*$/i,"").trim();
   const name=m[1];
   if(found.has(name)||desc.length<3)return;
   if(!/\b(man|woman|boy|girl|guy|lady|teen|teenager|kid|child|person|student|teacher|worker|barista|clerk|officer|male|female|gentleman|adult|elder)\b/i.test(desc))return;
+  // the sentences right after it that go on describing: "She has long blonde hair. Her eyes are green."
+  const rest=plain.slice(start+plain.slice(start,stop).split(/[.;:()"“”\n]/)[0].length,stop);
+  for(const more of rest.split(/[.;\n]+/)){const t=more.trim();if(!t)continue;if(!describes(t,name))break;desc+=". "+t;}
   found.set(name,desc);
  });
  const named=/\b((?:an?|the)\s+[^.;"“”]{2,200}?)\s+(?:named|called)\s+([A-Z][a-z]{1,20})/g;
@@ -180,7 +189,7 @@ export function direct(input:{prompt:string;mode:WorkspaceMode;allowed:Integrati
  const PLURAL=/\b(they|both|together|the two|everyone|the group|the friends)\b/i;
  for(const sent of sentences(prompt)){
   const at=prompt.indexOf(sent,offset);offset=at>=0?at+sent.length:offset;
-  const where=locationOf(sent.replace(QUOTE," "));
+  const where=describes(sent)?null:locationOf(sent.replace(QUOTE," ")); // "She wears a school uniform" is not a place
   let scene=scenes[scenes.length-1];
   if(where&&(!scene||scene.preset!==where)){
    const prev=scene;
@@ -249,6 +258,8 @@ export function direct(input:{prompt:string;mode:WorkspaceMode;allowed:Integrati
   if(input.redraw&&has("krita")&&has("blender")){
    const specs=[...input.saved,...newCharacters];
    const tagsOf=(id:string)=>{const sp=specs.find(x=>x.id===id);return sp?characterTags(sp):"";};
+   const people=characters.map(c=>({characterId:c.id,name:c.name,tags:tagsOf(c.id)}));
+   if(people.length)steps.push({action:"krita.faces",title:"Draw the characters' faces in Krita's AI and save them for reuse",params:{layout:mode,characters:people}});
    steps.push({action:"krita.redraw",title:"Redraw the panels in Krita's AI engine (guided by Blender's line art)",
     params:{layout:mode,characters:characters.map(c=>({name:c.name,tags:tagsOf(c.id)}))}});
   }

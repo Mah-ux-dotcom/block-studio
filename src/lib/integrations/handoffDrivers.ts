@@ -7,8 +7,8 @@ import { dataRoot, ensureDir, exists, readJson, writeJson } from "../jobs/worksp
 import { runProcess, tail } from "./proc";
 import type { DriverContext } from "../jobs/worker";
 import { ComfyClient, pngSize } from "./comfyClient";
-import { panelPrompt, pickModel, redrawQuality, redrawWorkflow, workingSize, type ComicMode } from "./comfyPlan";
-import type { PanelEntry as JobPanel } from "./blenderDriver";
+import { characterSeed, panelPrompt, pickModel, redrawQuality, redrawWorkflow, workingSize, type ComicMode } from "./comfyPlan";
+import { faceDir, type PanelEntry as JobPanel } from "./blenderDriver";
 
 interface PanelEntry{index:number;lines:string|null;tone:string;flat:string;redraw?:string;blender?:{tone:string;lines:string|null}}
 async function panelLayers(context:DriverContext){
@@ -300,10 +300,51 @@ async function kritaCover(context:DriverContext){
  await context.addOutputs("krita",[res.cover.png,res.cover.kra]);
  await context.log("Krita cover: frame "+pick.frame+", title \""+title+"\", layers "+res.cover.layers.join(", ")+".");
 }
+/** Panels of the same speaker start from the same noise, which keeps the face closer from panel to panel. */
+function panelSeed(panel:JobPanel){const who=panel.line?.speaker||panel.heads?.find(h=>h.visible)?.name;return who?characterSeed(who):1000+panel.index;}
 /** Line-art ControlNets that fit the checkpoint family (SDXL vs SD 1.5), best first. */
 export function compatibleControlNets(controlnets:string[],checkpoint:string){
  const xl=/xl|illustrious|pony/i.test(checkpoint);
  return controlnets.filter(c=>xl?/xl|union/i.test(c):!/xl|union_sdxl|flux/i.test(c));
+}
+/** Krita's AI engine with a comic model and a line-art ControlNet; null (with a warning) when it is not running. */
+async function comicEngine(context:DriverContext,p:Record<string,unknown>,o:Record<string,string|undefined>){
+ const client=new ComfyClient(String(p.comfyUrl||o.comfyUrl||"http://127.0.0.1:8188"));
+ try{await client.ping();}
+ catch(e){
+  await context.log("Krita's AI engine is not running at "+client.base+", so nothing is redrawn and Blender's own art is used. Open Krita with the AI Diffusion plugin (its server must be started) and run the job again. ("+(e instanceof Error?e.message:String(e))+")","warn");
+  return null;
+ }
+ const checkpoint=pickModel(await client.options("CheckpointLoaderSimple","ckpt_name"),String(p.checkpoint||o.redrawCheckpoint||"")||undefined,
+  ["anime","manhwa","manga","webtoon","anything","counterfeit","meina","illustrious","dreamshaper"]);
+ if(!checkpoint)throw new Error("ComfyUI has no checkpoint installed. In Krita: AI Image Generation docker → Configure → Styles, or put a .safetensors model in ComfyUI/models/checkpoints.");
+ const controlnet=pickModel(compatibleControlNets(await client.options("ControlNetLoader","control_net_name"),checkpoint),
+  String(o.redrawControlNet||"")||undefined,["lineart","line_art","scribble","canny"]);
+ if(!controlnet)await context.log("No line-art ControlNet installed for "+checkpoint+": panels are redrawn from the render only, without following Blender's lines.","warn");
+ return {client,checkpoint,controlnet};
+}
+/** The saved face views of the job's characters, drawn in the comic style and kept in the face library. */
+async function kritaFaces(context:DriverContext){
+ const o=(await readIntegrationSettings()).krita.options||{};const p=context.step.params||{};
+ const mode:ComicMode=p.layout==="manga"?"manga":"manhwa";
+ const engine=await comicEngine(context,p,o);if(!engine)return;
+ const {client,checkpoint}=engine;const q=redrawQuality(context.job.plan.quality);const made:string[]=[];
+ for(const c of (Array.isArray(p.characters)?p.characters:[]) as {characterId?:string;name?:string;tags?:string}[]){
+  const dir=faceDir(String(c.characterId||""));
+  for(const [name,view] of [["front","facing viewer, straight-on"],["three-quarter","three-quarter view"],["side","from side, profile"]] as const){
+   if(await context.isCancelled())throw new Error("Cancelled.");
+   const src=path.join(dir,name+".png");if(!await exists(src))continue;
+   const size=await pngSize(src);const ws=workingSize(size.width,size.height,q.longSide);const tag="bt-face-"+String(c.characterId).slice(0,8)+"-"+name;
+   const prompt=panelPrompt(mode,{shot:"close",heads:[{name:"x"}]},{x:c.tags||""},view+", simple background, character reference, "+String(o.redrawPrompt||""));
+   const id=await client.queue(redrawWorkflow({checkpoint,controlnet:null,colourImage:await client.upload(src,tag+".png"),linesImage:null,positive:prompt.positive,negative:prompt.negative,
+    width:ws.width,height:ws.height,outWidth:size.width,outHeight:size.height,seed:characterSeed(String(c.name||"")),steps:q.steps,cfg:6.5,denoise:Number(p.strength)||0.5,lineStrength:0,prefix:tag}));
+   const images=await client.wait(id,{timeoutMs:45*60*1000,isCancelled:()=>context.isCancelled()});
+   const dest=path.join(dir,"drawn-"+name+".png");await client.download(images[images.length-1],dest);made.push(dest);
+  }
+  await context.log("Drew the face of "+(c.name||"a character")+" and saved it in "+dir+".");
+ }
+ if(!made.length)throw new Error("krita.faces found no saved faces: run character.build first.");
+ await context.addOutputs("faces",made);
 }
 /**
  * Manga/manhwa: redraw every panel with the AI engine of Krita (the local ComfyUI server of the
@@ -320,14 +361,9 @@ async function kritaRedraw(context:DriverContext){
  const doc=await readJson<{panels:JobPanel[]}>(manifest);
  if(!doc.panels.length)throw new Error("krita.redraw: the job has no panels.");
  const mode:ComicMode=p.layout==="manhwa"||(!p.layout&&context.job.plan.mode==="manhwa")?"manhwa":"manga";
- const client=new ComfyClient(String(p.comfyUrl||o.comfyUrl||"http://127.0.0.1:8188"));
- await client.ping();
- const checkpoint=pickModel(await client.options("CheckpointLoaderSimple","ckpt_name"),String(p.checkpoint||o.redrawCheckpoint||"")||undefined,
-  ["anime","manhwa","manga","webtoon","anything","counterfeit","meina","illustrious","dreamshaper"]);
- if(!checkpoint)throw new Error("ComfyUI has no checkpoint installed. In Krita: AI Image Generation docker → Configure → Styles, or put a .safetensors model in ComfyUI/models/checkpoints.");
- const controlnet=pickModel(compatibleControlNets(await client.options("ControlNetLoader","control_net_name"),checkpoint),
-  String(o.redrawControlNet||"")||undefined,["lineart","line_art","scribble","canny"]);
- if(!controlnet)await context.log("No line-art ControlNet installed for "+checkpoint+": panels are redrawn from the render only, without following Blender's lines.","warn");
+ const engine=await comicEngine(context,p,o);
+ if(!engine)return;
+ const {client,checkpoint,controlnet}=engine;
  const q=redrawQuality(context.job.plan.quality);
  const denoise=Math.min(0.9,Math.max(0.2,Number(p.strength||o.redrawStrength)||(mode==="manga"?0.62:0.58)));
  const cast:Record<string,string>={};
@@ -347,7 +383,7 @@ async function kritaRedraw(context:DriverContext){
   const linesName=controlnet&&base.lines&&await exists(base.lines)?await client.upload(base.lines,tag+"-lines.png"):null;
   const prompt=panelPrompt(mode,panel,cast,String(o.redrawPrompt||""));
   const wf=redrawWorkflow({checkpoint,controlnet,colourImage:colourName,linesImage:linesName,positive:prompt.positive,negative:prompt.negative,
-   width:ws.width,height:ws.height,outWidth:size.width,outHeight:size.height,seed:1000+panel.index,steps:q.steps,cfg:6.5,denoise,
+   width:ws.width,height:ws.height,outWidth:size.width,outHeight:size.height,seed:panelSeed(panel),steps:q.steps,cfg:6.5,denoise,
    lineStrength:0.85,prefix:tag});
   const started=Date.now();
   const id=await client.queue(wf);
@@ -374,7 +410,8 @@ async function kritaRedraw(context:DriverContext){
 }
 registerIntegrationDriver("krita",{async execute(context){
  if(context.step.action==="krita.redraw")return kritaRedraw(context);
+ if(context.step.action==="krita.faces")return kritaFaces(context);
  if(context.step.action==="krita.compose")return kritaCompose(context);
  if(context.step.action==="krita.cover")return kritaCover(context);
- throw new Error("Krita step has no supported action. Supported: krita.redraw, krita.compose, krita.cover.");
+ throw new Error("Krita step has no supported action. Supported: krita.faces, krita.redraw, krita.compose, krita.cover.");
 }});

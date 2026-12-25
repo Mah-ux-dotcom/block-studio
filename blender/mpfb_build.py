@@ -804,6 +804,17 @@ def build(spec: dict, output_dir: str, options: dict | None = None) -> dict:
             used = {"procedural": True, "tone": spec.get("skinTone", "medium")}
         st["details"] = used
 
+    present(report, spec, options, out, basemesh, rig, quality)
+
+    report["assets"] = added_assets
+    return finish()
+
+
+def present(report, spec, options, out, basemesh, rig, quality):
+    """Pose, light, photograph and export a finished character (also used by mould_build)."""
+    rig_name, pose_name = options.get("rig", "default"), options.get("pose", "relaxed")
+    renders = options.get("renders", ["full_body", "three_quarter", "portrait", "clay", "wireframe"])
+    exports = options.get("exports", ["blend", "glb", "fbx", "obj"])
     with Stage(report, "pose") as st:
         moves = POSES.get(pose_name)
         if moves is None:
@@ -835,9 +846,10 @@ def build(spec: dict, output_dir: str, options: dict | None = None) -> dict:
         q = set_quality(scene, quality)
         lo, hi = body_bounds(basemesh)
         height = max(hi.z - lo.z, 0.5)
-        add_light("BT_Key", "AREA", (-1.6, -2.4, height * 1.3), 450 * height, size=2.0)
-        add_light("BT_Fill", "AREA", (2.0, -2.0, height * 0.8), 150 * height, size=3.0)
-        add_light("BT_Rim", "AREA", (0.6, 2.5, height * 1.4), 300 * height, size=1.5)
+        power = height * options.get("light", 1.0)
+        add_light("BT_Key", "AREA", (-1.6, -2.4, height * 1.3), 450 * power, size=2.0)
+        add_light("BT_Fill", "AREA", (2.0, -2.0, height * 0.8), 150 * power, size=3.0)
+        add_light("BT_Rim", "AREA", (0.6, 2.5, height * 1.4), 300 * power, size=1.5)
         world = scene.world or bpy.data.worlds.new("BT_World")
         scene.world = world
         world.use_nodes = True
@@ -860,10 +872,14 @@ def build(spec: dict, output_dir: str, options: dict | None = None) -> dict:
             "full_body": ("BT_Cam_Full", center, dist, 0, center.z, 50),
             "three_quarter": ("BT_Cam_34", center, dist, 35, center.z + height * 0.05, 50),
             "portrait": ("BT_Cam_Portrait", head, height * 0.55, 15, head.z, 85),
+            # the face library: the same three views of every character
+            "face_front": ("BT_Cam_FaceFront", head, 1.0, 0, head.z, 95),
+            "face_34": ("BT_Cam_Face34", head, 1.0, 38, head.z, 95),
+            "face_side": ("BT_Cam_FaceSide", head, 1.0, 90, head.z, 95),
         }
         clay = flat_material("BT_Clay", (0.7, 0.7, 0.7))
         wire = wireframe_material()
-        views = {"full_body": None, "three_quarter": None, "portrait": None, "clay": clay, "wireframe": wire}
+        views = {"full_body": None, "three_quarter": None, "portrait": None, "face_front": None, "face_34": None, "face_side": None, "clay": clay, "wireframe": wire}
         for view in renders:
             if view not in views:
                 st["missing"].append("unknown render view " + view)
@@ -911,6 +927,3 @@ def build(spec: dict, output_dir: str, options: dict | None = None) -> dict:
             except Exception as exc:  # one failed format must not hide the others
                 st["missing"].append(f"{fmt}: {type(exc).__name__}: {exc}")
         st["details"] = {"objects": [o.name for o in objs]}
-
-    report["assets"] = added_assets
-    return finish()

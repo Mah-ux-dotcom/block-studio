@@ -67,7 +67,7 @@ test("manga mode: shots carry their lines, then Blender pages, Krita and Clip St
 
 test("with AI redraw on, panels are redrawn in Krita before the pages, with each character's tags",()=>{
  const r=direct({prompt:PROMPT,mode:"manhwa",allowed:["blender","ffmpeg","krita","clipStudioPaint"],saved:[],built:new Set(),redraw:true});
- assert.deepEqual(r.steps.map(s=>s.action),["character.build","character.build","scene.render","scene.render","krita.redraw","pages.compose","krita.compose","handoff.prepare","publish.export"]);
+ assert.deepEqual(r.steps.map(s=>s.action),["character.build","character.build","scene.render","scene.render","krita.faces","krita.redraw","pages.compose","krita.compose","handoff.prepare","publish.export"]);
  const chars=(r.steps[4].params as {characters:{name:string;tags:string}[]}).characters;
  assert.match(chars.find(c=>c.name==="Mara")!.tags,/1girl, red long hair/);
  assert.equal(direct({prompt:PROMPT,mode:"manhwa",allowed:["blender","ffmpeg","clipStudioPaint"],saved:[],built:new Set(),redraw:true}).steps.some(s=>s.action==="krita.redraw"),false);
@@ -105,4 +105,12 @@ test("animation mode: characters, voices, the fight and the finished video",()=>
  assert.deepEqual([q.style,q.fight],["realistic",undefined]);
  assert.equal(filmStyle("a semi-realistic duel"),"semi");
  assert.equal(fightWinner("Kai is knocked out",["Kai","Ren"]),"Ren");
+});
+test("the whole description reaches the character, not only its first words",()=>{
+ const intros=findCharacterIntros('Jin is a tall man with a slim face, narrow golden eyes and slicked-back black hair, wearing a navy coat. Ada is a woman with a cold stare. She has a long blonde ponytail. She wears a school uniform. Jin looks at her. They meet in the street.\nJin: "Hi."');
+ assert.equal(intros[0].description,"a tall man with a slim face, narrow golden eyes and slicked-back black hair, wearing a navy coat");
+ assert.equal(intros[1].description,"a woman with a cold stare. She has a long blonde ponytail. She wears a school uniform");
+ assert.equal(findCharacterIntros("Kai, a tall man faces Ren in the gym")[0].description,"a tall man");
+ const r=direct({prompt:'Ada is a woman. She wears a school uniform. She waits in the street.',mode:"manhwa",allowed:["blender"],saved:[],built:new Set()});
+ assert.deepEqual(r.scenes.map(s=>s.preset),["street"]);
 });

@@ -12,8 +12,8 @@ The next morning, I heard a knock.
 It was Sam, and he was holding Biscuit in his arms.
 I hugged him, and I never let go.`;
 const FPS:Record<string,number>={draft:12,standard:24,high:24,maximum:30};
-// seconds per frame measured with Blender's Cycles on a 4-core PC without a graphics card
-const SPEED:Record<string,number>={draft:0.9,standard:2.2,high:3.8,maximum:9};
+// seconds per frame measured with Blender's Cycles on a 4-core PC without a graphics card (maximum: estimated from the others)
+const SPEED:Record<string,number>={draft:2,standard:3.9,high:8,maximum:25};
 const QUALITIES=[["draft","Draft: fast and blurry, to check the story"],["standard","Standard"],["high","High: sharper, slower"],["maximum","Maximum: slowest"]];
 interface Job{id:string;status:string;progress:number;error?:string;logs:{at:string;level:string;message:string}[];outputs?:Record<string,string[]>}
 const small="rounded border border-ink-600 bg-ink-950 p-1.5 text-xs text-mist-100";

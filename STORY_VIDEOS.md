@@ -31,6 +31,7 @@ Background music is off unless you tick it, so you can add a TikTok sound yourse
 
 ## Writing stories it understands
 - Name people, and say the place: *in the woods*, *in the kitchen*, *at school*, *in the park*.
+- Chases work: *The dog ran out the door, and Sam ran after him* becomes two pictures, the dog bolting first and Sam behind. *Zoe chased Leo* puts Leo in front.
 - One action per sentence: ran, walked, cried, laughed, hugged, waved, jumped, slept, shouted, pointed.
 - Say the weather and time once; they stay until you change them: *That night there was a storm.*
 

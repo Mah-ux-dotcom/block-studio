@@ -5,14 +5,14 @@ This turns lines plus their voice timing into camera shots, and picks the framin
 """
 from __future__ import annotations
 
-PLACES = ("town", "home", "woods", "bedroom", "living_room", "kitchen", "classroom", "hallway", "park", "shop", "cafe", "office", "rooftop", "tower", "belfry", "wall")
-INDOOR = ("bedroom", "living_room", "kitchen", "classroom", "hallway", "shop", "cafe", "office")
+PLACES = ("town", "home", "woods", "bedroom", "living_room", "kitchen", "classroom", "hallway", "park", "shop", "cafe", "office", "rooftop", "tower", "belfry", "wall", "portraits", "lab", "ward", "radio")
+INDOOR = ("portraits", "lab", "ward", "radio", "bedroom", "living_room", "kitchen", "classroom", "hallway", "shop", "cafe", "office")
 TIMES = ("day", "sunset", "night", "storm", "snow", "fog", "eerie")
-ACTIONS = ("place", "stand", "talk", "walk", "run", "wave", "cheer", "laugh", "sad", "cry", "scared", "angry", "point", "look_up", "hug", "sleep", "jump", "kneel", "hold", "zombie", "ring", "cut")
+ACTIONS = ("place", "stand", "talk", "walk", "run", "wave", "cheer", "laugh", "sad", "cry", "scared", "angry", "point", "look_up", "hug", "sleep", "jump", "kneel", "hold", "zombie", "ring", "cut", "eat", "push", "give", "sit", "tie")
 MOODS = ("smile", "grin", "look", "laugh", "sleep", "peace", "sad", "worried", "cry", "shock", "angry", "zombie")
-PROPS = ("ball", "gift", "letter", "phone", "book", "cake", "key", "photo", "spoon", "scissors")
-FRAMINGS = ("close", "medium", "wide", "low", "side", "feet")
-VARIANTS = ("zombie", "muddy", "headphones")  # "Mina:zombie" is Mina, turned
+PROPS = ("ball", "gift", "letter", "phone", "book", "cake", "key", "photo", "spoon", "scissors", "jaw", "fingers", "test0", "test100", "test91", "testF", "note", "contract", "lunchbox", "syringe", "cup", "vials", "walkie", "sample", "chair", "board")
+FRAMINGS = ("close", "medium", "wide", "low", "side", "feet", "item")
+VARIANTS = ("zombie", "muddy", "headphones", "suit", "grey", "bitten")  # "Leo:zombie" is Leo, turned
 
 MAX_SHOT = 3.4  # a longer line is cut into two framings, so the picture changes every few seconds
 TAIL = 2.6      # picture after the last word
@@ -24,7 +24,7 @@ SUITS = {
     "angry": ("close", "low", "medium"), "laugh": ("medium", "close"), "sleep": ("medium", "close"),
     "cheer": ("low", "medium", "wide"), "jump": ("low", "wide"), "look_up": ("low", "medium"),
     "hug": ("medium", "side"), "wave": ("medium", "low"), "hold": ("medium", "close"), "kneel": ("medium", "wide"),
-    "zombie": ("low", "medium", "close"), "ring": ("medium", "low"), "cut": ("medium", "close"),
+    "zombie": ("low", "medium", "close"), "ring": ("medium", "low"), "cut": ("medium", "close"), "eat": ("medium", "close"), "push": ("medium", "side"), "give": ("medium",), "sit": ("medium", "close"), "tie": ("medium",),
     "point": ("medium", "low"), "stand": ("medium", "close", "low"), "place": ("wide", "medium"),
 }
 
@@ -54,7 +54,7 @@ def clean(story):
             "mood": raw.get("mood") if raw.get("mood") in MOODS else "look",
             "prop": raw.get("prop") if raw.get("prop") in PROPS else None,
             "glow": bool(raw.get("glow")), "memory": bool(raw.get("memory")),
-            "behind": [n for n in raw.get("behind") or [] if n in names and n not in who][:3], "crowd": bool(raw.get("crowd")), "drop": bool(raw.get("drop")),
+            "behind": [n for n in raw.get("behind") or [] if n in names and n not in who][:3], "crowd": "people" if raw.get("crowd") == "people" else bool(raw.get("crowd")), "drive": bool(raw.get("drive")), "drop": bool(raw.get("drop")),
             "framing": raw.get("framing") if raw.get("framing") in FRAMINGS else None, "view": int(raw.get("view") or 0), "sound": str(raw.get("sound") or ""),
         })
     if not lines:
@@ -75,7 +75,11 @@ def plan_shots(lines, cues, tail=TAIL, max_shot=MAX_SHOT):
         if shots:
             shots[-1]["end"] = start
         spoken = cues[i]["end"] - start
-        parts = 1 if spoken <= max_shot else min(3, 1 + int(spoken // max_shot))
+        if line["action"] == "run":  # a chase is cut faster
+            max_shot_here = min(max_shot, 1.7)
+        else:
+            max_shot_here = max_shot
+        parts = 1 if spoken <= max_shot_here else min(3, 1 + int(spoken // max_shot_here))
         if line["action"] == "place":
             parts = min(parts, 2)
         for k in range(parts):

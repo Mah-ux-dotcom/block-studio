@@ -3,26 +3,26 @@
  * Pure and client-safe: the Story video page runs it as you type, and every choice can be changed there.
  * It works from words, not understanding, so the result is a first draft for the user to correct.
  */
-export const PLACES = { town: "Street", home: "In front of the house", woods: "Woods", bedroom: "Bedroom", living_room: "Living room", kitchen: "Kitchen", classroom: "Classroom", hallway: "School hallway", park: "Park", shop: "Shop", cafe: "Café", office: "Office", rooftop: "Rooftop", tower: "Bell tower", belfry: "Inside the bell tower", wall: "Town wall and the horde" } as const;
+export const PLACES = { town: "Street", home: "In front of the house", woods: "Woods", bedroom: "Bedroom", living_room: "Living room", kitchen: "Kitchen", classroom: "Classroom", hallway: "School hallway", park: "Park", shop: "Shop", cafe: "Café", office: "Office", rooftop: "Rooftop", tower: "Bell tower", belfry: "Inside the bell tower", wall: "Town wall and the horde", portraits: "Principal's office", lab: "Laboratory", ward: "Hospital ward", radio: "Radio station" } as const;
 export const TIMES = { day: "Day", sunset: "Sunset", night: "Night", storm: "Storm", snow: "Snow", fog: "Fog", eerie: "Eerie green night" } as const;
-export const ACTIONS = { place: "Show the place", stand: "Stand", talk: "Talk", walk: "Walk", run: "Run", wave: "Wave", cheer: "Cheer", laugh: "Laugh", sad: "Look down, sad", cry: "Cry", scared: "Scared", angry: "Angry", point: "Point", look_up: "Look up", hug: "Hug", sleep: "Sleep", jump: "Jump", kneel: "Kneel", hold: "Hold something", zombie: "Zombie walk", ring: "Ring the bell", cut: "Cut the rope" } as const;
+export const ACTIONS = { place: "Show the place", stand: "Stand", talk: "Talk", walk: "Walk", run: "Run", wave: "Wave", cheer: "Cheer", laugh: "Laugh", sad: "Look down, sad", cry: "Cry", scared: "Scared", angry: "Angry", point: "Point", look_up: "Look up", hug: "Hug", sleep: "Sleep", jump: "Jump", kneel: "Kneel", hold: "Hold something", zombie: "Zombie walk", ring: "Ring the bell", cut: "Cut the rope", eat: "Eat what they hold", give: "Hand it over", push: "Push it away", sit: "Sit at a desk", tie: "Straighten the tie" } as const;
 export const MOODS = { smile: "Smile", grin: "Big smile", look: "Calm", laugh: "Laughing", sleep: "Asleep", peace: "Peaceful", sad: "Sad", worried: "Worried", cry: "Crying", shock: "Shocked", angry: "Angry", zombie: "Zombie" } as const;
-export const PROPS = { ball: "Ball", gift: "Gift", letter: "Letter", phone: "Phone", book: "Book", cake: "Cake", key: "Key", photo: "Photo", spoon: "Spoon", scissors: "Scissors" } as const;
+export const PROPS = { ball: "Ball", gift: "Gift", letter: "Letter", phone: "Phone", book: "Book", cake: "Cake", key: "Key", photo: "Photo", spoon: "Spoon", scissors: "Scissors", jaw: "Zombie jaw", fingers: "Zombie fingers", test0: "Test: 0", testF: "Test: F", test91: "Test: 91", test100: "Test: 100", note: "Note: Ask her for help", contract: "Contract", lunchbox: "Lunchbox", syringe: "Needle", cup: "Cup of water", vials: "Tray of medicine", sample: "Blood sample", walkie: "Radio", chair: "Chair", board: "Blackboard" } as const;
 export const HAIR = { short: "Short", curly: "Curly", spiky: "Spiky", long: "Long", ponytail: "Ponytail", bob: "Bob", bun: "Buns", afro: "Afro", buzz: "Buzz cut", bald: "Bald" } as const;
 export const AGES = { kid: "Kid", teen: "Teen", adult: "Adult" } as const;
-export const EXTRAS = { none: "Nothing", cap: "Cap", bow: "Bow", headphones: "Headphones", officer: "Police cap", moustache: "Moustache" } as const;
-export const FRAMINGS = ["close", "medium", "wide", "low", "side", "feet"] as const;
-/** "Mina:zombie" in `who` is Mina, turned. */
-export const VARIANTS = ["zombie", "muddy", "headphones"] as const;
+export const EXTRAS = { none: "Nothing", cap: "Cap", bow: "Bow", headphones: "Headphones", officer: "Police cap", moustache: "Moustache", glasses: "Glasses", goggles: "Goggles", helmet: "Helmet", clown: "Red nose" } as const;
+export const FRAMINGS = ["close", "medium", "wide", "low", "side", "feet", "item"] as const;
+/** "Leo:zombie" in `who` is Leo, turned. */
+export const VARIANTS = ["zombie", "muddy", "headphones", "suit", "grey", "bitten"] as const;
 export const baseName = (n: string) => { const k = n.lastIndexOf(":"); return k > 0 && (VARIANTS as readonly string[]).includes(n.slice(k + 1)) ? n.slice(0, k) : n; };
 
 export type Place = keyof typeof PLACES; export type Time = keyof typeof TIMES; export type Action = keyof typeof ACTIONS;
 export type Mood = keyof typeof MOODS; export type Prop = keyof typeof PROPS;
-export interface StoryCharacter { name: string; age: keyof typeof AGES; skin: string; hair: keyof typeof HAIR; hairColour: string; top: string; bottom: string; extra: keyof typeof EXTRAS }
+export interface StoryCharacter { name: string; age: keyof typeof AGES; skin: string; hair: keyof typeof HAIR; hairColour: string; top: string; bottom: string; extra: keyof typeof EXTRAS; /** wears a tie; is the framed picture in the principal's office */ tie?: boolean; portrait?: boolean }
 export interface StoryPet { name: string; fur: string; collar: string }
 export interface StoryLine { text: string; who: string[]; pet: boolean; place: Place; time: Time; action: Action; mood: Mood; prop: Prop | null; glow: boolean; memory: boolean;
  /** optional extras, used by hand-made storyboards */
- behind?: string[]; crowd?: boolean; drop?: boolean; framing?: typeof FRAMINGS[number]; view?: number; sound?: string; pause?: number }
+ behind?: string[]; crowd?: boolean | "people"; drive?: boolean; drop?: boolean; framing?: typeof FRAMINGS[number]; view?: number; sound?: string; pause?: number }
 export interface Story { cast: StoryCharacter[]; pet: StoryPet | null; lines: StoryLine[] }
 
 export const MAX_LINES = 80, MAX_CAST = 12, MAX_LINE = 220;
@@ -142,6 +142,13 @@ const PROP_RULES: [RegExp, Prop][] = [[/\b(gift|present)\b/i, "gift"], [/\b(lett
 const GLOW = /\b(magic(?:al)?|glow(?:s|ed|ing)?|angel|ghost|shining|shone|miracle|golden light|wish(?:es)?)\b/i;
 const MEMORY = /\b(years ago|used to|i remember|remembered when|when (?:i|he|she|we) (?:was|were) (?:little|young|a kid|kids))\b/i;
 
+const RAN = "(?:ran|run|runs|chas(?:e|es|ed)|rush(?:es|ed)|rac(?:es|ed)|sprint(?:s|ed)|bolt(?:s|ed)|dash(?:es|ed))";
+/** "The dog ran out, and Sam ran after him": two runners at two moments, so two pictures. */
+export function splitChase(line: string): string[] {
+ const m = new RegExp("^(.*\\b" + RAN + "\\b.*?,)\\s+((?:and|so|but|then)\\b.*\\b(?:" + RAN + " after|chas(?:e|es|ed)|followed)\\b.*)$", "i").exec(line);
+ return m && !/"/.test(line) ? [m[1], m[2]] : [line];
+}
+
 /** The whole storyboard: who, where, when, doing what, for every sentence. */
 export function planStory(text: string, known?: { cast: StoryCharacter[]; pet: StoryPet | null }): Story {
  const { cast, pet } = known || findCast(text);
@@ -150,7 +157,7 @@ export function planStory(text: string, known?: { cast: StoryCharacter[]; pet: S
  const alias = new Map<string, string>();
  for (const [w] of Object.entries(ROLES)) { const m = new RegExp("\\b" + w + ",?\\s+([A-Z][a-z]+)\\b").exec(text); if (m && cast.some(c => c.name === m[1])) alias.set(w, m[1]); }
  let place: Place = "town", time: Time = "day", last: string[] = [], lastPet = false;
- const lines = splitStory(text).map((raw, i): StoryLine => {
+ const lines = splitStory(text).flatMap(splitChase).map((raw, i): StoryLine => {
   const script = /^([A-Z][\w ]{0,20}):\s*(.+)$/.exec(raw); // "Leo: Where are you?"
   const speaker = script && cast.find(c => c.name.toLowerCase() === script[1].trim().toLowerCase())?.name;
   const s = speaker ? script![2] : raw;
@@ -165,7 +172,7 @@ export function planStory(text: string, known?: { cast: StoryCharacter[]; pet: S
   let who = named;
   if (/\b(he|she|him|her|his)\b/i.test(s) && !named.some(n => n !== "Me") && others.length) who = /^\W*(?:I|we)\b/i.test(s) ? [...named, others[0]] : [others[0], ...named];
   else if (/\b(they|them|we|us)\b/i.test(s) && others.length) who = [...named, ...others];
-  const petHere = !!pet && (new RegExp("\\b(?:" + escapeRe(pet.name) + "|dog|puppy|pup|cat|kitten|kitty)\\b", "i").test(s) || (lastPet && /\b(it|they|them|both|together)\b/i.test(s)));
+  const petHere = !!pet && (new RegExp("\\b(?:" + escapeRe(pet.name) + "|dog|puppy|pup|cat|kitten|kitty)\\b", "i").test(s) || (lastPet && (/\b(it|they|them|both|together)\b/i.test(s) || new RegExp("\\b(?:" + RAN + " after|chas(?:e|es|ed)|followed)\\s+(?:him|her)\\b", "i").test(s))));
   let hit: [Action, Mood | null] | null = null;
   for (const [re, a, m] of ACTION_RULES) if (re.test(s)) { hit = [a, m]; break; }
   if (/"/.test(s) || speaker) hit = hit && ["cry", "angry", "scared", "laugh"].includes(hit[0]) ? hit : ["talk", null];
@@ -177,12 +184,22 @@ export function planStory(text: string, known?: { cast: StoryCharacter[]; pet: S
   if (action === "sleep") place = first(PLACE_RULES, s) ?? "bedroom";
   if (!who.length && !petHere) action = "place";
   const mood: Mood = hit?.[1] ?? first(MOOD_RULES, s) ?? (action === "sad" ? "sad" : action === "hug" ? "peace" : action === "wave" || action === "cheer" ? "smile" : time === "storm" || time === "fog" ? "worried" : "look");
-  if (who.length) last = who; lastPet = petHere;
+  // carried, not standing next to them
+  if (petHere && who.length && !/"/.test(s) && /\b(hold(?:s|ing)?|held|carr(?:y|ies|ied|ying)|in (?:his|her|my|their) arms)\b/i.test(s)) { action = "hold"; who = who.slice(0, 1); }
+  // who runs from whom: the one who is chased is in front
+  let behind: string[] = [];
+  const chase = action === "run" ? /\b(?:(was|were|got|being)\s+)?(?:chas(?:es?|ed|ing)|ran after|runs? after|running after)\b/i.exec(s) : null;
+  if (chase && who.length > 1) {
+   const at = (n: string) => { const m = new RegExp("\\b(?:" + (n === "Me" ? "I|me|we|us" : [escapeRe(n), ...roleOf(n)].join("|")) + ")\\b", n === "Me" ? "" : "i").exec(s); return m ? m.index : -1; };
+   const before = who.filter(n => at(n) >= 0 && at(n) < chase.index), after = who.filter(n => !before.includes(n));
+   if (before.length && after.length) { who = chase[1] ? before : after; behind = chase[1] ? after : before; }
+  }
+  if (who.length) last = [...who, ...behind]; lastPet = petHere;
   if (ZOMBIE.test(s) && !/"/.test(s)) { // the people in this line are shown as zombies, with more of them behind
    const turned = (who.length ? who : cast.map(c => c.name)).filter(n => n !== "Me").slice(0, 3).map(n => n + ":zombie");
    return { text: s, who: turned, pet: petHere, place, time: time === "day" ? "sunset" : time, action: turned.length ? "zombie" : "place", mood: "zombie", prop: null, glow: false, memory: false, crowd: true, sound: "groan:2" };
   }
-  return { text: s, who: who.slice(0, 3), pet: petHere, place, time, action, mood, prop: prop && who.length ? prop : null, glow: GLOW.test(s), memory: MEMORY.test(s) };
+  return { text: s, who: who.slice(0, 3), pet: petHere, place, time, action, mood, prop: prop && who.length ? prop : null, glow: GLOW.test(s), memory: MEMORY.test(s), ...(behind.length ? { behind } : {}) };
  });
  return { cast, pet, lines: lines.slice(0, MAX_LINES) };
 }
@@ -194,7 +211,7 @@ export function cleanStory(raw: unknown): Story {
  const colour = (v: unknown, f: string) => typeof v === "string" && /^#[0-9a-f]{6}$/i.test(v) ? v : f;
  const cast = (Array.isArray(o.cast) ? o.cast : []).slice(0, MAX_CAST).map((c: Record<string, unknown>, i) => {
   const d = newCharacter(String(c?.name ?? "").trim().slice(0, 30), i);
-  return { name: d.name, age: pick(AGES, c?.age, "kid"), hair: pick(HAIR, c?.hair, d.hair), extra: pick(EXTRAS, c?.extra, "none"), skin: colour(c?.skin, d.skin), hairColour: colour(c?.hairColour, d.hairColour), top: colour(c?.top, d.top), bottom: colour(c?.bottom, d.bottom) } as StoryCharacter;
+  return { name: d.name, age: pick(AGES, c?.age, "kid"), hair: pick(HAIR, c?.hair, d.hair), extra: pick(EXTRAS, c?.extra, "none"), skin: colour(c?.skin, d.skin), hairColour: colour(c?.hairColour, d.hairColour), top: colour(c?.top, d.top), bottom: colour(c?.bottom, d.bottom), ...(c?.tie === true ? { tie: true } : {}), ...(c?.portrait === true ? { portrait: true } : {}) } as StoryCharacter;
  });
  if (cast.some(c => !c.name)) throw new Error("Every character needs a name.");
  if (new Set(cast.map(c => c.name)).size !== cast.length) throw new Error("Two characters have the same name.");
@@ -211,7 +228,8 @@ export function cleanStory(raw: unknown): Story {
   const extra: Partial<StoryLine> = {};
   const behind = [...new Set((Array.isArray(l.behind) ? l.behind : []).map(String))].filter(n => cast.some(c => c.name === baseName(n)) && !who.includes(n)).slice(0, 3);
   if (behind.length) extra.behind = behind;
-  if (l.crowd === true) extra.crowd = true;
+  if (l.crowd === true || l.crowd === "people") extra.crowd = l.crowd;
+  if (l.drive === true) extra.drive = true;
   if (l.drop === true) extra.drop = true;
   if ((FRAMINGS as readonly unknown[]).includes(l.framing)) extra.framing = l.framing as StoryLine["framing"];
   if (Number.isInteger(l.view) && (l.view as number) > 0 && (l.view as number) < 10) extra.view = l.view as number;

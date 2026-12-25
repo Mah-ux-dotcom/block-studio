@@ -67,9 +67,10 @@ def light(name, kind, size=0.1):
 
 
 class World:
-    def __init__(self, K: Look, places, seed=11):
+    def __init__(self, K: Look, places, seed=11, star=None):
+        self.star, self.reels, self.curtains, self.cures, self.bars, self.doorway = star, [], [], [], [], []
         self.K, self.rng, self.shown, self.lit, self.grass_now = K, random.Random(seed), None, None, None
-        self.sets, self.places, self.halos, self.blocking, self.horde = {}, {}, [], {}, []
+        self.sets, self.places, self.halos, self.blocking, self.horde, self.folk = {}, {}, [], {}, [], []
         self.grass = K.flat((0.24, 0.58, 0.18), 0.95, "noise", 1.2, 0.35)
         self._sky()
         wanted = {"town" if p == "home" else p for p in places}
@@ -104,6 +105,7 @@ class World:
         trims = [(0.16, 0.36, 0.62), (0.75, 0.16, 0.18), (0.15, 0.45, 0.35), (0.92, 0.92, 0.9)]
         doors = [(0.15, 0.30, 0.85), (0.8, 0.15, 0.15), (0.10, 0.50, 0.42), (0.95, 0.65, 0.12)]
         shift = rng.randrange(7)  # another story, another street
+        self.door_colour = doors[(1 + shift) % 4]
         for k in range(-3, 7):
             house(K, f"HouseR{k}", (11.8, k * 12, 0), -90, walls[(k * 3 + 1 + shift) % 7], trims[(k + shift) % 4], doors[(k + 1 + shift) % 4], (0.55, 0.22, 0.18) if k % 2 else (0.28, 0.30, 0.38), rng)
             house(K, f"HouseL{k}", (-11.8, k * 12, 0), 90, walls[(k * 2 + 5 + shift) % 7], trims[(k + 2) % 4], doors[k % 4], (0.55, 0.24, 0.18) if k % 2 else (0.25, 0.28, 0.36), rng)
@@ -130,6 +132,9 @@ class World:
             h.location = (x, y, 4.45)
             self.halos.append(h)
         self.places["town"] = Place((3.8, -4.6, 0.12), 0, 9, 14, -1, [((-1.5, -27, 15), (-0.3, -20, 13.5), (0.8, 22, 0.5), 30), ((1.4, -13, 1.7), (1.9, -11.4, 1.9), (4.8, 2, 3.0), 28)])
+        q, red = Parts(), self.K.flat(self.door_colour, 0.3)  # the front door of that house, standing open
+        q.box((8.64, 1.4, 1.5), (0.06, 1.2, 2.3), self.K.glow("Doorway", (1.0, 0.62, 0.28), 0.9)).box((8.08, 2.0, 1.5), (1.15, 0.08, 2.3), red, bevel=0.02).ball((7.62, 1.92, 1.45), 0.06, self.K.flat((1, 0.8, 0.2), 0.2), sub=2)
+        self.doorway.append(q.build("Doorway"))
         self.places["home"] = Place((6.5, 1.4, 0.12), -90, 5.6, 2.4, 0, [((-3.6, -3.4, 1.8), (-2.6, -2.6, 1.9), (9.2, 0.4, 3.3), 27), ((2.6, 3.6, 1.4), (3.3, 3.0, 1.45), (8.8, 1.2, 1.8), 30)])
 
     def _woods(self):
@@ -159,27 +164,38 @@ class World:
         self.stars.visible_shadow = self.stars.visible_diffuse = self.stars.visible_glossy = False
         self.stars.hide_render = True
 
+    def make_people(self, count):
+        """Bystanders, built like the horde."""
+        skins = ((0.95, 0.78, 0.62), (0.48, 0.30, 0.20), (0.78, 0.55, 0.38), (0.90, 0.68, 0.50), (0.35, 0.22, 0.15), (0.98, 0.84, 0.72))
+        shirts = ((0.85, 0.25, 0.2), (0.2, 0.45, 0.8), (0.95, 0.75, 0.2), (0.3, 0.6, 0.35), (0.6, 0.35, 0.7), (0.9, 0.9, 0.88))
+        legs = ((0.2, 0.25, 0.4), (0.3, 0.2, 0.15), (0.25, 0.25, 0.28))
+        self.folk = self._pool([zombie_parts(self.K, shirts[i], legs[i % 3], skins[i]) for i in range(6)], count)
+
     def make_horde(self, count):
         """Crowd of simple zombies; they share their meshes, so hundreds cost little."""
-        kinds = [zombie_parts(self.K, a, b) for a, b in (((0.30, 0.34, 0.45), (0.22, 0.20, 0.22)), ((0.48, 0.24, 0.22), (0.20, 0.24, 0.32)), ((0.42, 0.40, 0.30), (0.26, 0.20, 0.16)), ((0.28, 0.42, 0.42), (0.18, 0.18, 0.22)))]
-        r = random.Random(21)
-        while len(self.horde) < count:
-            body, head = (link(bpy.data.objects.new(o.name, o.data)) for o in kinds[len(self.horde) % 4])
+        self.horde += self._pool([zombie_parts(self.K, a, b) for a, b in (((0.30, 0.34, 0.45), (0.22, 0.20, 0.22)), ((0.48, 0.24, 0.22), (0.20, 0.24, 0.32)), ((0.42, 0.40, 0.30), (0.26, 0.20, 0.16)), ((0.28, 0.42, 0.42), (0.18, 0.18, 0.22)))], count - len(self.horde))
+
+    @staticmethod
+    def _pool(kinds, count):
+        out, r = [], random.Random(21)
+        while len(out) < count:
+            body, head = (link(bpy.data.objects.new(o.name, o.data)) for o in kinds[len(out) % len(kinds)])
             head.parent, head.location = body, (0, 0, 1.28)
             k = r.uniform(0.92, 1.12)
             body.scale = (k, k, k * r.uniform(0.95, 1.06))
             body.hide_render = head.hide_render = True
-            self.horde.append((body, head, r.random()))
+            out.append((body, head, r.random()))
+        return out
 
-    def crowd(self, spots, t, lift, step=0.0):
+    def crowd(self, spots, t, lift, who=None):
         """spots: [(x, y, z, heading)]; lift 0 = heads hanging, 1 = heads up and staring."""
-        for (body, head, luck), (x, y, z, turn) in zip(self.horde, spots):
+        for (body, head, luck), (x, y, z, turn) in zip(who or self.horde, spots):
             body.location = (x, y, z + 0.02 * abs(math.sin(t * 3 + luck * 9)))
             body.rotation_euler = (math.radians(4 + 3 * math.sin(t * 1.3 + luck * 7)), math.radians(4 * math.sin(t * 2.1 + luck * 20)), math.radians(turn + 14 * (luck - 0.5)))
             up = max(0.0, min(1.0, lift * 1.7 - luck * 0.7))
             head.rotation_euler = (math.radians(38 - 50 * up), math.radians((luck - 0.5) * 34), 0)
             hide(body, False), hide(head, False)
-        for body, head, _ in self.horde[len(spots):]:
+        for body, head, _ in (who or self.horde)[len(spots):]:
             hide(body, True), hide(head, True)
 
     def _skyline(self, y0, y1, base, seed):
@@ -235,7 +251,7 @@ class World:
         for _ in range(40):
             pine(K, t, rng.uniform(-50, 50), rng.uniform(34, 70), rng.uniform(1.5, 2.8))
         t.build("Trees")
-        self.places["tower"] = Place((0, -1, 0.03), 0, 8, 12, 0, [((1.6, -11, 1.3), (1.1, -9.2, 1.5), (0, 9, 7.6), 25), ((0.7, -2.6, 7.4), (0.35, -0.6, 8.4), (0, 6.4, 9.2), 33)])
+        self.places["tower"] = Place((0, -1, 0.03), 0, 8, 14, 0, [((1.6, -11, 1.3), (1.1, -9.2, 1.5), (0, 9, 7.6), 25), ((0.7, -2.6, 7.4), (0.35, -0.6, 8.4), (0, 6.4, 9.2), 33)])
 
     def _belfry(self):
         K, p = self.K, Parts()
@@ -325,6 +341,166 @@ class World:
         """Where the horde stands: a wide field outside the gate, in untidy rows."""
         r = random.Random(33)
         return [(r.uniform(-1, 1) * (3.0 + row * 1.05) + r.uniform(-0.3, 0.3), 15.2 + row * 1.5 + r.uniform(-0.5, 0.5), 0.0, 0) for row in range(24) for _ in range(6 + row)][:300]
+
+    def _room(self, p, w, d, h, wall, floor, skirting=(0.9, 0.88, 0.84)):
+        """Three walls, floor and ceiling; the camera side is open. The back wall stands at y = d."""
+        K = self.K
+        p.box((0, d / 2 - 2.6, -0.1), (w, d + 5.2, 0.2), floor).box((0, d + 0.06, h / 2), (w + 0.2, 0.12, h), wall).box((0, d / 2 - 2.6, h + 0.06), (w, d + 5.2, 0.12), K.flat((0.82, 0.82, 0.84)))
+        for s in (-1, 1):
+            p.box((s * (w / 2 + 0.06), d / 2 - 2.6, h / 2), (0.12, d + 5.2, h), wall).box((s * (w / 2 - 0.02), d / 2 - 2.6, 0.08), (0.05, d + 5.2, 0.16), K.flat(skirting))
+        p.box((0, d - 0.02, 0.08), (w, 0.05, 0.16), K.flat(skirting))
+
+    def _lamp(self, name, at, watts, colour=(1.0, 0.86, 0.66)):
+        """Room lamp sized for this room (relight scales library lamps down, so allow for that)."""
+        o = light(name, "POINT", 0.3)
+        o.location, o.data.energy, o.data.color = at, watts, colour
+        return o
+
+    def _portraits(self):
+        """The principal's office: a wall of framed top students, each labelled TEACHER."""
+        K, r, p = self.K, random.Random(8), Parts()
+        dark, gold = K.flat((0.33, 0.20, 0.13), 0.5, "planks", 1.4), K.flat((0.85, 0.65, 0.25), 0.3)
+        self._room(p, 7.0, 2.6, 4.2, K.flat((0.20, 0.34, 0.30), 0.8), K.flat((0.36, 0.22, 0.14), 0.5, "planks", 1.2), (0.33, 0.20, 0.13))
+        p.box((0, 2.55, 0.55), (7, 0.08, 1.1), dark).box((0, 2.5, 1.12), (7, 0.12, 0.07), gold)
+        ink = K.flat((0.08, 0.06, 0.05), 0.6)
+        skins, hairs = ((0.95, 0.78, 0.62), (0.48, 0.30, 0.20), (0.78, 0.55, 0.38), (0.35, 0.22, 0.15)), ((0.1, 0.08, 0.07), (0.4, 0.2, 0.1), (0.8, 0.6, 0.25), (0.6, 0.2, 0.1))
+
+        def frame(x, z, k, skin, hair, shirt, back):
+            y = 2.5
+            p.box((x, y, z), (0.62 * k, 0.06, 0.78 * k), gold, bevel=0.012).box((x, y - 0.03, z + 0.05 * k), (0.52 * k, 0.03, 0.58 * k), K.flat(back))
+            p.box((x, y - 0.06, z - 0.13 * k), (0.34 * k, 0.05, 0.2 * k), K.flat(shirt), bevel=0.01).box((x, y - 0.075, z + 0.07 * k), (0.2 * k, 0.07, 0.2 * k), K.flat(skin), bevel=0.02)
+            p.box((x, y - 0.07, z + 0.18 * k), (0.23 * k, 0.09, 0.08 * k), K.flat(hair, 0.4), bevel=0.02)
+            for s in (-1, 1):
+                p.ball((x + s * 0.045 * k, y - 0.113, z + 0.085 * k), 0.014 * k, ink, (1, 0.4, 1.7), 2).box((x + s * 0.105 * k, y - 0.06, z + 0.09 * k), (0.03 * k, 0.09, 0.2 * k), K.flat(hair, 0.4))
+            p.box((x, y - 0.115, z + 0.02 * k), (0.06 * k, 0.006, 0.01 * k), ink)
+            p.box((x, y - 0.035, z - 0.31 * k), (0.46 * k, 0.03, 0.11 * k), K.flat((0.96, 0.90, 0.70), 0.5)).text("TEACHER", (x, y - 0.054, z - 0.312 * k), 0.095 * k, ink)
+        star = self.star or {}
+        for row in range(3):
+            for col in range(7):
+                if row == 1 and col == 3:
+                    frame(0, 2.32, 1.25, star.get("skin", skins[0]), star.get("hair", hairs[2]), star.get("top", (0.9, 0.4, 0.5)), (0.75, 0.88, 0.95))
+                    continue
+                shift = 0 if row != 1 else 0.10 * (1 if col > 3 else -1)
+                frame(-2.52 + col * 0.84 + shift, 3.42 - row * 1.08, 1.0, r.choice(skins), r.choice(hairs), (r.uniform(0.2, 0.9), r.uniform(0.2, 0.7), r.uniform(0.2, 0.8)), (0.62, 0.56, 0.44))
+        # the desk between him and whoever he called in
+        p.box((0, -0.35, 0.72), (1.9, 0.7, 0.07), dark, bevel=0.015).box((0, -0.25, 0.35), (1.7, 0.42, 0.7), dark).box((0, -0.70, 0.74), (1.92, 0.02, 0.05), gold)
+        p.build("Portraits")
+        cloth = K.flat((0.42, 0.07, 0.10), 0.85)
+        for s in (-1, 1):  # curtains hide the photographs until the story gets to them
+            q = Parts()
+            for k in range(15):
+                q.box((s * (0.12 + k * 0.245), 2.18 + 0.05 * (k % 2), 1.98), (0.27, 0.1, 3.9), cloth, bevel=0.03)
+            o = q.build("Curtain")
+            self.curtains.append((o, s))
+        self._lamp("OfficeLamp", (0, -0.9, 3.2), 260), self._lamp("OfficeWarm", (-2.4, -1.4, 1.6), 90, (1.0, 0.6, 0.3))
+        self.places["portraits"] = Place((0, 0.35, 0.0), 0, 4.6, 1.0, 0, [((0.4, -3.6, 1.7), (0.2, -2.5, 1.95), (0, 2.5, 2.3), 26), ((-2.5, 0.3, 2.25), (-1.75, 0.3, 2.28), (-1.9, 2.5, 2.25), 34), ((0.5, 0.0, 2.2), (0.05, 1.05, 2.3), (0, 2.5, 2.3), 42)])
+
+    def _lab(self):
+        K, r, p = self.K, random.Random(4), Parts()
+        white, steel = K.flat((0.88, 0.91, 0.93), 0.5), K.flat((0.55, 0.60, 0.66), 0.35)
+        self._room(p, 7.0, 2.8, 3.3, K.flat((0.62, 0.76, 0.78), 0.8), K.flat((0.70, 0.74, 0.76), 0.5, "brick", 0.6))
+        p.box((-1.9, 2.35, 0.45), (3.0, 0.8, 0.9), white, bevel=0.02).box((-1.9, 2.3, 0.93), (3.1, 0.95, 0.06), steel)
+        for i, (x, c) in enumerate(((-3.1, (0.3, 0.9, 0.5)), (-2.7, (0.3, 0.7, 1.0)), (-2.3, (1.0, 0.5, 0.8)), (-0.75, (1.0, 0.8, 0.3)))):
+            p.cyl((x, 2.3, 1.08), 0.13, 0.24, K.glow(f"Flask{i}", c, 1.3), r2=0.05).cyl((x, 2.3, 1.27), 0.045, 0.16, white)
+        p.box((-1.5, 2.3, 0.99), (0.3, 0.36, 0.07), steel).box((-1.5, 2.42, 1.2), (0.08, 0.08, 0.45), steel).cyl((-1.5, 2.22, 1.34), 0.055, 0.32, K.flat((0.15, 0.17, 0.2), 0.3), (28, 0, 0))
+        for z in (1.9, 2.4):
+            p.box((-1.9, 2.62, z), (2.9, 0.35, 0.05), steel)
+            for k in range(11):
+                p.cyl((-3.2 + k * 0.26, 2.62, z + 0.14), 0.07, 0.2, K.flat(r.choice(((0.85, 0.3, 0.25), (0.25, 0.5, 0.8), (0.95, 0.8, 0.3), (0.4, 0.7, 0.45), (0.92, 0.92, 0.9))), 0.4))
+        # the finished cure: a tall rack of glowing vials, right of the bench
+        glow = K.glow("Cure", (0.35, 1.0, 0.65), 1.7)
+        p.box((1.75, 2.62, 1.45), (2.9, 0.35, 2.9), K.flat((0.30, 0.36, 0.42), 0.5))
+        q = Parts()
+        for row in range(7):
+            p.box((1.75, 2.42, 0.26 + row * 0.40), (2.8, 0.2, 0.03), steel)
+            for k in range(20):
+                x = 0.44 + k * 0.138
+                q.cyl((x, 2.41, 0.40 + row * 0.40), 0.042, 0.2, glow, seg=10).cyl((x, 2.41, 0.52 + row * 0.40), 0.046, 0.05, white, seg=10)
+        p.build("Lab")
+        self.cures.append(q.build("Cures"))
+        self._lamp("LabLamp", (0, -0.2, 3.0), 330, (0.95, 0.98, 1.0))
+        self.places["lab"] = Place((-1.0, -0.1, 0.0), 0, 4.6, 1.0, 0, [((-0.6, -3.3, 1.6), (-0.9, -2.5, 1.6), (-1.6, 2.3, 1.3), 27), ((3.0, -0.3, 1.0), (1.2, -1.6, 1.6), (1.75, 2.5, 1.5), 27)])
+
+    def _ward(self):
+        K, p = self.K, Parts()
+        iron, sheet = K.flat((0.20, 0.23, 0.27), 0.35), K.flat((0.85, 0.89, 0.92), 0.9)
+        self._room(p, 6.0, 2.8, 3.1, K.flat((0.55, 0.66, 0.60), 0.9), K.flat((0.52, 0.56, 0.55), 0.7, "brick", 0.7))
+        p.box((-1.6, 1.75, 0.42), (1.2, 2.1, 0.14), sheet, bevel=0.04).box((-1.6, 2.45, 0.56), (0.8, 0.45, 0.16), K.flat((0.97, 0.97, 0.98)), bevel=0.06).box((-1.6, 2.76, 0.8), (1.25, 0.06, 0.9), iron)
+        for x in (-2.1, -1.1):
+            for y in (0.8, 2.7):
+                p.box((x, y, 0.18), (0.06, 0.06, 0.36), iron)
+        p.box((1.5, 2.72, 2.0), (1.2, 0.08, 0.8), K.glow("Window", (0.5, 0.6, 0.8), 0.5))
+        for k in range(5):
+            p.cyl((1.02 + k * 0.24, 2.66, 2.0), 0.022, 0.85, iron, seg=8)
+        p.box((2.3, 2.5, 0.4), (0.6, 0.5, 0.8), K.flat((0.75, 0.78, 0.8)), bevel=0.02)
+        p.build("Ward")
+        b = Parts()  # the bars between him and the camera, only up in the picture that shows him locked in
+        for x in [k * 0.36 + 0.18 for k in range(-8, 8)]:
+            b.cyl((x, -0.75, 1.5), 0.026, 3.0, iron, seg=10)
+        b.box((0, -0.75, 0.75), (5.8, 0.05, 0.07), iron).box((0, -0.75, 2.75), (5.8, 0.07, 0.1), iron)
+        self.bars.append(b.build("Bars"))
+        self._lamp("WardLamp", (0.3, 0.6, 2.8), 250, (0.85, 0.95, 1.0))
+        self.places["ward"] = Place((0, 0.6, 0.0), 0, 4.4, 0.6, 0, [((1.6, -3.0, 1.5), (1.2, -2.3, 1.5), (-0.4, 2, 1.0), 25)])
+
+    def _radio(self):
+        """A radio station nobody has visited for a year; the tape still turns."""
+        K, r, p = self.K, random.Random(3), Parts()
+        wood, black, steel = K.flat((0.36, 0.24, 0.16), 0.7, "planks", 1.5), K.flat((0.09, 0.09, 0.11), 0.4), K.flat((0.58, 0.60, 0.64), 0.35)
+        self._room(p, 5.6, 2.4, 3.0, K.flat((0.42, 0.36, 0.33), 0.95, "noise", 3, 0.3), wood)
+        p.box((0, 1.5, 0.78), (3.0, 1.1, 0.08), wood, bevel=0.01)
+        for s in (-1, 1):
+            p.box((s * 1.4, 1.5, 0.37), (0.1, 1.0, 0.74), wood)
+        # tape recorder
+        p.box((0.55, 1.6, 1.02), (1.15, 0.5, 0.42), steel, (0, 0, 0), bevel=0.03).box((0.55, 1.34, 0.9), (0.9, 0.02, 0.1), black)
+        for k in range(5):
+            p.box((0.2 + k * 0.17, 1.33, 0.9), (0.1, 0.03, 0.06), K.flat((0.85, 0.85, 0.82)))
+        p.ball((1.02, 1.33, 1.17), 0.028, K.glow("OnAir", (1.0, 0.12, 0.08), 5), sub=2)
+        # microphone
+        p.cyl((-0.45, 1.25, 0.84), 0.14, 0.05, black).cyl((-0.45, 1.25, 1.0), 0.018, 0.34, steel).cyl((-0.45, 1.2, 1.25), 0.085, 0.24, steel, (12, 0, 0)).ball((-0.45, 1.175, 1.37), 0.09, black, sub=3).ball((-0.45, 1.12, 1.15), 0.02, K.glow("OnAir", (1, 0.1, 0.1), 5), sub=2)
+        # a framed picture on the desk
+        p.box((-1.05, 1.45, 1.04), (0.34, 0.04, 0.42), K.flat((0.8, 0.62, 0.25), 0.3), (-8, 0, 0)).box((-1.05, 1.42, 1.05), (0.27, 0.02, 0.34), K.flat((0.65, 0.78, 0.85)), (-8, 0, 0))
+        p.box((-1.05, 1.395, 0.96), (0.18, 0.02, 0.11), K.flat((0.25, 0.55, 0.55)), (-8, 0, 0)).box((-1.05, 1.40, 1.07), (0.11, 0.03, 0.11), K.flat((0.78, 0.55, 0.38)), (-8, 0, 0)).box((-1.05, 1.40, 1.135), (0.14, 0.055, 0.05), K.flat((0.55, 0.2, 0.1)), (-8, 0, 0), bevel=0.012).box((-1.115, 1.40, 1.07), (0.03, 0.05, 0.15), K.flat((0.55, 0.2, 0.1)), (-8, 0, 0)).box((-0.985, 1.40, 1.07), (0.03, 0.05, 0.15), K.flat((0.55, 0.2, 0.1)), (-8, 0, 0)).ball((-1.075, 1.381, 1.08), 0.009, black, (1, 0.5, 1.6), 2).ball((-1.025, 1.381, 1.08), 0.009, black, (1, 0.5, 1.6), 2).box((-1.05, 1.383, 1.045), (0.035, 0.008, 0.006), black, (-8, 0, 0))
+        # empty chair, pushed back; boarded window; sign; cobwebs and dust
+        p.box((0.1, 0.35, 0.45), (0.5, 0.5, 0.07), K.flat((0.45, 0.18, 0.15)), (0, 0, 24), bevel=0.02).box((0.2, 0.12, 0.8), (0.5, 0.06, 0.62), K.flat((0.45, 0.18, 0.15)), (0, 0, 24), bevel=0.02).cyl((0.1, 0.35, 0.22), 0.03, 0.44, black).cyl((0.1, 0.35, 0.03), 0.24, 0.05, black)
+        p.box((-1.4, 2.36, 1.95), (1.3, 0.06, 0.95), K.glow("Window", (0.4, 0.5, 0.75), 0.6))
+        for z, a in ((1.7, 6), (2.05, -8), (2.3, 4)):
+            p.box((-1.4, 2.3, z), (1.6, 0.05, 0.16), wood, (0, a, 0))
+        p.box((1.2, 2.35, 2.25), (1.3, 0.07, 0.42), black).text("ON AIR", (1.2, 2.30, 2.25), 0.3, K.glow("OnAir", (1, 0.1, 0.1), 5))
+        web = K.flat((0.75, 0.75, 0.78), 0.9)
+        for cx, cz, s in ((-2.75, 2.95, 1), (2.75, 2.95, -1)):
+            for k in range(6):
+                a = math.radians(6 + k * 15.5)
+                p.cyl((cx + s * math.cos(a) * 0.45, 2.2, cz - math.sin(a) * 0.45), 0.004, 0.9, web, (0, s * (90 + math.degrees(a)), 0), seg=5)
+            for q in (0.3, 0.55, 0.8):
+                for k in range(5):
+                    a, b = math.radians(6 + k * 15.5), math.radians(21.5 + k * 15.5)
+                    A, B = Vector((cx + s * math.cos(a) * q, 2.2, cz - math.sin(a) * q)), Vector((cx + s * math.cos(b) * q, 2.2, cz - math.sin(b) * q))
+                    p.cyl((A + B) / 2, 0.004, (B - A).length, web, (0, math.degrees(math.atan2((B - A).x, (B - A).z)), 0), seg=5)
+        for _ in range(26):  # papers on the floor
+            p.box((r.uniform(-2.3, 2.3), r.uniform(-1.6, 1.0), 0.012 + r.random() * 0.01), (0.2, 0.28, 0.004), K.flat((0.80, 0.76, 0.66), 0.9), (0, 0, r.uniform(0, 180)))
+        p.build("Radio")
+        for x in (0.28, 0.82):
+            q = Parts()
+            q.cyl((0, 0, 0), 0.19, 0.03, steel, (90, 0, 0)).cyl((0, -0.02, 0), 0.12, 0.03, K.flat((0.30, 0.17, 0.10), 0.4), (90, 0, 0))
+            for k in range(3):
+                a = k * math.tau / 3
+                q.cyl((math.cos(a) * 0.13, -0.022, math.sin(a) * 0.13), 0.04, 0.04, black, (90, 0, 0))
+            o = q.build("Reel")
+            o.location = (x, 1.32, 1.30)
+            self.reels.append(o)
+        self._lamp("RadioLamp", (1.0, 0.0, 2.4), 150, (1.0, 0.72, 0.45)), self._lamp("RadioMoon", (-1.6, 1.4, 2.2), 120, (0.5, 0.65, 1.0))
+        self.places["radio"] = Place((-0.2, -0.5, 0.0), 0, 4.2, 0.6, 0, [((0.7, -3.6, 1.7), (0.4, -2.5, 1.6), (0, 1.8, 1.2), 26), ((1.0, 0.1, 1.55), (0.7, 0.25, 1.45), (0.5, 1.5, 1.15), 34), ((-0.1, 0.15, 1.3), (-0.3, 0.3, 1.3), (-0.45, 1.3, 1.22), 40), ((-0.7, 0.4, 1.25), (-0.95, 0.65, 1.15), (-1.05, 1.45, 1.04), 40)])
+
+    def reveal(self, k):
+        """k 0..1: how far the office curtains are open."""
+        for o, s in self.curtains:
+            o.location.x = s * 3.2 * k
+
+    def drive(self, t):
+        """The red car (its back is toward the camera) drives off down the street."""
+        car = bpy.data.objects.get("Car0")
+        if car:
+            car.location.y = -8 + 5 * t + 2.2 * t * t if t >= 0 else 16
 
     def _bedroom(self):
         K = self.K
@@ -496,6 +672,8 @@ class World:
     def face_light(self, place, time, x, y, z):
         """Soft light on the characters; x, y, z in the place's local frame."""
         colour, watts = KEYS[time]
+        if place == "home" and time not in DARK:  # they stand in the shade of the porch
+            watts *= 9 if time == "day" else 1.6
         if place in INDOOR:
             colour, watts = ((1, 0.84, 0.64), 120) if time in DARK else ((1, 0.95, 0.88), 150 if place == "bedroom" else 60)
         self.key.location = self.places[place].world(x, y, z)

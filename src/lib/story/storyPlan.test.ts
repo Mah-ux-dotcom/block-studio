@@ -22,13 +22,13 @@ test("a role without a name becomes a character with a fitting look",()=>{
  assert.equal(cast[1].age,"adult");
 });
 test("zombie lines turn the people in them, never the narrator",()=>{
- const s=planStory("My name is Kojo. My sister Mina helped me. Mina groaned like a zombie. We ran to the bell tower.");
- const z=s.lines[2];assert.equal(z.action,"zombie");assert.ok(z.who.includes("Mina:zombie")&&!z.who.some(n=>n.startsWith("Me")));
+ const s=planStory("My name is Theo. My sister Ivy helped me. Ivy groaned like a zombie. We ran to the bell tower.");
+ const z=s.lines[2];assert.equal(z.action,"zombie");assert.ok(z.who.includes("Ivy:zombie")&&!z.who.some(n=>n.startsWith("Me")));
  assert.equal(s.lines[3].place,"tower");assert.ok(!s.lines[3].who.some(n=>n.includes(":")));
 });
 test("hand-made storyboards keep their extras, bad ones are dropped",()=>{
- const s=cleanStory({cast:[{name:"Mina",hair:"afro",extra:"headphones"},{name:"Pell"}],lines:[{text:"Run",who:["Mina:zombie","Nobody:zombie","Mina:dragon"],behind:["Pell:zombie"],crowd:true,framing:"feet",view:1,sound:"bell:5",pause:9,place:"belfry"},{text:"x",sound:"rm -rf",framing:"toString",view:-1}]});
- assert.deepEqual(s.lines[0].who,["Mina:zombie"]);assert.deepEqual(s.lines[0].behind,["Pell:zombie"]);
+ const s=cleanStory({cast:[{name:"Ivy",hair:"afro",extra:"headphones"},{name:"Finch"}],lines:[{text:"Run",who:["Ivy:zombie","Nobody:zombie","Ivy:dragon"],behind:["Finch:zombie"],crowd:true,framing:"feet",view:1,sound:"bell:5",pause:9,place:"belfry"},{text:"x",sound:"rm -rf",framing:"toString",view:-1}]});
+ assert.deepEqual(s.lines[0].who,["Ivy:zombie"]);assert.deepEqual(s.lines[0].behind,["Finch:zombie"]);
  assert.equal(s.lines[0].framing,"feet");assert.equal(s.lines[0].sound,"bell:5");assert.equal(s.lines[0].pause,3);assert.equal(s.cast[0].hair,"afro");
  assert.ok(!("sound" in s.lines[1])&&!("framing" in s.lines[1])&&!("view" in s.lines[1]));
 });
@@ -42,7 +42,11 @@ test("sentence starts, places and days are not people",()=>{
 });
 test("the storyboard follows the story",()=>{
  const {lines}=planStory(STORY);
- assert.equal(lines.length,8);
+ assert.equal(lines.length,9);
+ // the dog bolts first, Sam goes after him: two pictures, not two runners side by side
+ const run=lines.splice(3,1)[0];
+ assert.deepEqual([run.text,run.who,run.pet,run.place,run.action],["Biscuit ran out the front door,",[],true,"home","run"]);
+ assert.equal(lines[3].pet,true);
  assert.equal(lines[1].place,"park"); assert.equal(lines[1].pet,true);
  assert.equal(lines[2].time,"storm"); assert.equal(lines[2].action,"place");
  assert.equal(lines[3].action,"run"); assert.equal(lines[3].place,"woods"); assert.equal(lines[3].time,"storm"); assert.deepEqual(lines[3].who,["Sam"]);
@@ -50,6 +54,16 @@ test("the storyboard follows the story",()=>{
  assert.equal(lines[5].action,"talk");
  assert.equal(lines[6].time,"day"); assert.equal(lines[6].place,"home");
  assert.deepEqual(lines[7].who,["Me","Sam"]); assert.equal(lines[7].action,"hug");
+});
+test("whoever is chased is in front",()=>{
+ const one=(s:string)=>{const l=planStory("Leo met Zoe. "+s).lines[1];return [l.action,l.who,l.behind];};
+ assert.deepEqual(one("Zoe chased Leo down the street."),["run",["Leo"],["Zoe"]]);
+ assert.deepEqual(one("Leo was chased by Zoe."),["run",["Leo"],["Zoe"]]);
+ assert.deepEqual(one("Leo and Zoe ran to school."),["run",["Leo","Zoe"],undefined]);
+});
+test("a carried pet is in their arms",()=>{
+ const l=planStory("Leo had a dog named Rex. Leo was holding Rex in his arms.").lines[1];
+ assert.deepEqual([l.action,l.pet,l.who],["hold",true,["Leo"]]);
 });
 test("script lines drop the speaker from the voice and show them talking",()=>{
  const {lines}=planStory("Leo was lost.\nLeo: Where is everyone?");

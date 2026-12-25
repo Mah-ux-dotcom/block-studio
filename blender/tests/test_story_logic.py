@@ -86,5 +86,19 @@ class StoryLogic(unittest.TestCase):
         self.assertEqual(G.plan_shots(s["lines"], cues(1, 1, 1))[1]["framing"], "feet")
 
 
+    def test_a_chase_is_cut_faster(self):
+        s = story(line(action="run"), line(action="walk"))
+        shots = G.plan_shots(s["lines"], cues(2.5, 2.5))
+        self.assertEqual([x["line"] for x in shots], [0, 0, 1])
+
+    def test_vocabulary_matches_the_app(self):
+        """Every place, action and prop the page offers must be known here, or it would silently become something else."""
+        import re
+        text = (Path(__file__).resolve().parents[2] / "src/lib/story/storyPlan.ts").read_text(encoding="utf8")
+        for name, known in (("PLACES", G.PLACES), ("TIMES", G.TIMES), ("ACTIONS", G.ACTIONS), ("MOODS", G.MOODS), ("PROPS", G.PROPS)):
+            body = re.search(r"export const " + name + r" = \{(.*?)\} as const", text).group(1)
+            self.assertEqual(set(re.findall(r"(\w+): \"", body)), set(known), name)
+
+
 if __name__ == "__main__":
     unittest.main()

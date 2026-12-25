@@ -246,6 +246,19 @@ class Parts:
             self.bm.faces.new([v[i] for i in f])
         return self._paint(v, mat, self._m(at, rot))
 
+    def text(self, words, at, size, mat, rot=(90, 0, 0)):
+        """Flat lettering, centred; the default turn makes it face -Y."""
+        cu = bpy.data.curves.new("Words", "FONT")
+        cu.body, cu.size, cu.align_x, cu.align_y, cu.extrude, cu.resolution_u = words, size, "CENTER", "CENTER", 0.002, 3
+        o = link(bpy.data.objects.new("Words", cu))
+        me = bpy.data.meshes.new_from_object(o.evaluated_get(bpy.context.evaluated_depsgraph_get()))
+        old = set(self.bm.verts)
+        self.bm.from_mesh(me)
+        self._paint([v for v in self.bm.verts if v not in old], mat, self._m(at, rot))
+        bpy.data.objects.remove(o)
+        bpy.data.meshes.remove(me)
+        return self
+
     def build(self, name, at=(0, 0, 0), rot=0.0):
         me = bpy.data.meshes.new(name)
         bmesh.ops.recalc_face_normals(self.bm, faces=self.bm.faces)
@@ -426,18 +439,26 @@ def face_image(mood):
         eye(left, 460), eye(right, 460)
         line([(left - 85, 285), (left + 80, 372)], 34), line([(right + 85, 285), (right - 80, 372)], 34)
         arc(512, 745, 120, 55, 205, 335)
-    elif mood == "zombie":  # one eye wide, one half shut, a crooked open mouth
+    elif mood.startswith("zombie"):  # one eye wide, one half shut, a crooked open mouth
         ring = (0.20, 0.27, 0.15, 1)
         for x, y, k in ((left, 430, 1.0), (right, 452, 0.78)):
             fill(oval(x, y, 122 * k, 122 * k), ring), fill(oval(x, y, 92 * k, 92 * k), (0.98, 0.97, 0.80, 1)), fill(oval(x + 8, y + 10, 24, 24), ink)
         fill((abs(xx - right) < 105) & (yy > 345) & (yy < 425), ring)
         line([(left - 100, 262), (left + 90, 300)], 26), line([(right - 80, 318), (right + 100, 330)], 26)
-        mouth = (((xx - 512) / 175) ** 2 + ((yy - 690 - (xx - 512) * 0.12) / 88) ** 2) <= 1
+        if mood == "zombie_smile":
+            arc(512, 600, 150, 95, 20, 160)
+        if mood == "zombie_cry":
+            for x, y, q in ((left - 10, 625, 40), (left - 40, 720, 30), (left + 22, 800, 36), (left - 14, 890, 26), (right, 615, 38), (right + 34, 705, 34), (right - 18, 800, 30), (right + 14, 890, 24)):
+                fill(oval(x, y, q, q), (0.86, 0.80, 0.66, 1))
+        mouth = (((xx - 512) / 175) ** 2 + ((yy - 690 - (xx - 512) * 0.12) / (88 if mood == "zombie" else 40)) ** 2) <= 1
+        if mood == "zombie_smile":
+            mouth &= False
         fill(mouth, ink)
         for x, up in ((420, 1), (500, 0), (575, 1), (628, 0)):
             y = 690 + (x - 512) * 0.12
             fill(mouth & (abs(xx - x) < 27) & ((yy < y - 28) if up else (yy > y + 30)), (0.93, 0.90, 0.70, 1))
-        line([(735, 560), (790, 640)], 14), line([(745, 625), (790, 580)], 14)
+        if mood == "zombie":
+            line([(735, 560), (790, 640)], 14), line([(745, 625), (790, 580)], 14)
     # average 2x2 pixels for smooth edges (colour weighted by alpha), bottom row first as Blender wants
     a = px[..., 3:]
     small = np.concatenate([px[..., :3] * a, a], 2).reshape(n // 2, 2, n // 2, 2, 4).mean((1, 3))
@@ -660,7 +681,8 @@ class Person:
         return m
 
     def face(self, mood):
-        mood = "zombie" if self.zombie else mood
+        if self.zombie:
+            mood = {"cry": "zombie_cry", "smile": "zombie_smile", "grin": "zombie_smile", "laugh": "zombie_smile"}.get(mood, "zombie")
         if mood != self.mood:
             self.tex.image = face_image(mood)
             self.mood = mood
@@ -689,16 +711,28 @@ class Person:
         return self
 
 
-def zombie_parts(K, shirt, trousers):
-    """Light-weight zombie for crowds: (body, head) meshes. The head turns around its own origin, the neck."""
-    skin, eye, ink = K.flat((0.42, 0.60, 0.34), 0.8), K.glow("Eyes", (1.0, 0.85, 0.35), 2.2), K.flat((0.07, 0.05, 0.06), 0.6)
+def zombie_parts(K, shirt, trousers, person=None):
+    """Light-weight zombie for crowds: (body, head) meshes. The head turns around its own origin, the neck.
+    person: a skin colour makes an ordinary bystander instead."""
+    skin, eye, ink = K.flat(person or (0.42, 0.60, 0.34), 0.8), K.glow("Eyes", (1.0, 0.85, 0.35), 2.2), K.flat((0.07, 0.05, 0.06), 0.6)
     b, h = Parts(), Parts()
     top, legs = K.flat(shirt, 0.85, "noise", 5, 0.35), K.flat(trousers, 0.85, "noise", 5, 0.35)
     for s in (-1, 1):
         b.box((s * 0.15, 0.03 * s, 0.34), (0.28, 0.28, 0.68), legs, bevel=0.02).box((s * 0.15, 0.03 * s, 0.05), (0.29, 0.30, 0.1), ink)
+        if person:
+            b.box((s * 0.43, 0, 1.06), (0.27, 0.27, 0.46), top, bevel=0.02).box((s * 0.43, 0, 0.76), (0.25, 0.25, 0.16), skin, bevel=0.02)
+            continue
         b.box((s * 0.43, -0.16, 1.14 + 0.03 * s), (0.27, 0.44, 0.27), top, (6 * s, 0, 0), bevel=0.02).box((s * 0.43, -0.50, 1.12 + 0.05 * s), (0.25, 0.30, 0.25), skin, (6 * s, 0, 0), bevel=0.02)
     b.box((0, 0, 0.98), (0.57, 0.29, 0.6), top, bevel=0.02)
-    h.box((0, 0, 0.18), (0.36, 0.35, 0.36), skin, bevel=0.06).ball((0, 0.03, 0.30), 0.2, K.flat((0.10, 0.08, 0.07), 0.9), (1, 1, 0.55), 2)
+    h.box((0, 0, 0.18), (0.36, 0.35, 0.36), skin, bevel=0.06).ball((0, 0.03, 0.30), 0.2 if not person else 0.225, K.flat((0.10, 0.08, 0.07) if not person else tuple(0.15 + 0.4 * x for x in trousers), 0.7), (1, 1, 0.55 if not person else 0.75), 2)
+    if person:
+        for s in (-1, 1):
+            h.ball((s * 0.075, -0.172, 0.2), 0.024, ink, (1, 0.4, 1.6), 2)
+        h.box((0, -0.176, 0.10), (0.09, 0.012, 0.014), ink)
+        out = b.build("PBody"), h.build("PHead")
+        for o in out:
+            o.hide_render = True
+        return out
     for s in (-1, 1):
         h.ball((s * 0.085, -0.17, 0.21), 0.042 if s < 0 else 0.032, eye, (1, 0.4, 1), 2)
     h.box((0.01, -0.176, 0.09), (0.16, 0.012, 0.055), ink, (0, 8, 0))
@@ -748,6 +782,18 @@ class Dog:
         self.items["tail"].rotation_euler = (0, 0, math.radians(28) * math.sin(5 * math.pi * u))
         self.items["head"].rotation_euler = (0.06 * math.sin(4 * math.pi * u), 0, 0)
         self.root.location.z += abs(math.sin(2 * math.pi * u)) * 0.07 * amount / 45
+        return self
+
+    def gallop(self, u):
+        """Flat out: front legs together, back legs together, the body rocking and leaving the ground."""
+        turn = 2 * math.pi * u
+        front, back = math.sin(turn), math.sin(turn + 2.4)
+        for n, k in (("fl", front), ("fr", math.sin(turn - 0.35)), ("bl", back), ("br", math.sin(turn + 2.05))):
+            self.items[n].rotation_euler = (math.radians(62) * k, 0, 0)
+        self.root.rotation_euler.x = math.radians(9) * math.cos(turn + 0.4)
+        self.root.location.z += 0.03 + 0.10 * max(0.0, math.sin(turn + 1.1))
+        self.items["head"].rotation_euler = (math.radians(-8) - math.radians(8) * math.cos(turn + 0.4), 0, 0)
+        self.items["tail"].rotation_euler = (math.radians(25), 0, math.radians(18) * math.sin(turn * 0.5))
         return self
 
 

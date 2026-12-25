@@ -63,18 +63,22 @@ for i, (a, b, w) in enumerate(caps):
 (work / "captions.ass").write_text("\n".join([
     "[Script Info]", "ScriptType: v4.00+", f"PlayResX: {W}", f"PlayResY: {H}", "", "[V4+ Styles]",
     "Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding",
-    f"Style: Word,DejaVu Sans,92,&H00FFFFFF,&H00FFFFFF,&H00101010,&H90000000,-1,0,0,0,100,100,0,0,1,8,4,2,20,20,{int(H * 0.385)},1",
+    f"Style: Word,DejaVu Sans,92,&H00FFFFFF,&H00FFFFFF,&H00101010,&H90000000,-1,0,0,0,100,100,0,0,1,8,4,2,20,20,{int(H * 0.30)},1",
     "", "[Events]", "Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text", *events, ""]), encoding="utf8")
 total = lines[-1]["shotEnd"]
 have = len(list((work / "frames").glob("f*.jpg")))
 if not partial and have < round(total * FPS):
     sys.exit(f"Only {have} of {round(total * FPS)} frames are rendered.")
-graph = (f"[0:v]scale={W}:{H}:flags=lanczos,unsharp=5:5:0.5,eq=contrast=1.10:saturation=1.28:gamma=1.10,format=gbrp,split[a][b];"
+# The woods are lit for a big screen; lift them so they read on a phone.
+edit = json.loads((work / "frames" / "edit.json").read_text())
+DARK = {"max_woods": 1.35, "found_him": 1.6, "please": 1.4, "far_light": 1.6, "through_trees": 1.6, "walk_out": 1.5, "asleep": 1.15}
+lift = "".join(f"eq=gamma={DARK[e['shot']]}:enable='between(n,{e['from']},{e['to'] - 1})'," for e in edit if e["shot"] in DARK)
+graph = (f"[0:v]{lift}scale={W}:{H}:flags=lanczos,unsharp=5:5:0.5,eq=contrast=1.10:saturation=1.28:gamma=1.10,format=gbrp,split[a][b];"
          "[b]scale=270:480," + "lutrgb=" + ":".join(f"{c}='max(0,val-150)*1.8'" for c in "rgb") + ",gblur=sigma=8,scale=1080:1920:flags=bicubic,format=gbrp[g];"
          "[a][g]blend=all_mode=screen,format=yuv420p,vignette=PI/9,"
          f"subtitles=captions.ass,fade=t=in:d=0.4,fade=t=out:st={total - 1.4:.2f}:d=1.3[v]")
 cut = ["-t", str(have / FPS)] if partial else ["-t", f"{total:.3f}"]
 subprocess.run(["ffmpeg", "-v", "error", "-y", "-framerate", str(FPS), "-start_number", "0", "-i", "frames/f%05d.jpg", "-i", "mix.wav",
-                "-filter_complex", graph, "-map", "[v]", "-map", "1:a", *cut, "-r", str(FPS), "-c:v", "libx264", "-crf", "19", "-preset", "medium",
+                "-filter_complex", graph, "-map", "[v]", "-map", "1:a", *cut, "-r", str(FPS), "-c:v", "libx264", "-crf", "21", "-preset", "medium",
                 "-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart", str(Path(target).resolve())], check=True, cwd=work)
 print("wrote", target)

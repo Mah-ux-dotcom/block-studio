@@ -115,6 +115,46 @@ registerIntegrationDriver("clipStudioPaint",{async execute(context){
  throw new Error("Clip Studio Paint step has no supported action. Supported: handoff.prepare.");
 }});
 
+// ---------------------------------------------------------------- Procreate (iPad)
+/** Procreate has no API and runs on another device: put layered PSDs where the iPad can open them. */
+async function procreateExport(context:DriverContext){
+ const comic=path.join(context.workspace,"comic");
+ const pages=await exists(comic)?(await fs.readdir(comic)).filter(f=>/^page-\d+\.psd$/.test(f)).sort():[];
+ if(!pages.length)throw new Error("Procreate needs layered pages: run pages.compose (Blender) earlier in this job.");
+ const shared=(await readIntegrationSettings()).procreate.executablePath.trim();
+ let root=path.join(dataRoot(),"handoff","procreate");
+ if(shared){
+  if(await exists(shared))root=shared;
+  else await context.log("Shared folder not found: "+shared+". Saving to "+root+" instead.","warn");
+ }
+ const manhwa=(await readJson<{pages:{mode:string}[]}>(path.join(comic,"layout.json"))).pages[0]?.mode==="manhwa";
+ // Procreate names the artwork after the file, so the name must tell jobs apart in its gallery
+ const name=(manhwa?"manhwa-":"manga-")+context.job.id.slice(0,8);
+ const target=path.join(root,name);
+ if(await exists(target))throw new Error("Procreate folder already exists and will not be overwritten: "+target);
+ await ensureDir(path.join(target,"preview"));
+ for(const f of pages){
+  await fs.copyFile(path.join(comic,f),path.join(target,name+"-"+f));
+  const png=f.replace(/\.psd$/,".png");
+  await fs.copyFile(path.join(comic,png),path.join(target,"preview",name+"-"+png));
+ }
+ // .txt: opens with a tap in the iPad's Files app
+ await fs.writeFile(path.join(target,"READ ME.txt"),["BlockTales pages for Procreate","",
+  "OPEN","In Procreate: Gallery > Import, then choose a .psd from this folder. The preview folder has the finished look of each "+(manhwa?"strip":"page")+".","",
+  "LAYERS (top to bottom)","Lettering","Balloons",...(manhwa?[]:["Frames (panel borders)"]),"Lines (Multiply)",manhwa?"Colour":"Screentone","",
+  "DRAW","1. Lower the opacity of Lines and "+(manhwa?"Colour":"Screentone")+" so they become a guide.",
+  "2. Add your own layers between Lines and "+(manhwa?"Balloons":"Frames")+", and ink there. Hide the guide layers when you are done.",
+  "3. To fill flats, set your ink layer as Reference and ColorDrop on a layer below it.",
+  "Lettering is a picture, not editable text. To change words, hide it and use Actions > Add > Add text.","",
+  "EXPORT","Actions > Share > PSD keeps the layers; PNG is the flat "+(manhwa?"strip":"page")+".",""].join("\r\n"),"utf8");
+ await context.addOutputs("handoff",[target]);
+ await context.log("Procreate: "+pages.length+" layered "+(manhwa?"strip(s)":"page(s)")+" ready in "+target+".");
+}
+registerIntegrationDriver("procreate",{async execute(context){
+ if(context.step.action==="procreate.export")return procreateExport(context);
+ throw new Error("Procreate step has no supported action. Supported: procreate.export.");
+}});
+
 // ---------------------------------------------------------------- Krita
 /**
  * Krita automation goes through the BlockTales companion plugin (krita/blocktales_bridge),

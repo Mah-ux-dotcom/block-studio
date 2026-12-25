@@ -1,6 +1,6 @@
 export type WorkspaceMode = "roblox" | "manga" | "manhwa" | "custom";
 export type QualityLevel = "draft" | "standard" | "high" | "maximum";
-export type IntegrationId = "blender" | "robloxStudio" | "clipStudioPaint" | "krita" | "piper" | "ffmpeg";
+export type IntegrationId = "blender" | "robloxStudio" | "clipStudioPaint" | "procreate" | "krita" | "piper" | "ffmpeg";
 export type JobStatus = "queued" | "awaiting_approval" | "awaiting_step_approval" | "running" | "succeeded" | "failed" | "cancelled";
 
 export interface IntegrationConfig { id: IntegrationId; enabled: boolean; executablePath: string; notes?: string; options?: Record<string, string>; }

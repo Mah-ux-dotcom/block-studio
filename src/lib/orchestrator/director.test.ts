@@ -78,3 +78,10 @@ test("script lines without quotation marks are dialogue too, but labels are not"
  assert.deepEqual(r.lines,[{speaker:"Mara",text:"Did you see the new kid?"},{speaker:"Kai",text:"Yeah, he sits next to me!"}]);
  assert.equal(r.steps[0].action,"tts.lines");
 });
+
+test("Procreate gets the composed pages in comic modes, and only with Blender",()=>{
+ const plan=(mode:"manga"|"manhwa",allowed:IntegrationId[])=>direct({prompt:PROMPT,mode,allowed,saved:[],built:new Set()});
+ for(const mode of ["manga","manhwa"] as const)assert.deepEqual(plan(mode,["blender","procreate"]).steps.slice(-2).map(s=>s.action),["pages.compose","procreate.export"]);
+ const without=plan("manga",["ffmpeg","procreate"]);
+ assert.ok(!without.steps.some(s=>s.action==="procreate.export"));assert.match(without.notes.join(" "),/Procreate needs/);
+});

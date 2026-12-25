@@ -10,7 +10,7 @@ The current implementation is being rebuilt around the supplied project brief. T
 
 ### Workspace modes
 - Roblox: Blender, Roblox Studio MCP, Piper and FFmpeg.
-- Manga: Blender, Clip Studio Paint/Krita and FFmpeg. Roblox Studio is excluded.
+- Manga: Blender, Clip Studio Paint/Krita/Procreate and FFmpeg. Roblox Studio is excluded.
 - Manhwa: Manga workflow adapted to vertical page/strip layouts.
 - Custom: individually enabled integrations.
 
@@ -18,13 +18,13 @@ The current implementation is being rebuilt around the supplied project brief. T
 
 - Next.js local web application shell.
 - Prompt desk with workspace mode, quality selection and local Ollama model selection.
-- Integration catalog for Blender, Roblox Studio MCP, Clip Studio Paint, Krita, Piper and FFmpeg.
+- Integration catalog for Blender, Roblox Studio MCP, Clip Studio Paint, Procreate, Krita, Piper and FFmpeg.
 - Per-integration enable switches, executable/launcher paths, setup notes and truthful connection tests.
 - Mode filtering so incompatible or disabled studios are excluded from planning.
 - Local Ollama prompt-to-plan adapter with strict validation against enabled integrations.
 - Persistent JSON production-plan records, an approval step, cancel/retry controls, progress/log display, and a cross-process lock that permits one heavy job at a time.
 - Blender driver: MPFB2 probe, MPFB2 character build, manga/manhwa panel layers and background blockouts.
-- Drivers for FFmpeg, Piper, Clip Studio Paint handoff, Krita (companion plugin) and Roblox Studio MCP.
+- Drivers for FFmpeg, Piper, Clip Studio Paint handoff, Procreate (layered PSDs for iPad), Krita (companion plugin) and Roblox Studio MCP.
 - CharacterSpec parser and local character-spec persistence.
 - MPFB2 Blender probe script that inspects the installed Blender/MPFB2 environment and scans MakeHuman asset folders without assuming unknown operator signatures.
 - Character page: one-click probe queueing and an asset catalog panel that marks each spec requirement available / approximate / missing.
@@ -67,4 +67,4 @@ Settings, character specifications and production jobs are stored locally under 
 
 ## Verification status
 
-CI runs typecheck, 72 TypeScript tests, 53 Python tests and the Next.js build. Real Blender 5.3 + MPFB2 and FFmpeg runs were done in a Linux container (see IMPLEMENTATION_STATUS.md). Nothing has been run on Windows yet, nor with the MakeHuman asset pack, a Piper voice, Roblox Studio, Krita, Clip Studio Paint or Ollama: NEXT_STEPS.md is the checklist for that first real run.
+CI runs typecheck, 75 TypeScript tests, 53 Python tests and the Next.js build. Real Blender 5.3 + MPFB2 and FFmpeg runs were done in a Linux container (see IMPLEMENTATION_STATUS.md). Nothing has been run on Windows yet, nor with the MakeHuman asset pack, a Piper voice, Roblox Studio, Krita, Clip Studio Paint or Ollama: NEXT_STEPS.md is the checklist for that first real run.

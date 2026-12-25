@@ -19,6 +19,7 @@ npm run dev         # open http://127.0.0.1:3000
 - **FFmpeg**: path to `ffmpeg.exe` from a full build (gyan.dev "full") → Test → enable.
 - **Piper**: `piper.exe` path + **Voice model** = a downloaded `.onnx` (keep its `.onnx.json` next to it) → enable.
 - **Clip Studio Paint**: optional exe path (only for launching it) → enable for manga/manhwa.
+- **Procreate (iPad)**: set **Folder shared with your iPad** to a folder that syncs to the iPad's Files app (e.g. iCloud Drive) → Test folder → enable. Run a manga or manhwa job, then in Procreate: Gallery → Import → the page PSD. Check that the layers, their names and the Multiply lines arrive.
 - **Roblox Studio MCP**: leave `cmd.exe /c %LOCALAPPDATA%\Roblox\mcp.bat`; open Studio with a place, then Test → it must list `execute_luau`.
 - **Blender → Lettering font**: a comic font file for balloons, e.g. `C:\Windows\Fonts\comicbd.ttf` or a free lettering font such as Comic Neue (`.ttf`).
 - **Krita**: path to `krita.exe` (e.g. `C:\Program Files\Krita (x64)\bin\krita.exe`). Pages are built headless with `kritarunner.exe` from the same folder; if your Krita has no kritarunner, set up the bridge plugin from `krita/README.md` and keep Krita open. Optional: **Lettering font family** (e.g. `Comic Neue`).

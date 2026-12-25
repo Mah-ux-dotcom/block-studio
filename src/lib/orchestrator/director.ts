@@ -238,6 +238,10 @@ export function direct(input:{prompt:string;mode:WorkspaceMode;allowed:Integrati
   else if(has("ffmpeg"))steps.push({action:"pages.assemble",title:mode==="manhwa"?"Assemble vertical strip":"Assemble manga pages",params:{layout:mode}});
   if(has("krita"))steps.push({action:"krita.compose",title:"Finish the pages in Krita (glow, light, grade; editable balloons and lettering)",params:{}});
   if(has("clipStudioPaint"))steps.push({action:"handoff.prepare",title:"Prepare Clip Studio Paint pages (layered PSD)",params:{launch:false}});
+  if(has("procreate")){
+   if(has("blender"))steps.push({action:"procreate.export",title:"Send the "+(mode==="manhwa"?"strips":"pages")+" to Procreate (layered PSD)",params:{}});
+   else notes.push("Procreate needs pages composed in Blender, so nothing is sent to it. Enable Blender.");
+  }
  }
  if(allLines.length&&has("piper")){
   steps.push({action:"tts.lines",title:"Voice "+allLines.length+" line(s) with Piper",params:{lines:allLines}});

@@ -306,8 +306,8 @@ def pose_character(rig, face, t, idx, beats, walk, mark, facing_end, partner, fp
         swing = math.radians(32) * math.sin(cycle) * min(1.0, (1 - k) * 6)
         pb["LeftUpperLeg"].rotation_euler.x = swing
         pb["RightUpperLeg"].rotation_euler.x = -swing
-        pb["LeftLowerLeg"].rotation_euler.x = -abs(swing) * 0.6
-        pb["RightLowerLeg"].rotation_euler.x = -abs(swing) * 0.6
+        pb["LeftLowerLeg"].rotation_euler.x = abs(swing) * 0.6
+        pb["RightLowerLeg"].rotation_euler.x = abs(swing) * 0.6
         pb["LeftUpperArm"].rotation_euler.x = -swing * 0.8
         pb["RightUpperArm"].rotation_euler.x = swing * 0.8
         rig.location.z = mark.z + abs(math.sin(cycle)) * 0.03

@@ -1,6 +1,6 @@
 # Implementation status
 
-Updated: 2026-12-17. "Run" means the code was executed; anything else is labelled.
+Updated: 2026-12-25. "Run" means the code was executed; anything else is labelled.
 
 ## How it was tested
 
@@ -10,6 +10,24 @@ started and every workflow below was driven through its HTTP API and job queue, 
 checkpoint. Not available in the container: Windows, the MakeHuman system asset pack, a Piper voice
 model, Roblox Studio, Clip Studio Paint and Ollama (their download hosts are blocked here). Krita 5.2.2
 (Linux) was installed for the Krita steps and run headless with `kritarunner`.
+
+## Roblox + Blender rerun, 2026-12-25
+
+Run through the app on Blender 5.3.1, FFmpeg 6.1 and **real Piper voices** (lessac, ryan). Roblox Studio was
+replaced by `src/lib/integrations/testdata/lune-studio.luau`: it runs the generated Luau in Lune 0.11.2 against
+Roblox's class and property database and saves a `.rbxl`. **It is not Roblox Studio**: nothing here has been
+played, rendered or simulated by Roblox yet.
+
+New: `animation.export` and `roblox.importAnimations` turn Blender actions into Roblox KeyframeSequences
+(see GAME_ANIMATIONS.md). Checked by rebuilding all 15 body parts from the saved place and from the `.rbxmx`
+at every frame of the nine starter clips: at most 0.03 studs from Blender (5,220 positions).
+
+Found and fixed:
+- Blender animations never reached Roblox: the cutscene only used Roblox's stock walk and idle.
+- `Mara: Hello` lines without quotation marks were dropped, which gave a silent video.
+- Without a working GPU driver EEVEE crashes Blender, so the Cycles fallback never ran. The app now restarts it.
+- Knees bent backwards in the video's walk-in.
+- `execute_luau` was called without `datamodel_type`. It is now sent when the server's schema has it.
 
 ## The three finished productions (one prompt each)
 
@@ -83,7 +101,7 @@ frames, balloons, lettering), with `comic/layout.json` describing panels, crops,
 
 ```
 npm run typecheck
-npm run test:unit      # 56 tests
-npm run test:python    # 39 tests (bpy-free; the PSD test needs numpy, psd-tools optional)
+npm run test:unit      # 62 tests
+npm run test:python    # 44 tests (bpy-free; the PSD test needs numpy, psd-tools optional)
 npm run build
 ```

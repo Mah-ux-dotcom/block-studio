@@ -5,7 +5,7 @@ import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
  * tools on Roblox Studio's built-in MCP server. Tested against a local fake server
  * (src/lib/integrations/mcpClient.test.ts), not against Roblox Studio itself.
  */
-export interface McpTool { name:string; description?:string; inputSchema?:{properties?:Record<string,{type?:string;description?:string}>;required?:string[]}; }
+export interface McpTool { name:string; description?:string; inputSchema?:{properties?:Record<string,{type?:string;description?:string;enum?:unknown[]}>;required?:string[]}; }
 
 export class McpStdioClient {
  private child:ChildProcessWithoutNullStreams;
@@ -65,6 +65,16 @@ export function codeArgumentName(tool:McpTool):string{
  const firstString=props.find(k=>tool.inputSchema?.properties?.[k]?.type==="string");
  if(firstString)return firstString;
  throw new Error("Could not find a code argument in "+tool.name+"'s input schema: "+JSON.stringify(tool.inputSchema).slice(0,300));
+}
+
+/** Arguments to run Luau in Studio's edit mode. Servers that ask which data model to use (datamodel_type:
+ * Edit, Client or Server) get the edit one, spelled the way their schema lists it. */
+export function luauArguments(tool:McpTool,code:string):Record<string,unknown>{
+ const args:Record<string,unknown>={[codeArgumentName(tool)]:code};
+ for(const [k,p] of Object.entries(tool.inputSchema?.properties||{})){
+  if(/^data_?model(_?type)?$/i.test(k))args[k]=(p.enum||[]).find(v=>/^edit$/i.test(String(v)))??"Edit";
+ }
+ return args;
 }
 
 /** Split a Windows launcher setting ("cmd.exe /c %LOCALAPPDATA%\\Roblox\\mcp.bat" or a bare .bat path) into command + args. */

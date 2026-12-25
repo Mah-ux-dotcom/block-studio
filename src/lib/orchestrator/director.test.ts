@@ -72,3 +72,9 @@ test("with AI redraw on, panels are redrawn in Krita before the pages, with each
  assert.match(chars.find(c=>c.name==="Mara")!.tags,/1girl, red long hair/);
  assert.equal(direct({prompt:PROMPT,mode:"manhwa",allowed:["blender","ffmpeg","clipStudioPaint"],saved:[],built:new Set(),redraw:true}).steps.some(s=>s.action==="krita.redraw"),false);
 });
+
+test("script lines without quotation marks are dialogue too, but labels are not",()=>{
+ const r=direct({prompt:"Mara is a girl with red hair. Kai is a boy with black hair. In the cafe at night they talk.\nMara: Did you see the new kid?\nKai: Yeah, he sits next to me!\nScene: a quiet cafe",mode:"roblox",allowed:ALL,saved:[],built:new Set()});
+ assert.deepEqual(r.lines,[{speaker:"Mara",text:"Did you see the new kid?"},{speaker:"Kai",text:"Yeah, he sits next to me!"}]);
+ assert.equal(r.steps[0].action,"tts.lines");
+});

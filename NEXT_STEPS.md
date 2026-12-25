@@ -8,8 +8,8 @@ cd block-studio
 git pull            # main
 npm install
 npm run typecheck
-npm run test:unit   # expect 44 pass
-npm run test:python # expect 31 pass (needs Python on PATH; the PSD test needs numpy)
+npm run test:unit   # expect 62 pass
+npm run test:python # expect 44 pass (needs Python on PATH; the PSD test needs numpy)
 npm run build
 npm run dev         # open http://127.0.0.1:3000
 ```
@@ -48,6 +48,14 @@ npm run dev         # open http://127.0.0.1:3000
     - In Blender, open `backgrounds/NN-*/scene.blend`: the `BT_Ink_*` Grease Pencil objects are the Line Art; they should draw in the viewport on your GPU and can be edited or baked.
     - Note render times on your PC: the animation uses EEVEE on your iGPU; if the log says it fell back to Cycles, report that.
 12. Optional: Production desk with Ollama running, planner = Ollama: “Render a street at dusk from two angles” → plan uses `scene.render`.
+
+## 3a. First real test of game animations in Roblox Studio
+Not tested in real Studio yet, so do this before building on it (details: GAME_ANIMATIONS.md).
+1. Roblox page → Game animations → leave the file empty → queue → approve.
+2. Studio, Baseplate → right-click ReplicatedStorage → Insert from File → `BlockTalesAnimations.rbxmx`.
+3. Copy `UseForPlayers` into StarterPlayer → StarterCharacterScripts and press Play (R15 avatar): stand, walk, jump.
+4. Then try the automatic import: Integrations → Roblox Studio MCP → Test connection, and run the job again with
+   *Import into the open Roblox Studio place* ticked. If it fails, copy the job log.
 
 ## 3b. AI redraw in Krita (optional, the step that redraws the panels)
 1. Krita → Settings → Manage Resources → Open Resource Folder; install the **Krita AI Diffusion** plugin from its releases page (github.com/Acly/krita-ai-diffusion), restart Krita.

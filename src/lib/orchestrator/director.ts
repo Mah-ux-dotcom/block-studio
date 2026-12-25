@@ -89,6 +89,11 @@ export function findCharacterIntros(text:string):{name:string;description:string
  return [...found].map(([name,description])=>({name,description}));
 }
 
+/** Script lines without quotation marks (`Mara: Hi there` on a line of its own) become quoted dialogue. */
+export function quoteScriptLines(text:string):string{
+ return text.replace(/^([ \t]*)([A-Z][a-z]{1,20})[ \t]*:[ \t]*([^"“”\r\n]+?)[ \t]*$/gm,(all,pad:string,name:string,line:string)=>NOT_NAMES.has(name)?all:pad+name+': "'+line+'"');
+}
+
 /** Dialogue: `Mara: "Hi"`, `Mara says "Hi"`, `"Hi," says Mara`, `"Hi," Mara said`. */
 export function findDialogue(text:string,known:string[]):{speaker:string;text:string;at:number}[]{
  const lines:{speaker:string;text:string;at:number}[]=[];
@@ -118,7 +123,7 @@ function locationOf(sentence:string):string|null{
 }
 
 export function direct(input:{prompt:string;mode:WorkspaceMode;allowed:IntegrationId[];saved:CharacterSpec[];built:Set<string>;redraw?:boolean}):DirectorResult{
- const {prompt,mode,allowed}=input;
+ const {mode,allowed}=input;const prompt=quoteScriptLines(input.prompt);
  const notes:string[]=[];
  const has=(id:IntegrationId)=>allowed.includes(id);
  const globalTime=timeOf(prompt.replace(QUOTE," "),"day");

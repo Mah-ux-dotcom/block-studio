@@ -1,11 +1,12 @@
 import { registerIntegrationDriver } from "../jobs/driverRegistry";
 import { readIntegrationSettings } from "./settings";
-import { McpStdioClient, codeArgumentName, launcherCommand } from "./mcpClient";
+import { McpStdioClient, luauArguments, launcherCommand } from "./mcpClient";
 import type { DriverContext } from "../jobs/worker";
 import path from "node:path";
 import fs from "node:fs/promises";
 import { dataRoot, ensureDir, exists, readJson } from "../jobs/workspace";
 import { cutsceneLuau } from "./robloxCutscene";
+import { animationImportLuau, validateClips } from "./robloxAnimations";
 import { estimateTimeline, sliceTimeline, type Cue } from "./animationPlan";
 
 import { luauString } from "./luau";
@@ -71,8 +72,7 @@ async function runLuau(context:DriverContext,client:McpStdioClient,code:string){
  const tools=await client.listTools();
  const tool=tools.find(t=>t.name==="execute_luau")||tools.find(t=>/luau|execute/i.test(t.name));
  if(!tool)throw new Error("Roblox Studio MCP server has no execute_luau tool. Tools offered: "+tools.map(t=>t.name).join(", "));
- const arg=codeArgumentName(tool);
- const result=await client.callTool(tool.name,{[arg]:code},180000);
+ const result=await client.callTool(tool.name,luauArguments(tool,code),180000);
  await context.log("Roblox Studio returned: "+(result||"(no output)").slice(0,800));
  return result;
 }
@@ -104,6 +104,16 @@ async function buildCutscene(context:DriverContext){
  await context.log("Scene built in Roblox Studio. Press Play (F5) and record the screen; then add that recording with video.assemble params.video for the Roblox-rendered cut.");
 }
 
+/** Put the job's exported Blender clips into the open place (ReplicatedStorage.BlockTalesAnimations). */
+async function importAnimations(context:DriverContext){
+ const file=path.join(context.workspace,"game-animations","clips.json");
+ if(!await exists(file))throw new Error("roblox.importAnimations needs animation.export earlier in the same job.");
+ const clips=validateClips(await readJson(file));
+ const chunks=animationImportLuau(clips,{useForPlayers:context.step.params?.useForPlayers===true});
+ await withStudio(context,async c=>{for(const code of chunks){if(await context.isCancelled())throw new Error("Cancelled.");await runLuau(context,c,code);}});
+ await context.log(clips.length+" animation(s) are in ReplicatedStorage.BlockTalesAnimations. Save the place to keep them.");
+}
+
 registerIntegrationDriver("robloxStudio",{async execute(context){
  const a=context.step.action;const p=context.step.params||{};
  if(a==="roblox.listStudios")return withStudio(context,async c=>{
@@ -112,10 +122,11 @@ registerIntegrationDriver("robloxStudio",{async execute(context){
   await context.log("Open Studio sessions: "+(await c.callTool(t.name,{})).slice(0,800));
  });
  if(a==="roblox.buildCutscene")return buildCutscene(context);
+ if(a==="roblox.importAnimations")return importAnimations(context);
  if(a==="roblox.stageScene")return withStudio(context,async c=>{await runLuau(context,c,stageSceneLuau(p as StageSceneParams));});
  if(a==="roblox.runLuau"){
   const code=String(p.code||"");if(!code.trim())throw new Error("roblox.runLuau needs params.code.");if(code.length>100000)throw new Error("Luau code is longer than 100 kB.");
   return withStudio(context,async c=>{await runLuau(context,c,code);});
  }
- throw new Error("Roblox Studio step has no supported action. Supported: roblox.listStudios, roblox.buildCutscene, roblox.stageScene, roblox.runLuau.");
+ throw new Error("Roblox Studio step has no supported action. Supported: roblox.listStudios, roblox.buildCutscene, roblox.importAnimations, roblox.stageScene, roblox.runLuau.");
 }});

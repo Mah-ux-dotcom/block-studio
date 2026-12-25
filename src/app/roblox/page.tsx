@@ -30,5 +30,27 @@ export default function RobloxPage(){
    <p className="mt-2 text-xs text-mist-500">Staging changes your open place, so that step always waits for your approval. New placeholders, the camera marker and the dialogue go in the folder BlockTales_{scene}; your existing models are only moved, never re-parented or deleted.</p>
    <Notice text={job.message}/>
   </section>
+  <GameAnimations/>
  </PageShell>;
+}
+
+/** Blender actions -> Roblox animations a game can play. */
+function GameAnimations(){
+ const [source,setSource]=useState(""),[toStudio,setToStudio]=useState(false),[forPlayers,setForPlayers]=useState(false);
+ const job=useJobLauncher();
+ async function go(){
+  const steps:{action:string;title:string;params:Record<string,unknown>}[]=[{action:"animation.export",title:source.trim()?"Export my Blender animations":"Make the starter animation pack",params:{source:source.trim()}}];
+  if(toStudio)steps.push({action:"roblox.importAnimations",title:"Import the animations into Roblox Studio",params:{useForPlayers:forPlayers}});
+  await job.launch({mode:"roblox",quality:"draft",summary:"Game animations from Blender",prompt:source.trim()||"Starter animation pack",steps});
+ }
+ return <section className={card+" mt-7"}>
+  <h2 className="text-lg font-semibold">Game animations</h2>
+  <p className="mt-1 text-sm text-mist-500">Turns Blender actions on an R15 rig into Roblox animations your game can play.</p>
+  <label className={label+" mt-4"}>Blender file (leave empty for the starter pack: Idle, Walk, Run, Jump, Fall, Wave, Talk, Cheer, Punch)<input value={source} onChange={e=>setSource(e.target.value)} placeholder="C:\MyGame\hero.blend" className={input}/></label>
+  <label className="mt-3 flex items-center gap-2 text-sm"><input type="checkbox" checked={toStudio} onChange={e=>setToStudio(e.target.checked)}/> Import into the open Roblox Studio place (needs Roblox Studio MCP)</label>
+  {toStudio&&<label className="mt-2 flex items-center gap-2 text-sm"><input type="checkbox" checked={forPlayers} onChange={e=>setForPlayers(e.target.checked)}/> Players idle, walk, run, jump and fall with them</label>}
+  <button disabled={job.busy} onClick={go} className={primary+" mt-5"}>Queue animation export</button>
+  <p className="mt-2 text-xs text-mist-500">Always writes final/roblox/BlockTalesAnimations.rbxmx to the job folder. By hand: right-click ReplicatedStorage in Studio, Insert from File.</p>
+  <Notice text={job.message}/>
+ </section>;
 }

@@ -5,6 +5,7 @@ import { readIntegrationSettings } from "./settings";
 import { runProcess, tail } from "./proc";
 import { dataRoot, ensureDir, exists, readJson, writeJson } from "../jobs/workspace";
 import type { DriverContext } from "../jobs/worker";
+import { animationModelXml, validateClips } from "./robloxAnimations";
 import { estimateTimeline, sliceTimeline, type ClipInfo, type Cue } from "./animationPlan";
 
 const script=(name:string)=>path.resolve(process.cwd(),"blender",name);
@@ -188,7 +189,17 @@ async function renderAnimation(context:DriverContext){
  const out=await ensureDir(path.join(context.workspace,"animation",String(context.stepIndex+1).padStart(2,"0")+"-"+location));
  const cfgPath=path.join(out,"anim.json");await writeJson(cfgPath,config);
  await context.log("Animating "+characters.map(c=>c.name).join(" & ")+" in the "+location.replace("_"," ")+" ("+config.lines.length+" line(s), "+fps+" fps, "+config.width+"x"+config.height+").");
- await runBlender(context,["--python",script("roblox_animation.py"),"--",cfgPath,out],"animation render",6*60*60*1000);
+ const render=()=>runBlender(context,["--python",script("roblox_animation.py"),"--",cfgPath,out],"animation render",6*60*60*1000);
+ try{await render();}
+ catch(e){
+  // Without a working GPU driver EEVEE takes the whole Blender process down, so the script's own
+  // fallback never runs: start Blender again with Cycles, which needs no GPU.
+  const crashed=e instanceof Error&&e.message.startsWith("Blender exited with code");
+  if(!crashed||config.engine==="cycles"||await context.isCancelled())throw e;
+  await context.log("Blender stopped while rendering with EEVEE (usually a missing or old GPU driver). Trying again with Cycles, which is slower.","warn");
+  config.engine="cycles";await writeJson(cfgPath,config);
+  await render();
+ }
  const report=await readJson<{status:string;errors:string[];warnings?:string[];engine?:string;fps:number;frames:number;duration:number;audioOffset:number;framesDir:string;blend?:string}>(path.join(out,"anim-report.json"));
  if(report.status!=="succeeded")throw new Error("Animation render failed: "+report.errors.join("; "));
  for(const w of report.warnings||[])await context.log(w,"warn");
@@ -201,6 +212,29 @@ async function renderAnimation(context:DriverContext){
  await context.addOutputs("animation",[path.join(framesDir,"frame_0001.png"),path.join(out,"anim-report.json")]);
  if(report.blend)await context.addOutputs("exports",[report.blend]);
  await context.log("Rendered "+report.frames+" frames ("+report.duration.toFixed(1)+" s) with "+(report.engine||"Blender")+".");
+}
+
+/** Blender actions on an R15 rig -> Roblox animations: clips.json for roblox.importAnimations and a model
+ * file to insert by hand. Without params.source the starter pack (idle, walk, run, jump...) is made. */
+async function exportAnimations(context:DriverContext){
+ const p=context.step.params||{};
+ const source=String(p.source||"").trim();
+ if(source&&(!source.toLowerCase().endsWith(".blend")||!await exists(source)))throw new Error("animation.export: Blender file not found: "+source);
+ const out=await ensureDir(path.join(context.workspace,"game-animations"));
+ const cfgPath=path.join(out,"export.json");
+ await writeJson(cfgPath,{source,clips:Array.isArray(p.clips)?p.clips.map(String):[],preview:p.preview!==false});
+ await context.log(source?"Exporting the actions in "+source+" for Roblox.":"Making the starter animation pack for Roblox.");
+ await runBlender(context,["--python",script("roblox_export.py"),"--",cfgPath,out],"animation export",60*60*1000);
+ const report=await readJson<{status:string;errors:string[];warnings:string[];blend?:string;preview?:string;clips:{name:string;keys:number;length:number}[]}>(path.join(out,"export-report.json"));
+ if(report.status!=="succeeded")throw new Error("Animation export failed: "+report.errors.join("; "));
+ for(const w of report.warnings)await context.log(w,"warn");
+ const clips=validateClips(await readJson(path.join(out,"clips.json")));
+ const model=path.join(await ensureDir(path.join(context.workspace,"final","roblox")),"BlockTalesAnimations.rbxmx");
+ await fs.writeFile(model,animationModelXml(clips),"utf8");
+ await context.addOutputs("roblox",[model]);
+ if(report.preview)await context.addOutputs("renders",[report.preview]);
+ if(report.blend)await context.addOutputs("exports",[report.blend]);
+ await context.log("Exported "+report.clips.map(c=>c.name+" ("+c.length+" s, "+c.keys+" keys)").join(", ")+". Model file: "+model+". To add it by hand, right-click ReplicatedStorage in Studio > Insert from File.");
 }
 
 /** Finished manga pages / manhwa strips from the job's panels: art, lines, frames, balloons and
@@ -244,9 +278,10 @@ registerIntegrationDriver("blender",{
   if(action==="panels.render")return renderPanels(context);
   if(action==="scene.render")return renderScene(context);
   if(action==="animation.render")return renderAnimation(context);
+  if(action==="animation.export")return exportAnimations(context);
   if(action==="pages.compose")return composePages(context);
   const text=(context.step.title+" "+context.step.description).toLowerCase();
   if(!action&&(text.includes("probe mpfb2")||text.includes("inspect mpfb2 installation")))return probe(context);
-  throw new Error("Blender step has no supported action. Supported: mpfb.probe, character.build, panels.render, scene.render, animation.render, pages.compose.");
+  throw new Error("Blender step has no supported action. Supported: mpfb.probe, character.build, panels.render, scene.render, animation.render, animation.export, pages.compose.");
  }
 });

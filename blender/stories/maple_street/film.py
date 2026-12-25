@@ -405,7 +405,7 @@ def rosie_ball(t, u):
     rosie.at(x, 25.2, 0.12 if x < -3.2 else 0.03, 90).pose(C.run(t / 0.55 % 1)).face("grin")
     ball.hide_render = False
     ball.location, ball.rotation_euler = (x + 1.9 + 0.3 * u, 24.9, 0.27 + abs(math.sin(t * 5.5)) * 0.4), (0, t * 7, 0)
-    look((0.2 + 0.4 * u, 19.6, 1.0), (-3.9 + 4.7 * u, 25.2, 1.0), 31)
+    look((0.2 + 0.4 * u, 19.0, 1.0), (-4.3 + 4.6 * u, 25.2, 1.0), 29)
 
 
 def truck_comes(t, u):

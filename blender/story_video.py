@@ -595,6 +595,8 @@ class Film:
             away = y - end[last][1]
             return spot, place.world(road, near * k + y * (1 - k), tall * 0.62), 26 if line["pet"] else min(44, 26 + 2.4 * away)
         if view == "ahead":  # runs backwards in front of the last one, who slowly gains on it
+            if line["behind"] and len(line["who"]) == 2:  # the side from which the pursuer shows
+                side = -1
             gap = 3.5 + 0.55 * max(0, len(line["who"]) - 1) - 0.5 * t / max(length, 0.1)
             front = min(now[n][1] for n in line["who"])
             return place.world(road + side * 0.75 * off, front - gap, tall * 0.86), place.world(road + 0.25, y, tall * 0.70), 29

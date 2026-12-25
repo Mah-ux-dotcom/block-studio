@@ -24,7 +24,7 @@ The current implementation is being rebuilt around the supplied project brief. T
 - Mode filtering so incompatible or disabled studios are excluded from planning.
 - Local Ollama prompt-to-plan adapter with strict validation against enabled integrations.
 - Persistent JSON production-plan records, an approval step, cancel/retry controls, progress/log display, and a cross-process lock that permits one heavy job at a time.
-- Blender driver: MPFB2 probe, MPFB2 character build, manga/manhwa panel layers and background blockouts.
+- Blender driver: characters moulded from basic shapes (cones, eggs and balls melted into one skin, with hair growing out of the scalp; no add-on needed), MPFB2 probe and the older MPFB2 build, manga/manhwa panel layers and background blockouts.
 - Drivers for FFmpeg, Piper, Clip Studio Paint handoff, Procreate (layered PSDs for iPad), Krita (companion plugin) and Roblox Studio MCP.
 - CharacterSpec parser and local character-spec persistence.
 - MPFB2 Blender probe script that inspects the installed Blender/MPFB2 environment and scans MakeHuman asset folders without assuming unknown operator signatures.
@@ -68,4 +68,4 @@ Settings, character specifications and production jobs are stored locally under 
 
 ## Verification status
 
-CI runs typecheck, 75 TypeScript tests, 53 Python tests and the Next.js build. Real Blender 5.3 + MPFB2 and FFmpeg runs were done in a Linux container (see IMPLEMENTATION_STATUS.md). Nothing has been run on Windows yet, nor with the MakeHuman asset pack, a Piper voice, Roblox Studio, Krita, Clip Studio Paint or Ollama: NEXT_STEPS.md is the checklist for that first real run.
+CI runs typecheck, 87 TypeScript tests, 67 Python tests and the Next.js build. Real Blender 5.3 + MPFB2 and FFmpeg runs were done in a Linux container (see IMPLEMENTATION_STATUS.md). Nothing has been run on Windows yet, nor with the MakeHuman asset pack, a Piper voice, Roblox Studio, Krita, Clip Studio Paint or Ollama: NEXT_STEPS.md is the checklist for that first real run.

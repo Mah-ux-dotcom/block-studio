@@ -1,6 +1,6 @@
 # Next steps — first real run on your Windows PC
 
-Updated: 2026-12-16. You already have Blender, MPFB2 and the MakeHuman assets, so start at 1.
+Updated: 2026-12-25. You already have Blender, so start at 1. MPFB2 is no longer needed to build characters.
 
 ## 1. Update and check (5 min)
 ```powershell
@@ -8,8 +8,8 @@ cd block-studio
 git pull            # main
 npm install
 npm run typecheck
-npm run test:unit   # expect 62 pass
-npm run test:python # expect 44 pass (needs Python on PATH; the PSD test needs numpy)
+npm run test:unit   # expect 87 pass
+npm run test:python # expect 67 pass (needs Python on PATH; tests that need numpy are skipped without it)
 npm run build
 npm run dev         # open http://127.0.0.1:3000
 ```
@@ -23,15 +23,16 @@ npm run dev         # open http://127.0.0.1:3000
 - **Roblox Studio MCP**: leave `cmd.exe /c %LOCALAPPDATA%\Roblox\mcp.bat`; open Studio with a place, then Test → it must list `execute_luau`.
 - **Blender → Lettering font**: a comic font file for balloons, e.g. `C:\Windows\Fonts\comicbd.ttf` or a free lettering font such as Comic Neue (`.ttf`).
 - **Krita**: path to `krita.exe` (e.g. `C:\Program Files\Krita (x64)\bin\krita.exe`). Pages are built headless with `kritarunner.exe` from the same folder; if your Krita has no kritarunner, set up the bridge plugin from `krita/README.md` and keep Krita open. Optional: **Lettering font family** (e.g. `Comic Neue`).
+- **Krita's AI (draws the panels)**: in Krita install the *Krita AI Diffusion* plugin (github.com/Acly/krita-ai-diffusion) and let it install its local server with SD 1.5 and the line-art ControlNet, plus an anime or comic checkpoint. Keep Krita open while a manga/manhwa job runs. It is used automatically; set Krita → AI redraw = `off` to skip it. A graphics card with 6 GB or more is strongly advised: without one, each picture takes minutes.
 - Press **Save local settings**.
 
 ## 3. First-run checklist (tick each; note anything that fails)
-1. Characters → **Queue MPFB2 probe** → Job queue → Approve. Report shows MPFB2 enabled and non-zero hair/eyes/clothes counts.
+1. (Optional, only for the older MPFB2 builds) Characters → **Queue MPFB2 probe** → Job queue → Approve.
 2. Characters → create “A 27 years old woman, 1.68m, long black hair, light skin, red jacket” → **Queue character build** (quality draft) → approve.
    - Renders show eyes, eyebrows, hair and a jacket-like garment; height in report ≈ 1.68 m.
    - `.blend` opens in Blender with the rig; `.fbx` imports.
    - Note every `partial`/`failed` stage message.
-3. Repeat with skin = `mpfb` (uses a MakeHuman skin texture) and pose = `walking`.
+3. Describe a face in words (sharp jaw, narrow green eyes, messy silver hair, ripped abs) and build again. The three face views are kept in `data/characters/faces/<id>/`.
 4. Manga page → 4 panels → tick pages + Clip Studio handoff → approve. Open the handoff folder and follow IMPORT_GUIDE.md once in Clip Studio.
 5. Backgrounds → street / night → approve.
 6. Audio page → default script → approve. Listen to `dialogue.wav`; check the `.srt` lines up.

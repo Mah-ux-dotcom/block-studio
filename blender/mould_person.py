@@ -637,6 +637,9 @@ def trace(root, d, above, long, st, t, part, rng, clear_at):
             pull = np.array(st["tie"]) - p
             pull /= np.maximum(np.linalg.norm(pull, axis=1), 1e-6)[:, None]
             want = np.where(cut[:, None], want, pull) if fringe else pull
+        if flow == "back":  # over the crown and down the back of the head, not out behind it
+            over = smooth(p[:, 1], .030, .085)
+            want = np.stack([-.25 * np.sign(p[:, 0]) * over * smooth(np.abs(p[:, 0]), .02, .06), 1 - over, -.15 - over], 1)
         along = want - n * np.sum(want * n, 1)[:, None] * (1 if st["lift"] < .8 else .3)
         fall = np.array([0, 0, -1.0]) * (np.where(cut, 1.0, st["gravity"])[:, None] if fringe else st["gravity"]) * (1.9 * min(1, s * 3) if long > .1 else .9 * s)
         v = v * .55 + (along * (1 - .6 * s * min(1, st["gravity"])) + n * st["lift"] * (1 - s) * .9 + fall) * .45

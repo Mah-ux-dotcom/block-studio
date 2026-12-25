@@ -811,6 +811,7 @@ def make_film(cfg, out, report):
         lamp.data.energy, lamp.data.size = (170 if tod == "night" else 120), 2.5
         lamp.data.color = (0.8, 0.87, 1.0) if tod == "night" else (1.0, 0.95, 0.88)
         scene.collection.objects.link(lamp)
+        lamp.visible_camera = lamp.visible_glossy = False
         lamp.location = mid + out_dir * 3 + across * 1.6 + UP * 2.6
         lamp.rotation_euler = (lamp.location - mid - UP).to_track_quat("Z", "Y").to_euler()
     apply_look(style, actors, key_dir)

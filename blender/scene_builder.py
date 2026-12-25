@@ -348,6 +348,8 @@ def comic_key_light(scene, target, cam_loc, side=1.0):
         rim = bpy.data.objects.new("BT_ComicRim", bpy.data.lights.new("BT_ComicRim", "AREA"))
         rim.data.energy, rim.data.size, rim.data.color = 90.0, 0.4, (0.75, 0.85, 1.0)
         scene.collection.objects.link(rim)
+        for lamp in (key, rim):  # they light people; the lamps themselves must not show up as white cards
+            lamp.visible_camera = lamp.visible_glossy = lamp.visible_transmission = False
     rim = bpy.data.objects["BT_ComicRim"]
     to_cam = Vector((cam_loc.x - target.x, cam_loc.y - target.y, 0))
     if to_cam.length < 1e-4:

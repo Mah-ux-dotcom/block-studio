@@ -6,7 +6,7 @@ Production desk → **Animation**, then describe the scene in one go:
 > They run at each other in the park and fight for 12 seconds. Kai beats Ren.
 > Kai: "This ends here."
 
-You get a plan: build the characters in Blender (MPFB2), voices (Piper, if enabled), the animation, and the finished MP4
+You get a plan: mould the characters in Blender from basic shapes, voices (Piper, if enabled), the animation, and the finished MP4
 with sound effects.
 
 | Write | To get |

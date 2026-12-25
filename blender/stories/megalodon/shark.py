@@ -97,7 +97,9 @@ def field(x, y, z):
         fr = g - k
         tall = np.clip((.98 - .05 * k - np.abs(z + .12)) / .30, 0, 1)
         on = ((k >= 0) & (k < 5) & (ay > .5)) * tall * tall * (3 - 2 * tall)
-        solid = solid + on * (.085 * np.exp(-(fr / .13) ** 2) + .085 * np.exp(-((1 - fr) / .035) ** 2) - .030 * fr)
+        near = np.clip(np.round(g), 0, 4)
+        slit = np.clip((.98 - .05 * near - np.abs(z + .12)) / .30, 0, 1) * (ay > .5)
+        solid = solid + slit * .085 * np.exp(-((g - near) / .11) ** 2) - on * (k < 4) * .030 * fr
         body = np.where(head, solid, body)
     out = body
     for s in FINS:

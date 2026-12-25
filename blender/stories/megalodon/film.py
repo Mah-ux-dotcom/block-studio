@@ -252,7 +252,7 @@ def paint(v, no):
     dark = inside * smooth(1 - r, .08, .2) * smooth(x, 1.9, 3.6) * .97
     gill = np.zeros(len(v))
     g = (x - 3.62 - .22 * (z + .15) ** 2 + .10 * z) / .26
-    for k in range(6):
+    for k in range(5):
         gill = np.maximum(gill, np.exp(-((g - k) / .10) ** 2) * smooth(.98 - .05 * k - np.abs(z + .12), 0, .25) * (ay > .5) * (ay < 1.84))
     dark = np.maximum(dark, gill * .80)
     nos = np.exp(-(((x - .50) / .06) ** 2 + ((z + .13) / .07) ** 2)) * (ay > .24) * (ay < .56)
@@ -534,6 +534,7 @@ os.makedirs(OUT, exist_ok=True)
 
 # ------------------------------------------------------------------ the film
 CUTS = [(0, 4.8), (4.8, 8.6), (8.6, 12.0)]
+FROTH = np.random.default_rng(3).uniform((0, 0, 0, 0, 0), (1, 1, math.tau, 1, math.tau), (240, 5)).tolist()
 SHAKE = [(1.3, .0), (2.9, 1.7), (.7, 4.1), (3.7, 2.2)]
 
 
@@ -595,12 +596,11 @@ def stage(t0):
         fog = -.082 + .02 * k
         near = max(.45, ny + 1.1 - CAM.location.y)
         lamp.data.energy = min(420, 26 * near ** 2 + 5)      # the camera stops down as it gets close
-        for q in range(200):          # water torn into froth along the head
-            h, g = (q * .618) % 1, (q * .383) % 1
+        for h, g, a, big, wob in FROTH:     # water torn into froth along the head
             on = ease(u, .60 + .25 * h, .75 + .25 * h)
             if on > 0:
-                a = q * 2.399
-                bubbles.append(((ROOT.location.x + (.75 + .42 * min(3, 6.5 * g) + 1.2 * h) * math.cos(a), ny + .6 + 6.5 * g, ROOT.location.z + (.75 + .42 * min(3, 6.5 * g) + 1.2 * h) * math.sin(a)), on * (.010 + .045 * ((q * 7) % 13 / 13) ** 3)))
+                far = .85 + .42 * min(3, 6.5 * g) + 1.3 * h ** 2
+                bubbles.append(((ROOT.location.x + far * math.cos(a) + .08 * math.sin(t * 5 + wob), ny + .5 + 6.5 * g, ROOT.location.z + far * math.sin(a) + .08 * math.cos(t * 4 + wob)), on * (.005 + .034 * big ** 5)))
     return bubbles, fog
 
 

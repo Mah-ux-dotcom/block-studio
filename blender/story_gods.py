@@ -393,45 +393,96 @@ def ring_mesh(K, name, r, thick, mat):
     return p.build(name)
 
 
-def feather(p, root, angle, long, wide, mat, y, side, bend=0.0):
-    """One soft feather: a blade that swells, ends round, has a raised quill and curves toward its tip."""
-    n, rows, at, a = 11, [], Vector((root[0], 0, root[1])), angle
+# every rank has a design of its own. rows: (feathers, shortest, longest, width, depth, first angle, last angle, bend, shape, bands);
+# bands: ((up to this part of the feather, material), ...). arm: the curve of the wing's leading edge, in studs
+DESIGNS = {
+    "sparrow": {"arm": ((0.0, -0.1), (0.05, 1.6), (1.2, 2.2), (2.1, 1.5)), "edge": "b", "rows": (
+        (9, 1.0, 1.7, 0.62, 0.14, -98, -40, -0.2, "round", ((0.45, "a"), (0.60, "c"), (0.80, "a"), (1, "c"))), (8, 0.75, 1.05, 0.56, 0.05, -98, -46, -0.2, "round", ((0.72, "b"), (1, "c"))), (7, 0.45, 0.62, 0.50, -0.03, -98, -50, -0.2, "round", ((1, "b"),)))},
+    "swan": {"arm": ((0.0, -0.15), (0.10, 2.3), (1.4, 3.1), (2.5, 2.1)), "edge": "b", "rows": (
+        (15, 1.3, 3.1, 0.42, 0.14, -96, -46, -0.45, "round", ((1, "a"),)), (13, 0.9, 1.9, 0.38, 0.06, -96, -50, -0.36, "round", ((1, "b"),)), (12, 0.5, 1.0, 0.34, -0.02, -96, -54, -0.25, "round", ((1, "b"),)))},
+    "owl": {"arm": ((0.0, -0.1), (0.05, 2.2), (1.7, 3.0), (2.8, 1.9)), "edge": "c", "spots": True, "rows": (
+        (11, 1.5, 2.5, 0.68, 0.14, -100, -30, -0.15, "broad", ((0.30, "a"), (0.42, "c"), (0.62, "a"), (0.74, "c"), (1, "a"))), (9, 1.0, 1.55, 0.62, 0.05, -100, -38, -0.15, "broad", ((0.80, "b"), (1, "c"))), (8, 0.55, 0.85, 0.54, -0.04, -100, -44, -0.1, "broad", ((1, "b"),)))},
+    "crystal": {"arm": ((0.0, -0.1), (0.5, 1.2), (1.5, 2.6), (2.6, 3.9)), "edge": "gem", "rows": (
+        (15, 1.4, 3.0, 0.66, 0.12, -92, 38, 0.0, "blade", ((0.50, "a"), (0.84, "b"), (1, "c"))), (13, 0.9, 1.6, 0.60, 0.02, -88, 30, 0.0, "blade", ((0.6, "b"), (1, "c"))))},
+    "eagle": {"arm": ((0.0, -0.1), (-0.05, 2.7), (1.5, 3.8), (3.0, 3.0)), "edge": "armour", "rows": (
+        (13, 1.5, 3.4, 0.50, 0.14, -98, -22, -0.30, "round", ((0.80, "a"), (1, "c"))), (11, 1.0, 1.9, 0.46, 0.05, -98, -30, -0.28, "round", ((0.84, "b"), (1, "c"))), (9, 0.6, 1.0, 0.42, -0.04, -98, -38, -0.2, "round", ((1, "b"),)))},
+    "flame": {"arm": ((0.0, -0.1), (0.1, 2.0), (1.3, 3.0), (2.5, 2.8)), "edge": "c", "rows": (
+        (12, 1.3, 3.3, 0.62, 0.14, -100, 24, 0.55, "flame", ((0.35, "a"), (0.70, "b"), (1, "c"))), (10, 0.9, 1.9, 0.54, 0.04, -100, 16, 0.5, "flame", ((0.40, "b"), (1, "c"))), (8, 0.5, 0.9, 0.44, -0.05, -100, 8, 0.4, "flame", ((1, "c"),)))},
+    "star": {"arm": ((0.0, -0.1), (0.05, 2.4), (1.4, 3.3), (2.6, 2.5)), "edge": "b", "tips": True, "rows": (
+        (12, 1.6, 3.5, 0.44, 0.14, -98, -26, -0.55, "round", ((0.40, "b"), (0.72, "a"), (1, "c"))), (10, 1.0, 1.9, 0.42, 0.05, -98, -34, -0.40, "round", ((0.70, "b"), (1, "a"))), (9, 0.6, 1.0, 0.36, -0.03, -98, -40, -0.3, "round", ((1, "b"),)))},
+}
+
+
+def width(shape, t):
+    if shape == "blade":
+        return 0.35 + 2.6 * t if t < 0.25 else max(0.0, (1 - t) / 0.75)
+    if shape == "flame":
+        return 0.45 + 2.2 * t if t < 0.25 else max(0.0, (1 - t) / 0.75) ** 0.8
+    full = 0.80 if shape == "broad" else 0.72
+    return (0.50 + 0.50 * math.sin(math.pi * min(0.5, t * 0.75))) * (1.0 if t < full else math.sqrt(max(0.0, 1 - ((t - full) / (1 - full)) ** 2)))
+
+
+def feather(p, root, angle, long, wide, mats, bands, y, side, bend=0.0, shape="round"):
+    """One feather with a raised quill. bands colour it along its length. Returns (middle, tip) on its front."""
+    n, rows, at, a, spots = 17, [], Vector((root[0], 0, root[1])), angle, []
     for k in range(n):
         t = k / (n - 1)
-        w = wide * 0.5 * (0.50 + 0.50 * math.sin(math.pi * min(0.5, t * 0.75))) * (1.0 if t < 0.72 else math.sqrt(max(0.0, 1 - ((t - 0.72) / 0.28) ** 2)))
+        w = wide * 0.5 * width(shape, t)
         across = Vector((-math.sin(a), 0, math.cos(a)))
+        middle = at + across * (0.16 * wide * math.sin(t * 7.5) * t if shape == "flame" else 0)
         row = []
         for x, lift in ((-1, 0.0), (-0.45, 0.6), (0, 1.0), (0.45, 0.6), (1, 0.0), (0, -0.5)):
-            v = at + across * x * w
+            v = middle + across * x * w
             row.append(p.bm.verts.new((side * v.x, y - lift * 0.055 * wide / 0.4 * (1 - 0.7 * t) + 0.10 * t * t * long, v.z)))
         rows.append(row)
+        if k in (9, n - 1):
+            spots.append(row[2].co.copy())
         a += bend / (n - 1)
         at = at + Vector((math.cos(a), 0, math.sin(a))) * long / (n - 1)
-    for q, r in zip(rows, rows[1:]):
+    p._paint([v for r in rows for v in r], mats[bands[0][1]], Matrix.Identity(4), True)
+    for k, (q, r) in enumerate(zip(rows, rows[1:])):
+        mat = mats[next(m for end, m in bands if (k + 0.5) / (n - 1) <= end)]
+        if mat not in p.mats:
+            p.mats.append(mat)
         for i in range(6):
-            p.bm.faces.new([q[i], q[(i + 1) % 6], r[(i + 1) % 6], r[i]])
-    p.bm.faces.new(rows[0])
-    p._paint([v for r in rows for v in r], mat, Matrix.Identity(4), True)
+            f = p.bm.faces.new([q[i], q[(i + 1) % 6], r[(i + 1) % 6], r[i]])
+            f.material_index, f.smooth = p.mats.index(mat), shape != "blade"
+    return spots
 
 
-def wing(side, U, feathers, down):
-    """An angel's wing around its shoulder joint: a rounded arm that rises and sweeps out, three layers of overlapping
-    feathers hanging from it, the longest at the tip. feathers: material of the big ones, down: of the small ones."""
-    p = Parts()
+def wing(side, U, design, mats, tilt=0.0):
+    """A wing around its shoulder joint, in one of the DESIGNS. mats: materials a, b, c and gold, gem.
+    tilt: degrees the whole wing is turned up."""
+    p, plan = Parts(), DESIGNS[design]
 
-    def arm(t):  # cubic curve: shoulder, up, over, wing tip
-        a, b, c, d = (0.0, -0.15), (0.10, 2.10), (1.25, 2.95), (2.25, 2.05)
-        u = 1 - t
+    def arm(t):
+        u, (a, b, c, d) = 1 - t, plan["arm"]
         return tuple(u ** 3 * a[i] + 3 * u * u * t * b[i] + 3 * u * t * t * c[i] + t ** 3 * d[i] for i in (0, 1))
-    for count, long0, long1, wide, y, mat, a0, a1, bend in (
-            (14, 1.20, 2.75, 0.44, 0.14, feathers, -96, -46, -0.42), (12, 0.85, 1.70, 0.40, 0.06, feathers, -96, -50, -0.36), (11, 0.50, 0.90, 0.36, -0.02, down, -96, -54, -0.25)):
+    for row, (count, long0, long1, wide, y, a0, a1, bend, shape, bands) in enumerate(plan["rows"]):
         for k in range(count):
             t = k / (count - 1)
-            feather(p, arm(0.06 + 0.94 * t), math.radians(a0 + (a1 - a0) * t ** 1.4), long0 + (long1 - long0) * math.sin(math.pi / 2 * t) , wide, mat, y - 0.004 * k, side, bend)
-    for k in range(26):  # the soft leading edge
+            middle, tip = feather(p, arm(0.06 + 0.94 * t), math.radians(a0 + (a1 - a0) * t ** 1.4), long0 + (long1 - long0) * math.sin(math.pi / 2 * t), wide, mats, bands, y - 0.004 * k, side, bend, shape)
+            if plan.get("spots") and row == 1:
+                p.ball(middle + Vector((0, -0.02, 0)), 0.11, mats["c"], (1, 0.35, 1), 2)
+            if plan.get("tips") and row == 0:  # a small halo at the end of every long feather
+                for q in range(12):
+                    a = q * math.tau / 12
+                    p.ball(tip + Vector((math.cos(a) * 0.15, -0.05, math.sin(a) * 0.15)), 0.045, mats["gem"], sub=1)
+    edge = plan["edge"]
+    for k in range(26):
         t = k / 25
         x, z = arm(t)
-        p.ball((side * x, -0.02, z), 0.21 - 0.12 * t, down, (1, 0.72, 1), 2)
+        if edge == "armour":  # golden plates with red stones
+            p.ball((side * x, -0.06, z), 0.27 - 0.13 * t, mats["gold"], (1, 0.65, 1), 3)
+            if k % 8 == 4:
+                p.ball((side * x, -0.20 + 0.07 * t, z), 0.13 - 0.05 * t, mats["gem"], (1, 0.6, 1), 2)
+        elif edge == "gem":  # a row of cut stones
+            p.ball((side * x, 0.02, z), 0.16 - 0.08 * t, mats["b"], (1, 0.7, 1), 1)
+            if k % 4 == 1:
+                p.cyl((side * x, -0.08, z), 0.22 - 0.09 * t, 0.30, mats["gem"], (0, side * 38, 0), r2=0.03, seg=6)
+        else:
+            p.ball((side * x, -0.02, z), 0.21 - 0.12 * t, mats[edge], (1, 0.72, 1), 2)
+    turn = Matrix.Rotation(math.radians(-side * tilt), 3, "Y")
     for v in p.bm.verts:
-        v.co *= U
+        v.co = turn @ v.co * U
     return p

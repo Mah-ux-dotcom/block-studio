@@ -30,6 +30,25 @@ SUITS = {
     "point": ("medium", "low"), "stand": ("medium", "close", "low"), "place": ("wide", "medium"),
 }
 
+# wings show the rank of an angel or god: {rank: (size, own light, design, three colours, gem)}
+RANKS = {
+    1: (1.30, 0.0, "sparrow", ((0.66, 0.50, 0.38), (0.80, 0.68, 0.54), (0.36, 0.25, 0.19)), (1, 1, 1)),
+    2: (1.15, 0.05, "swan", ((0.88, 0.90, 0.98), (1.0, 0.99, 0.97), (1, 1, 1)), (1, 1, 1)),
+    3: (1.10, 0.10, "owl", ((0.74, 0.62, 0.92), (0.95, 0.90, 1.0), (0.40, 0.26, 0.62)), (1, 1, 1)),
+    4: (1.12, 0.30, "crystal", ((0.16, 0.42, 0.88), (0.36, 0.74, 1.0), (0.86, 0.98, 1.0)), (0.55, 0.92, 1.0)),
+    5: (1.10, 0.18, "eagle", ((0.98, 0.95, 0.88), (1.0, 0.98, 0.94), (0.96, 0.66, 0.14)), (0.95, 0.10, 0.16)),
+    6: (1.42, 0.45, "star", ((0.42, 0.62, 1.0), (1.0, 0.97, 0.88), (1.0, 0.80, 0.30)), (1.0, 0.88, 0.45)),
+}
+TYRANT = (1.12, 0.60, "flame", ((0.78, 0.06, 0.03), (1.0, 0.36, 0.04), (1.0, 0.82, 0.22)), (1.0, 0.6, 0.2))  # rank 6 of a cruel god
+
+
+def wing_places(rank):
+    """[(side, tilt, size)] of every wing: as many as the rank; an odd one stands alone on the left."""
+    upper, middle, lower = [(s, 20, 1.05) for s in (1, -1)], [(s, -16, 1.0) for s in (1, -1)], [(s, -58, 0.92) for s in (1, -1)]
+    if rank < 4:  # no crowding: they stand up
+        middle, upper = [(s, 0, k) for s, _, k in middle], [(s, 24, 1.0) for s in (1, -1)]
+    return {0: [], 1: middle[:1], 2: middle, 3: middle + upper[:1], 4: upper + lower, 5: upper + lower + middle[:1], 6: upper + middle + lower}[max(0, min(6, rank))]
+
 
 def quoted(text):
     """Is this line (or part of it) somebody's spoken words?"""

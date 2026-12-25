@@ -29,7 +29,7 @@ import scene_builder as SB  # noqa: E402
 import story_logic as G  # noqa: E402
 import story_sound  # noqa: E402
 from story_gods import ring_mesh, wing  # noqa: E402
-from story_kit import HAIR, Dog, Look, Parts, Person  # noqa: E402
+from story_kit import HAIR, Dog, Look, Parts, Person, disc, set_halo  # noqa: E402
 from story_lips import drift, pretend, read_wav, rnd, speaker, track  # noqa: E402
 from story_plate import Plate  # noqa: E402
 from story_sets import World, hide  # noqa: E402
@@ -514,13 +514,23 @@ class Film:
             o.visible_shadow = False
             who.halo = glow
             who.add(o, "Head")
-        if (c.get("wings") and variant not in ("hat", "bare", "apron")) or variant == "god":
-            # the hero's wings shine a little; the small feathers are a touch darker so that the layers show
-            big, tip, down = (1.12, shining(K, (1.0, 0.86, 0.60), 0.30), shining(K, (1.0, 0.96, 0.84), 0.45)) if variant == "god" else (1.0, K.flat((0.90, 0.91, 0.97), 0.75), K.flat((1.0, 0.99, 0.97), 0.8))
-            for s in (-1, 1):
-                o = wing(s, U * big, tip, down).build(f"Wing{c['name']}{s}", neck + Vector((s * 0.35, 0.62, -0.62)) * U)
+        rank = 6 if variant == "god" else 0 if plain else 2 if c.get("wings") is True else max(0, min(6, int(c.get("wings") or 0)))
+        if rank:  # the rank is the number of wings; higher ranks have bigger and brighter ones
+            size, power, design, colours, gem = G.TYRANT if c.get("cruel") and rank == 6 else G.RANKS[rank]
+            mats = {n: shining(K, x, power * f) for n, x, f in zip("abc", colours, (1.0, 1.0, 1.5))}
+            mats.update(gold=K.flat((1.0, 0.72, 0.20), 0.2), gem=K.glow(f"Gem{rank}{design}", gem, 1.0 if rank == 5 else 3.0))
+            for s, tilt, k in G.wing_places(rank):
+                q = wing(s, U * size * k, design, mats, tilt)
+                o = q.build(f"Wing{c['name']}{len(who.wings)}", neck + Vector((s * 0.35, (0.84 if c.get("cape") else 0.62) + 0.05 * (len(who.wings) // 2), -0.62 - 0.30 * (tilt < -40) + 0.25 * (tilt > 0 and rank > 3))) * U)
                 who.add(o, "UpperTorso")
                 who.wings.append((o, s))
+            if rank > 3:  # an aura behind the high ranks
+                o = disc(f"Aura{c['name']}", K.halo(f"Aura{c['name']}"), 1)
+                o.location, o.rotation_euler = neck + Vector((0, 1.5, 0.4)) * U, (math.radians(90), 0, 0)
+                o.scale = ((3.6 + 0.8 * (rank - 3)) * U * size,) * 3
+                bpy.context.view_layer.update()
+                set_halo(o, (1.0, 0.42, 0.12) if c.get("cruel") else (0.55, 0.78, 1.0) if rank == 4 else (1.0, 0.82, 0.45), 0.16 * (rank - 2))
+                who.add(o, "UpperTorso")
         if c.get("cape") and not small:
             red, gold = K.flat(rgb(c["cape"], (0.7, 0.1, 0.14)), 0.8), K.flat((1.0, 0.76, 0.22), 0.2)
             q = Parts()
@@ -606,7 +616,7 @@ class Film:
         for n in line["who"]:
             p = self.people[n]
             for o, s in p.wings:
-                o.rotation_euler = (0, 0, s * math.radians(10 * math.sin(t * (17 if line["action"] == "fall" else 2.6)) - 14))
+                o.rotation_euler = (0, 0, s * math.radians(10 * math.sin(t * (17 if line["action"] == "fall" else 2.6) - 0.5 * (p.wings.index((o, s)) // 2)) - 14))
             if p.halo:
                 left = 1 - ease((u - 0.30 - 0.25 * line["who"].index(n)) / 0.25) if "dim" in line["fx"] else 1.0
                 self.K.set_glow(p.halo, (1.0, 0.86, 0.45), 3.4 * left + 0.12)
@@ -680,6 +690,8 @@ class Film:
             "feet": (46, 1.6, 0.34, 0.10, 0.45), "item": (42, 2.7, head + 0.16, head * 0.97, 0.55)}[framing]
         if tall > 1.9:  # a giant needs more room
             back *= tall / 1.75
+        elif n == 1 and cast[0].wings and framing == "medium":  # room for the wings
+            back = 4.3
         elif n == 1 and not beside and framing in ("close", "medium"):  # near enough to read the face
             back, aim = (1.75, head * 0.90) if framing == "close" else (3.0, head * 0.80)
         if not cast:
@@ -1066,6 +1078,9 @@ def main():
             todo = [(s, (f - a) / fps, (b - a) / fps, folder / f"f{f:05d}.jpg") for s, (a, b) in zip(shots, ranges) for f in range(a, b)]
         if cfg.get("redo"):  # render just these line numbers again; frame names stay the same
             todo = [x for x in todo if x[0]["line"] + 1 in cfg["redo"]]
+        if cfg.get("resume"):  # carry on after an interruption; the last picture may be half written
+            there = sorted(folder.glob("*.jpg"))[:-1]
+            todo = [x for x in todo if x[3] not in there]
         only = cfg.get("only")  # testing: render every n-th item
         todo = todo[::int(only)] if only else todo
         folder.mkdir(parents=True, exist_ok=True)

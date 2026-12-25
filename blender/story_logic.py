@@ -1,0 +1,102 @@
+"""Shot planning for story videos (no bpy; unit-tested).
+
+A story is a list of lines, each with a place, a time, who is in it, what they do and how they feel.
+This turns lines plus their voice timing into camera shots, and picks the framing of each shot.
+"""
+from __future__ import annotations
+
+PLACES = ("town", "home", "woods", "bedroom", "living_room", "kitchen", "classroom", "hallway", "park", "shop", "cafe", "office")
+INDOOR = ("bedroom", "living_room", "kitchen", "classroom", "hallway", "shop", "cafe", "office")
+TIMES = ("day", "sunset", "night", "storm", "snow", "fog")
+ACTIONS = ("place", "stand", "talk", "walk", "run", "wave", "cheer", "laugh", "sad", "cry", "scared", "angry", "point", "look_up", "hug", "sleep", "jump", "kneel", "hold")
+MOODS = ("smile", "grin", "look", "laugh", "sleep", "peace", "sad", "worried", "cry", "shock", "angry")
+PROPS = ("ball", "gift", "letter", "phone", "book", "cake", "key", "photo")
+FRAMINGS = ("close", "medium", "wide", "low", "side")
+
+MAX_SHOT = 3.4  # a longer line is cut into two framings, so the picture changes every few seconds
+TAIL = 2.6      # picture after the last word
+
+# framings that suit an action, best first; the planner avoids repeating the previous one
+SUITS = {
+    "talk": ("medium", "close", "side"), "walk": ("medium", "low", "wide"), "run": ("low", "medium", "wide"),
+    "cry": ("close", "medium"), "sad": ("close", "medium", "wide"), "scared": ("close", "low", "medium"),
+    "angry": ("close", "low", "medium"), "laugh": ("medium", "close"), "sleep": ("medium", "close"),
+    "cheer": ("low", "medium", "wide"), "jump": ("low", "wide"), "look_up": ("low", "medium"),
+    "hug": ("medium", "side"), "wave": ("medium", "low"), "hold": ("medium", "close"), "kneel": ("medium", "wide"),
+    "point": ("medium", "low"), "stand": ("medium", "close", "low"), "place": ("wide", "medium"),
+}
+
+
+def clean(story):
+    """Validated copy of a story; unknown values fall back to safe ones instead of failing the render."""
+    cast = [dict(c) for c in story.get("cast", [])][:8]
+    names = [c["name"] for c in cast]
+    lines = []
+    for raw in story.get("lines", []):
+        who = [n for n in dict.fromkeys(raw.get("who") or []) if n in names][:3]
+        action = raw.get("action") if raw.get("action") in ACTIONS else "stand"
+        pet = bool(raw.get("pet")) and bool(story.get("pet"))
+        if not who and not pet:
+            action = "place"
+        lines.append({
+            "text": str(raw.get("text", "")), "who": who, "action": action, "pet": pet,
+            "place": raw.get("place") if raw.get("place") in PLACES else "town",
+            "time": raw.get("time") if raw.get("time") in TIMES else "day",
+            "mood": raw.get("mood") if raw.get("mood") in MOODS else "look",
+            "prop": raw.get("prop") if raw.get("prop") in PROPS else None,
+            "glow": bool(raw.get("glow")), "memory": bool(raw.get("memory")),
+        })
+    if not lines:
+        raise ValueError("The story has no lines.")
+    return {"cast": cast, "pet": story.get("pet") or None, "lines": lines}
+
+
+def plan_shots(lines, cues, tail=TAIL, max_shot=MAX_SHOT):
+    """[{line, start, end, framing, side, part}] covering 0 .. last word + tail without gaps.
+    cues: one {start, end} per line in seconds of the voice track."""
+    if len(lines) != len(cues):
+        raise ValueError(f"{len(lines)} lines but {len(cues)} voice timings")
+    shots, previous = [], None
+    for i, line in enumerate(lines):
+        start = 0.0 if i == 0 else max(shots[-1]["start"] + 0.2, cues[i]["start"] - 0.06)
+        end = cues[i + 1]["start"] - 0.06 if i + 1 < len(cues) else cues[i]["end"] + tail
+        end = max(end, start + 0.4)
+        if shots:
+            shots[-1]["end"] = start
+        spoken = cues[i]["end"] - start
+        parts = 1 if spoken <= max_shot else min(3, 1 + int(spoken // max_shot))
+        if line["action"] == "place":
+            parts = min(parts, 2)
+        for k in range(parts):
+            options = [f for f in SUITS[line["action"]] if f != previous] or list(SUITS[line["action"]])
+            # the first line of a new place shows more of it
+            if k == 0 and options and (i == 0 or lines[i - 1]["place"] != line["place"]) and "wide" in options:
+                framing = "wide"
+            else:
+                framing = options[(i + k) % len(options)] if line["action"] in ("stand", "walk") else options[0]
+            previous = framing
+            a = start + (cues[i]["end"] - start) * k / parts if k else start
+            b = start + (cues[i]["end"] - start) * (k + 1) / parts if k + 1 < parts else end
+            shots.append({"line": i, "part": k, "start": a, "end": b, "framing": framing, "side": 1 if (i + k) % 2 else -1})
+    return shots
+
+
+def frame_ranges(shots, fps):
+    """First and one-past-last frame of every shot; together they cover every frame exactly once."""
+    out = []
+    for s in shots:
+        a = round(s["start"] * fps)
+        out.append([a, max(a + 1, round(s["end"] * fps))])
+    for a, b in zip(out, out[1:]):
+        a[1] = b[0] = max(b[0], a[0] + 1)
+        b[1] = max(b[1], b[0] + 1)
+    return out
+
+
+def tone(line):
+    """Music colour of a line: warm, sad or tense."""
+    if line["mood"] in ("cry", "sad", "peace") or line["memory"]:
+        return "sad"
+    if line["mood"] in ("shock", "worried", "angry") or line["time"] in ("storm", "fog") or line["action"] == "scared":
+        return "tense"
+    return "warm"

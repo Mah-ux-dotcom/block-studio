@@ -6,6 +6,7 @@ import { runProcess, tail } from "./proc";
 import { ensureDir, exists, readJson, writeJson } from "../jobs/workspace";
 import type { DriverContext } from "../jobs/worker";
 import { editDecision, muxGraph, toAss, wordCaptions, type ClipInfo, type Cue } from "./animationPlan";
+import { assembleStory } from "./storyVideo";
 
 /** Width and height of a PNG from its header (no decoding). */
 async function pngSize(file:string):Promise<{w:number;h:number}|null>{
@@ -203,5 +204,6 @@ registerIntegrationDriver("ffmpeg",{async execute(context){
  if(a==="audio.assemble")return assembleAudio(context);
  if(a==="video.assemble")return assembleVideo(context);
  if(a==="pages.assemble")return assemblePages(context);
- throw new Error("FFmpeg step has no supported action. Supported: audio.assemble, video.assemble, pages.assemble.");
+ if(a==="story.assemble")return assembleStory(context,(args,cwd)=>ffmpeg(context,args,{cwd,label:"story assembly",timeoutMs:2*60*60*1000}));
+ throw new Error("FFmpeg step has no supported action. Supported: audio.assemble, video.assemble, pages.assemble, story.assemble.");
 }});

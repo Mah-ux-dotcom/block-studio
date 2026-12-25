@@ -57,11 +57,14 @@ class Look:
         l.new(self.fog.outputs[0], mix.inputs[2])
         l.new(mix.outputs[0], o.inputs[0])
         self.group = g
-        self.mats = {}
+        self.mats, self.glows, self.fog_now = {}, {}, None
         self.set_fog((0.5, 0.6, 0.8), 0)
 
     def set_fog(self, srgb, density):
         """density: fraction lost per metre, e.g. 0.01 light haze, 0.15 thick fog."""
+        if self.fog_now == (tuple(srgb), density):
+            return
+        self.fog_now = (tuple(srgb), density)
         self.fog.inputs[0].default_value = (*lin(srgb), 1)
         self.density.outputs[0].default_value = -density
 
@@ -113,7 +116,7 @@ class Look:
                 nt.links.new(sep.outputs[1], add.inputs[1])
                 nt.links.new(add.outputs[0], com.inputs[0])
                 nt.links.new(sep.outputs[2], com.inputs[1])
-                nt.links.new((com if pattern != "floor" else co).outputs[0 if pattern != "floor" else "Object"], t.inputs["Vector"])
+                nt.links.new(com.outputs[0], t.inputs["Vector"])
                 nt.links.new(t.outputs[0], b.inputs["Base Color"])
         self.finish(m, b.outputs[0])
         self.mats[key] = m
@@ -134,6 +137,9 @@ class Look:
         return m
 
     def set_glow(self, name, srgb, strength):
+        if self.glows.get(name) == (tuple(srgb), strength):
+            return
+        self.glows[name] = (tuple(srgb), strength)
         e = self.mats[name].node_tree.nodes["Glow"]
         e.inputs[0].default_value = (*lin(srgb), 1)
         e.inputs[1].default_value = strength
@@ -345,67 +351,90 @@ def lamp_post(K, name, at, glow, rot=0.0):
 
 
 # ---------------------------------------------------------------- faces and people
-def face_png(folder, mood):
-    """Decal for the front of the head (transparent PNG), drawn like classic Roblox faces."""
-    from PIL import Image, ImageDraw
-    f = Path(folder) / f"face_{mood}.png"
-    if f.exists():
-        return f
-    n = 1024
-    im = Image.new("RGBA", (n, n), (0, 0, 0, 0))
-    d = ImageDraw.Draw(im)
-    ink, white = (22, 16, 18, 255), (255, 255, 255, 255)
+MOODS = ("smile", "grin", "look", "laugh", "sleep", "peace", "sad", "worried", "cry", "shock", "angry")
 
-    def eye(x, y=440, rx=52, ry=88):
-        d.ellipse((x - rx, y - ry, x + rx, y + ry), fill=ink)
-        d.ellipse((x - rx * 0.55, y - ry * 0.72, x + rx * 0.35, y - ry * 0.1), fill=white)
+
+def face_image(mood):
+    """Decal for the front of the head, drawn like classic Roblox faces. Only needs numpy, which Blender ships."""
+    import numpy as np
+    name = "face_" + mood
+    if name in bpy.data.images:
+        return bpy.data.images[name]
+    n = 1024
+    yy, xx = np.mgrid[0:n, 0:n].astype(np.float32)
+    px = np.zeros((n, n, 4), np.float32)
+    ink, white, tongue, tear = (0.086, 0.063, 0.07, 1), (1, 1, 1, 1), (0.9, 0.27, 0.31, 1), (0.47, 0.78, 1, 0.92)
+
+    def fill(mask, colour):
+        px[mask] = colour
+
+    def oval(x, y, rx, ry):
+        return ((xx - x) / rx) ** 2 + ((yy - y) / ry) ** 2 <= 1
 
     def line(points, w=26):
-        d.line(points, fill=ink, width=w, joint="curve")
-        for x, y in (points[0], points[-1]):
-            d.ellipse((x - w / 2, y - w / 2, x + w / 2, y + w / 2), fill=ink)
+        for (x0, y0), (x1, y1) in zip(points, points[1:]):
+            dx, dy = x1 - x0, y1 - y0
+            k = np.clip(((xx - x0) * dx + (yy - y0) * dy) / max(dx * dx + dy * dy, 1e-6), 0, 1)
+            fill((xx - x0 - k * dx) ** 2 + (yy - y0 - k * dy) ** 2 <= (w / 2) ** 2, ink)
 
     def arc(cx, cy, rx, ry, a0, a1, w=26):
-        line([(cx + rx * math.cos(math.radians(a)), cy + ry * math.sin(math.radians(a))) for a in range(a0, a1 + 1, 4)], w)
+        line([(cx + rx * math.cos(math.radians(a)), cy + ry * math.sin(math.radians(a))) for a in range(a0, a1 + 1, 10)], w)
 
-    L_, R_ = 330, 694
+    def eye(x, y=440, rx=52, ry=88):
+        fill(oval(x, y, rx, ry), ink)
+        fill(oval(x - rx * 0.1, y - ry * 0.41, rx * 0.45, ry * 0.31), white)
+
+    def open_mouth(top, bottom):
+        fill(oval(512, (top + bottom) / 2, 160, (bottom - top) / 2) & (yy > (top + bottom) / 2), ink)
+        fill(oval(512, bottom - 52, 92, 52) & (yy > bottom - 43), tongue)
+
+    left, right = 330, 694
     if mood in ("smile", "grin", "look"):
-        eye(L_), eye(R_)
-        line([(L_ - 70, 290), (L_, 268), (L_ + 60, 285)], 20), line([(R_ - 60, 285), (R_, 268), (R_ + 70, 290)], 20)
+        eye(left), eye(right)
+        line([(left - 70, 290), (left, 268), (left + 60, 285)], 20), line([(right - 60, 285), (right, 268), (right + 70, 290)], 20)
         if mood == "smile":
             arc(512, 600, 150, 95, 20, 160)
         elif mood == "look":
             arc(512, 640, 80, 30, 20, 160)
         else:
-            d.chord((352, 520, 672, 790), 0, 180, fill=ink)
-            d.chord((420, 690, 604, 790), 10, 170, fill=(230, 70, 80, 255))
-            d.rectangle((380, 655, 644, 683), fill=white)
+            open_mouth(520, 790)
+            fill((abs(xx - 512) < 132) & (yy > 655) & (yy < 683), white)
     elif mood in ("laugh", "sleep", "peace"):
-        for x in (L_, R_):
+        for x in (left, right):
             arc(x, 470 if mood == "laugh" else 420, 75, 65, *((190, 350) if mood == "laugh" else (10, 170)))
         if mood == "laugh":
-            d.chord((352, 480, 672, 800), 0, 180, fill=ink)
-            d.chord((420, 690, 604, 800), 10, 170, fill=(230, 70, 80, 255))
+            open_mouth(480, 800)
         else:
             arc(512, 620, 95, 55, 20, 160)
     elif mood in ("sad", "worried", "cry"):
-        eye(L_, 455), eye(R_, 455)
-        line([(L_ - 85, 325), (L_ + 60, 262)], 24), line([(R_ + 85, 325), (R_ - 60, 262)], 24)
+        eye(left, 455), eye(right, 455)
+        line([(left - 85, 325), (left + 60, 262)], 24), line([(right + 85, 325), (right - 60, 262)], 24)
         if mood == "worried":
-            d.ellipse((462, 660, 562, 750), fill=ink)
+            fill(oval(512, 705, 50, 45), ink)
         else:
             arc(512, 760, 110, 70, 205, 335)
         if mood == "cry":
-            for x in (L_, R_):
-                d.rounded_rectangle((x - 26, 545, x + 26, 800), 26, fill=(120, 200, 255, 235))
+            for x in (left, right):
+                fill((abs(xx - x) < 26) & (yy > 560) & (yy < 780), tear)
+                fill(oval(x, 780, 26, 26), tear)
     elif mood == "shock":
-        for x in (L_, R_):
-            d.ellipse((x - 92, 350, x + 92, 534), fill=white, outline=ink, width=16)
-            d.ellipse((x - 30, 412, x + 30, 472), fill=ink)
-        line([(L_ - 75, 290), (L_ + 50, 250)], 24), line([(R_ + 75, 290), (R_ - 50, 250)], 24)
-        d.ellipse((448, 625, 576, 790), fill=ink)
-    im.save(f)
-    return f
+        for x in (left, right):
+            fill(oval(x, 442, 100, 100), ink), fill(oval(x, 442, 84, 84), white), fill(oval(x, 442, 30, 30), ink)
+        line([(left - 75, 290), (left + 50, 250)], 24), line([(right + 75, 290), (right - 50, 250)], 24)
+        fill(oval(512, 707, 64, 82), ink)
+    elif mood == "angry":
+        eye(left, 460), eye(right, 460)
+        line([(left - 85, 285), (left + 80, 372)], 34), line([(right + 85, 285), (right - 80, 372)], 34)
+        arc(512, 745, 120, 55, 205, 335)
+    # average 2x2 pixels for smooth edges (colour weighted by alpha), bottom row first as Blender wants
+    a = px[..., 3:]
+    small = np.concatenate([px[..., :3] * a, a], 2).reshape(n // 2, 2, n // 2, 2, 4).mean((1, 3))
+    small[..., :3] /= np.maximum(small[..., 3:], 1e-6)
+    small[small[..., 3] == 0, :3] = ink[:3]
+    img = bpy.data.images.new(name, n // 2, n // 2, alpha=True)
+    img.pixels.foreach_set(small[::-1].astype(np.float32).ravel())
+    img.pack()
+    return img
 
 
 HAIR = {
@@ -420,10 +449,11 @@ HAIR = {
 
 
 class Person:
-    def __init__(self, K, faces, name, skin, top, bottom, hair, hair_colour, size=1.0, sleeves="long", shoes=(0.95, 0.95, 0.95), extra=None, legs="long"):
+    def __init__(self, K, name, skin, top, bottom, hair, hair_colour, size=1.0, sleeves="long", shoes=(0.95, 0.95, 0.95), extra=None, legs="long"):
         look = {"skin": skin, "top": top, "bottom": bottom, "shoes": shoes, "hair": hair_colour, "hair_length": "bald", "sleeves": sleeves, "legs": legs, "dress": False}
         self.rig, _ = R.build_avatar(name, look, 0)
-        self.faces, self.name, U = faces, name, A.STUD
+        self.name, U = name, A.STUD
+        self.fresh = True
         self.parts = [o for o in bpy.data.objects if o.parent == self.rig]
         for o in self.parts:
             for m in o.data.materials:
@@ -456,6 +486,7 @@ class Person:
         R.attach(obj, self.rig, bone)
         self.rig.scale = scale
         self.parts.append(obj)
+        self.fresh = True
         return obj
 
     def _face(self, K, skin):
@@ -491,13 +522,15 @@ class Person:
 
     def face(self, mood):
         if mood != self.mood:
-            self.tex.image = bpy.data.images.load(str(face_png(self.faces, mood)), check_existing=True)
+            self.tex.image = face_image(mood)
             self.mood = mood
 
     def show(self, on=True):
-        self.rig.hide_render = not on
-        for o in self.parts:
-            o.hide_render = not on
+        if self.rig.hide_render != (not on) or self.fresh:  # writes make Blender rebuild the object
+            self.fresh = False
+            self.rig.hide_render = not on
+            for o in self.parts:
+                o.hide_render = not on
 
     def at(self, x, y, z=0.0, heading=0.0):
         """heading in degrees: 0 faces -Y, 90 faces +X, 180 faces +Y, -90 faces -X."""
@@ -541,7 +574,8 @@ class Dog:
 
     def show(self, on=True):
         for o in self.items.values():
-            o.hide_render = not on
+            if o.hide_render != (not on):
+                o.hide_render = not on
 
     def at(self, x, y, z=0.0, heading=0.0):
         self.root.location, self.root.rotation_euler = (x, y, z), (0, 0, math.radians(heading))

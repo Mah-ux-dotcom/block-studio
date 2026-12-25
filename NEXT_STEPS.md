@@ -57,6 +57,11 @@ Not tested in real Studio yet, so do this before building on it (details: GAME_A
 4. Then try the automatic import: Integrations → Roblox Studio MCP → Test connection, and run the job again with
    *Import into the open Roblox Studio place* ticked. If it fails, copy the job log.
 
+## 3a. Story videos on your PC
+1. ★ Story video → *Use the example story* → *Preview the pictures first*. You should get nine pictures.
+2. Quality *Draft* → *Make my video*. Listen for the narrator, the music and the rain in the storm.
+3. If it stops, send the message shown on the page. The job log says whether Blender used EEVEE (graphics card) or Cycles.
+
 ## 3b. AI redraw in Krita (optional, the step that redraws the panels)
 1. Krita → Settings → Manage Resources → Open Resource Folder; install the **Krita AI Diffusion** plugin from its releases page (github.com/Acly/krita-ai-diffusion), restart Krita.
 2. Open its docker (Settings → Dockers → AI Image Generation) → Configure → Connection → *Local managed server* → install. Pick the backend its installer offers for your graphics (DirectML for AMD/Intel graphics, or CPU), the **SD 1.5** workload, and in the optional models tick the **Line art** control model. It downloads several GB.

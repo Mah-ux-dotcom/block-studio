@@ -84,14 +84,14 @@ function assTime(t: number) {
 }
 
 /** ASS subtitles: big bold white words with a thick black outline, centred low in the frame. */
-export function toAss(words: { start: number; end: number; text: string }[], width: number, height: number) {
- const size = Math.round(Math.min(width, height) * 0.15);
+export function toAss(words: { start: number; end: number; text: string }[], width: number, height: number, style: { size?: number; margin?: number } = {}) {
+ const size = Math.round(Math.min(width, height) * (style.size ?? 0.15));
  const esc = (t: string) => t.replace(/[{}]/g, "").replace(/\\/g, "");
  return [
   "[Script Info]", "ScriptType: v4.00+", `PlayResX: ${width}`, `PlayResY: ${height}`, "WrapStyle: 2", "",
   "[V4+ Styles]",
   "Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding",
-  `Style: Word,Arial Black,${size},&H00FFFFFF,&H00FFFFFF,&H00000000,&H64000000,-1,0,0,0,100,100,0,0,1,${Math.max(2, Math.round(size * 0.09))},${Math.max(1, Math.round(size * 0.05))},2,20,20,${Math.round(height * 0.36)},1`,
+  `Style: Word,Arial Black,${size},&H00FFFFFF,&H00FFFFFF,&H00000000,&H64000000,-1,0,0,0,100,100,0,0,1,${Math.max(2, Math.round(size * 0.09))},${Math.max(1, Math.round(size * 0.05))},2,20,20,${Math.round(height * (style.margin ?? 0.36))},1`,
   "", "[Events]", "Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text",
   ...words.map(w => `Dialogue: 0,${assTime(w.start)},${assTime(w.end)},Word,,0,0,0,,{\\fad(40,0)}${esc(w.text)}`),
   "",

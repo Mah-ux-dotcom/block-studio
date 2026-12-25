@@ -169,8 +169,6 @@ for o in rain:
     o.visible_shadow = o.visible_diffuse = o.visible_glossy = False
 
 # ================================================================ cast
-faces = out / "faces"
-faces.mkdir(exist_ok=True)
 
 
 def bow(K, p, c, U):
@@ -190,12 +188,12 @@ def helmet(K, p, c, U):
 
 CURLS, INK = (0.30, 0.16, 0.08), (0.06, 0.045, 0.05)
 people = {
-    "max": Person(K, faces, "Max", (0.98, 0.80, 0.62), (0.16, 0.62, 0.36), (0.20, 0.30, 0.55), "curly", CURLS, 0.80),
-    "rosie": Person(K, faces, "Rosie", (0.52, 0.34, 0.22), (0.62, 0.32, 0.80), (0.95, 0.90, 0.85), "bun", INK, 0.76, "short", extra=bow),
-    "omar": Person(K, faces, "Omar", (0.80, 0.58, 0.40), (0.90, 0.30, 0.22), (0.22, 0.24, 0.30), "buzz", INK, 0.80, "short"),
-    "tess": Person(K, faces, "Tess", (1.0, 0.84, 0.70), (0.98, 0.55, 0.70), (0.35, 0.60, 0.90), "long", (0.88, 0.62, 0.25), 0.80, "short"),
-    "jay": Person(K, faces, "Jay", (0.90, 0.68, 0.50), (0.95, 0.72, 0.15), (0.30, 0.32, 0.36), "buzz", INK, 0.84, "short", extra=cap),
-    "worker": Person(K, faces, "Worker", (0.86, 0.62, 0.45), (1.0, 0.45, 0.08), (0.20, 0.25, 0.40), "buzz", INK, 1.05, extra=helmet),
+    "max": Person(K, "Max", (0.98, 0.80, 0.62), (0.16, 0.62, 0.36), (0.20, 0.30, 0.55), "curly", CURLS, 0.80),
+    "rosie": Person(K, "Rosie", (0.52, 0.34, 0.22), (0.62, 0.32, 0.80), (0.95, 0.90, 0.85), "bun", INK, 0.76, "short", extra=bow),
+    "omar": Person(K, "Omar", (0.80, 0.58, 0.40), (0.90, 0.30, 0.22), (0.22, 0.24, 0.30), "buzz", INK, 0.80, "short"),
+    "tess": Person(K, "Tess", (1.0, 0.84, 0.70), (0.98, 0.55, 0.70), (0.35, 0.60, 0.90), "long", (0.88, 0.62, 0.25), 0.80, "short"),
+    "jay": Person(K, "Jay", (0.90, 0.68, 0.50), (0.95, 0.72, 0.15), (0.30, 0.32, 0.36), "buzz", INK, 0.84, "short", extra=cap),
+    "worker": Person(K, "Worker", (0.86, 0.62, 0.45), (1.0, 0.45, 0.08), (0.20, 0.25, 0.40), "buzz", INK, 1.05, extra=helmet),
 }
 U = A.STUD
 for name, col, z in (("Max", (0.95, 0.95, 0.92), 3.3), ("Omar", (0.98, 0.95, 0.9), 3.3), ("Worker", (0.9, 1.0, 0.2), 3.0)):  # shirt stripes

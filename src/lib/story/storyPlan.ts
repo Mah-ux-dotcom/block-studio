@@ -1,0 +1,207 @@
+/**
+ * Turns a written story into a storyboard for the story-video renderer (blender/story_video.py).
+ * Pure and client-safe: the Story video page runs it as you type, and every choice can be changed there.
+ * It works from words, not understanding, so the result is a first draft for the user to correct.
+ */
+export const PLACES = { town: "Street", home: "In front of the house", woods: "Woods", bedroom: "Bedroom", living_room: "Living room", kitchen: "Kitchen", classroom: "Classroom", hallway: "School hallway", park: "Park", shop: "Shop", cafe: "Café", office: "Office" } as const;
+export const TIMES = { day: "Day", sunset: "Sunset", night: "Night", storm: "Storm", snow: "Snow", fog: "Fog" } as const;
+export const ACTIONS = { place: "Show the place", stand: "Stand", talk: "Talk", walk: "Walk", run: "Run", wave: "Wave", cheer: "Cheer", laugh: "Laugh", sad: "Look down, sad", cry: "Cry", scared: "Scared", angry: "Angry", point: "Point", look_up: "Look up", hug: "Hug", sleep: "Sleep", jump: "Jump", kneel: "Kneel", hold: "Hold something" } as const;
+export const MOODS = { smile: "Smile", grin: "Big smile", look: "Calm", laugh: "Laughing", sleep: "Asleep", peace: "Peaceful", sad: "Sad", worried: "Worried", cry: "Crying", shock: "Shocked", angry: "Angry" } as const;
+export const PROPS = { ball: "Ball", gift: "Gift", letter: "Letter", phone: "Phone", book: "Book", cake: "Cake", key: "Key", photo: "Photo" } as const;
+export const HAIR = { curly: "Curly", long: "Long", buzz: "Short", bun: "Buns" } as const;
+export const AGES = { kid: "Kid", teen: "Teen", adult: "Adult" } as const;
+export const EXTRAS = { none: "Nothing", cap: "Cap", bow: "Bow" } as const;
+
+export type Place = keyof typeof PLACES; export type Time = keyof typeof TIMES; export type Action = keyof typeof ACTIONS;
+export type Mood = keyof typeof MOODS; export type Prop = keyof typeof PROPS;
+export interface StoryCharacter { name: string; age: keyof typeof AGES; skin: string; hair: keyof typeof HAIR; hairColour: string; top: string; bottom: string; extra: keyof typeof EXTRAS }
+export interface StoryPet { name: string; fur: string; collar: string }
+export interface StoryLine { text: string; who: string[]; pet: boolean; place: Place; time: Time; action: Action; mood: Mood; prop: Prop | null; glow: boolean; memory: boolean }
+export interface Story { cast: StoryCharacter[]; pet: StoryPet | null; lines: StoryLine[] }
+
+export const MAX_LINES = 80, MAX_CAST = 8, MAX_LINE = 220;
+
+// ---------------------------------------------------------------- text
+/** One line per sentence; very long sentences are cut at a comma so the picture keeps changing. */
+export function splitStory(text: string): string[] {
+ const out: string[] = [];
+ for (const row of text.replace(/[“”]/g, '"').replace(/[‘’]/g, "'").split(/\r?\n/)) {
+  const sentences = row.replace(/\s+/g, " ").trim().replace(/\b(Mr|Mrs|Ms|Dr|St)\./g, "$1").match(/[^.!?…]+(?:[.!?…]+["')]*|$)/g) || [];
+  for (const s of sentences.map(x => x.trim()).filter(x => /[\p{L}\p{N}]/u.test(x))) {
+   let rest = s;
+   while (rest.length > 130) {
+    const cut = rest.slice(40, 130).lastIndexOf(", ");
+    const at = cut >= 0 ? 40 + cut + 1 : rest.slice(0, 130).lastIndexOf(" ");
+    if (at <= 0) break;
+    out.push(rest.slice(0, at).trim()); rest = rest.slice(at).trim();
+   }
+   out.push(rest.slice(0, MAX_LINE));
+  }
+ }
+ return out;
+}
+
+// ---------------------------------------------------------------- characters
+const ROLES: Record<string, { name: string; age: StoryCharacter["age"]; hair: StoryCharacter["hair"] }> = {
+ mom: { name: "Mom", age: "adult", hair: "long" }, mum: { name: "Mom", age: "adult", hair: "long" }, mother: { name: "Mom", age: "adult", hair: "long" }, mama: { name: "Mom", age: "adult", hair: "long" },
+ dad: { name: "Dad", age: "adult", hair: "buzz" }, father: { name: "Dad", age: "adult", hair: "buzz" }, papa: { name: "Dad", age: "adult", hair: "buzz" },
+ brother: { name: "Brother", age: "kid", hair: "curly" }, sister: { name: "Sister", age: "kid", hair: "long" },
+ grandma: { name: "Grandma", age: "adult", hair: "bun" }, grandmother: { name: "Grandma", age: "adult", hair: "bun" }, grandpa: { name: "Grandpa", age: "adult", hair: "buzz" }, grandfather: { name: "Grandpa", age: "adult", hair: "buzz" },
+ friend: { name: "Friend", age: "kid", hair: "curly" }, teacher: { name: "Teacher", age: "adult", hair: "long" }, bully: { name: "Bully", age: "teen", hair: "buzz" }, neighbor: { name: "Neighbor", age: "adult", hair: "buzz" }, neighbour: { name: "Neighbor", age: "adult", hair: "buzz" },
+ stranger: { name: "Stranger", age: "adult", hair: "buzz" }, doctor: { name: "Doctor", age: "adult", hair: "long" },
+};
+const FAMILY = new Set(["Mom", "Dad", "Brother", "Sister", "Grandma", "Grandpa"]);
+const NOT_NAMES = new Set(("I A An The And But Or So Then When While Where What Why Who How If Because Until After Before Now Once One Every Everyone Everybody Nobody Somebody Someone Something Nothing Everything Never Always Maybe Just Only Even Still That This These Those There Here He She It We They You His Her Its Our Their My Your In On At To From For With Without Of By As Not No Yes Oh Okay Please Thank Thanks Sorry Hello Hi Hey Wait Stop Go Come Look Let Don't Can't Won't Didn't Suddenly Finally Later Today Tomorrow Yesterday Tonight Morning Night Day Monday Tuesday Wednesday Thursday Friday Saturday Sunday January February March April May June July August September October November December Christmas Easter Halloween Roblox God Mr Mrs Ms Dr School Street Town City Park House Home America English All Some Many Most Two Three Four Five Six Seven Eight Nine Ten Nine Next Last First Kids Children People Inside Outside Down Up Out Far Away Straight Instead Slowly Quickly Years Weeks Days Hours Mom Mum Dad Mama Papa Mother Father Grandma Grandpa Grandmother Grandfather Brother Sister Teacher Doctor").split(" "));
+const PET_WORD = /\b(dog|puppy|pup|cat|kitten|kitty)\b/i;
+const SKINS = ["#f7cfa8", "#8d5a3a", "#e3b088", "#5f3c28", "#ffd9bd", "#b97f56"], TOPS = ["#2a9d5c", "#8e4fd0", "#e0492f", "#2f6fdb", "#e8b71a", "#e86aa6", "#1fa3a3", "#f0801f"];
+const BOTTOMS = ["#35507a", "#efe6d8", "#3a3d47", "#5b4a86", "#6b4a32"], HAIRS = ["#4d2a14", "#15101a", "#8a4a20", "#d9a441", "#241813", "#a33b1e"];
+
+const escapeRe = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+export function newCharacter(name: string, i: number, base: Partial<StoryCharacter> = {}): StoryCharacter {
+ return { name, age: "kid", skin: SKINS[i % SKINS.length], hair: (["curly", "bun", "buzz", "long"] as const)[i % 4], hairColour: HAIRS[i % HAIRS.length], top: TOPS[i % TOPS.length], bottom: BOTTOMS[i % BOTTOMS.length], extra: "none", ...base };
+}
+
+export function findCast(text: string): { cast: StoryCharacter[]; pet: StoryPet | null } {
+ const found: { name: string; at: number; base: Partial<StoryCharacter> }[] = [];
+ const add = (name: string, at: number, base: Partial<StoryCharacter> = {}) => { const f = found.find(x => x.name === name); if (f) f.at = Math.min(f.at, at); else found.push({ name, at, base }); };
+ // the pet first, so its name is not taken for a person
+ let pet: StoryPet | null = null; const named = new Map<string, string>();
+ const pm = PET_WORD.exec(text);
+ if (pm) {
+  const near = /\b(?:dog|puppy|pup|cat|kitten|kitty)\b,?\s+(?:is\s+|was\s+)?(?:named\s+|called\s+)?([A-Z][a-z]+)/.exec(text) || /\b([A-Z][a-z]+),?\s+(?:(?:is|was)\s+)?(?:my|his|her|their|our|the|a)\s+(?:\w+\s+)?(?:dog|puppy|pup|cat|kitten|kitty)\b/.exec(text);
+  pet = { name: near && !NOT_NAMES.has(near[1]) ? near[1] : pm[1][0].toUpperCase() + pm[1].slice(1).toLowerCase(), fur: "#edb266", collar: "#2673f2" };
+ }
+ const spoken = text.replace(/"[^"]*"/g, m => " ".repeat(m.length)); // "I" inside a quote is somebody else
+ const me = /\b(?:I|I'm|I'd|I've|I'll)\b/.exec(spoken); if (me) add("Me", me.index);
+ for (const m of text.matchAll(/\b([A-Z][a-z]{1,14})\b/g)) {
+  const w = m[1]; if (NOT_NAMES.has(w) || w === pet?.name) continue;
+  const before = text.slice(0, m.index).trimEnd(); const starts = !before || /[.!?:"\n]$/.test(before) || /\n\s*$/.test(text.slice(0, m.index));
+  // a capital at the start of a sentence proves nothing unless the word acts like a person or is capital elsewhere too
+  const acts = new RegExp("\\b" + w + "(?:'s\\b|,|\\s+(?:was|is|had|has|said|asked|ran|walked|went|got|chased|found|loved|lived|looked|saw|never|always|just|and|didn't|couldn't|wanted|took|held|smiled|cried|told|knew|felt|sat|stood|woke|heard|opened|gave|whispered|shouted|followed)\\b)").test(text);
+  const inside = new RegExp("[a-z,;]\\s+" + w + "\\b").test(text);
+  const place = new RegExp("\\b(?:in|at|near)\\s+" + w + "\\b").test(text) || new RegExp("\\b" + w + "\\s+(?:Street|Road|Avenue|City|Town|School|Park|Lake|Island)\\b").test(text);
+  if ((starts ? acts || inside : true) && !place) add(w, m.index!);
+ }
+ for (const m of text.matchAll(/\b(?:([Mm]y|[Hh]is|[Hh]er|[Tt]heir|[Oo]ur|[Tt]he|[Aa]n?)\s+)?(?:(?:little|big|older|younger|best|twin|baby|old|new|strange)\s+)*([A-Za-z][a-z]+)(?:,?\s+([A-Z][a-z]+)\b)?/g)) {
+  const word = m[2].toLowerCase(); if (!Object.prototype.hasOwnProperty.call(ROLES, word)) continue;
+  const role = ROLES[word];
+  if (/\b[A-Z][a-z]+ (?:is|was|became) $/.test(text.slice(0, m.index))) continue; // "Sam was my best friend" is still Sam
+  const own = m[3] && found.some(f => f.name === m[3]) ? m[3] : null; // "my brother Sam": one person, called Sam
+  if (own) { named.set(role.name, own); const f = found.find(x => x.name === own)!; f.base = { age: role.age, hair: role.hair, ...f.base }; f.at = Math.min(f.at, m.index!); }
+  else if (!named.has(role.name)) add(role.name, m.index!, { age: role.age, hair: role.hair });
+ }
+ const drop = new Set(named.keys());
+ const kept = found.filter(f => !drop.has(f.name)).sort((a, b) => a.at - b.at).slice(0, MAX_CAST);
+ const cast = kept.map((f, i) => newCharacter(f.name, i, f.base));
+ // a family shares its skin and hair colour: relatives, and the person they are related to
+ const kin = (n: string) => FAMILY.has(n) || [...named].some(([role, own]) => own === n && FAMILY.has(role));
+ const relatives = cast.filter(c => kin(c.name));
+ if (relatives.length) {
+  const m = /\b([Mm]y|[Oo]ur|[Hh]is|[Hh]er|[Tt]heir)\s+(?:\w+\s+)?(?:brother|sister|mom|mum|mother|mama|dad|father|papa|grandma|grandmother|grandpa|grandfather)\b/.exec(text);
+  const related = m && /^(my|our)$/i.test(m[1]) ? cast.find(c => c.name === "Me") : cast.find(c => c.name !== "Me" && !kin(c.name));
+  const base = related || relatives[0];
+  for (const c of relatives) { c.skin = base.skin; c.hairColour = base.hairColour; }
+ }
+ return { cast, pet };
+}
+
+// ---------------------------------------------------------------- reading a line
+const first = <T,>(rules: [RegExp, T][], s: string): T | null => { for (const [re, v] of rules) if (re.test(s)) return v; return null; };
+const PLACE_RULES: [RegExp, Place][] = [
+ [/\b(bed|bedroom|asleep|fell asleep|pillow|under the covers|his room|her room|my room)\b/i, "bedroom"], [/\b(woods|forest|trees|jungle|camp(?:ing)?)\b/i, "woods"],
+ [/\b(kitchen|breakfast|dinner|cook(?:ing|ed)?|fridge)\b/i, "kitchen"], [/\b(classroom|class|teacher|homework|lesson|exam)\b/i, "classroom"], [/\b(hallway|lockers?|school)\b/i, "hallway"],
+ [/\b(living room|couch|sofa|tv|television)\b/i, "living_room"], [/\b(playground|park|bench|picnic)\b/i, "park"], [/\b(store|shop|supermarket|mall)\b/i, "shop"], [/\b(caf[eé]|coffee|restaurant|diner)\b/i, "cafe"], [/\b(office|hospital|police station)\b/i, "office"],
+ [/\b((?:front |the )door|doorstep|porch|front yard|knock(?:ed|s)?|came home|got home|way home|went home|all the way home|the house|our house|my house|his house|her house|doorbell)\b/i, "home"], [/\b(street|road|town|sidewalk|city|outside|neighbou?rhood|truck|bus|streetlights?)\b/i, "town"],
+];
+const TIME_RULES: [RegExp, Time][] = [
+ [/\b(storm(?:s|y)?|thunder|lightning|rain(?:s|ed|ing|y)?|pouring)\b/i, "storm"], [/\b(snow(?:s|ed|ing|y)?|blizzard|christmas)\b/i, "snow"], [/\b(fog|foggy|mist|misty)\b/i, "fog"],
+ [/\b(morning|next day|noon|afternoon|sunny|sunshine|daylight|after school)\b/i, "day"], [/\b(sunset|evening|sun went down|dusk)\b/i, "sunset"], [/\b(night|nights|midnight|tonight|moon|stars|asleep|went dark|in the dark|bedtime)\b/i, "night"],
+];
+const ACTION_RULES: [RegExp, Action, Mood | null][] = [
+ [/\b(sleep|sleeping|asleep|slept|dream(?:s|ed|ing|t)?)\b/i, "sleep", "sleep"], [/\b(hug(?:s|ged|ging)?|held (?:him|her|me|them) (?:tight|close)|in (?:his|her|my) arms)\b/i, "hug", null],
+ [/\b(cry|cries|cried|crying|tears|sobb(?:ed|ing)|wept)\b/i, "cry", "cry"], [/\b(laugh(?:s|ed|ing)?|giggl(?:e|ed|ing)|made fun)\b/i, "laugh", "laugh"],
+ [/\b(scream(?:s|ed|ing)?|scared|terrified|afraid|frightened|shaking|trembl(?:ed|ing)|froze)\b/i, "scared", "shock"], [/\b(angry|mad|furious|yell(?:s|ed|ing)?|hated?|argu(?:ed|ing)|fight(?:ing)?|fought|slammed)\b/i, "angry", "angry"],
+ [/\b(ran|run|runs|running|chas(?:e|ed|ing)|rushed|raced|escap(?:e|ed))\b/i, "run", null], [/\b(cheer(?:s|ed|ing)?|won|celebrat(?:e|ed|ing)|hooray|party|danc(?:e|ed|ing))\b/i, "cheer", "grin"],
+ [/\b(jump(?:s|ed|ing)?|leapt)\b/i, "jump", null], [/\bplay(?:s|ed|ing)?\b/i, "cheer", "grin"], [/\bwait(?:s|ed|ing)?\b/i, "stand", "worried"], [/\b(wav(?:e|ed|es|ing)|goodbye|said hello|said hi)\b/i, "wave", "smile"], [/\b(knelt|kneel(?:s|ed|ing)?|on (?:his|her|my) knees|pray(?:ed|ing)?|begged)\b/i, "kneel", null],
+ [/\b(point(?:s|ed|ing)?)\b/i, "point", null], [/\b(looked up|looks up|in the sky|up at|stars)\b/i, "look_up", null],
+ [/\b(sa(?:y|ys|id)|ask(?:s|ed)?|told|tells|whisper(?:s|ed)?|shout(?:s|ed)?|answered|replied|talk(?:s|ed|ing)?|called)\b/i, "talk", null], [/\b(walk(?:s|ed|ing)?|followed|went|came|wander(?:ed|ing)?|left)\b/i, "walk", null],
+ [/\b(sad|alone|lonely|missed|miss|sorry|died|gone|lost|broke(?:n)?|hurt)\b/i, "sad", "sad"],
+];
+const MOOD_RULES: [RegExp, Mood][] = [
+ [/\b(cried|crying|tears|sobb)/i, "cry"], [/\b(scared|terrified|scream|suddenly|shock(?:ed)?|couldn't believe|impossible|ghost|monster)\b/i, "shock"], [/\b(worried|lost|alone|nervous|help|please|couldn't find|danger|storm|dark)\b/i, "worried"],
+ [/\b(sad|died|missed|miss|sorry|lonely|goodbye|broke(?:n)?|hurt|gone)\b/i, "sad"], [/\b(angry|mad|furious|hate)\b/i, "angry"], [/\b(laugh|funny|joke)/i, "laugh"], [/\b(won|best day|amazing|surprise|birthday|excited|yay|love[ds]?)\b/i, "grin"], [/\b(happy|smil(?:e|ed|ing)|friends?|home|safe|together|proud|thank)\b/i, "smile"],
+];
+const PROP_RULES: [RegExp, Prop][] = [[/\b(gift|present)\b/i, "gift"], [/\b(letter|note|envelope)\b/i, "letter"], [/\b(phone|text message)\b/i, "phone"], [/\b(book|diary|notebook)\b/i, "book"], [/\b(cake|cupcake)\b/i, "cake"], [/\bkeys?\b/i, "key"], [/\b(photo|photograph|picture)\b/i, "photo"], [/\bball\b/i, "ball"]];
+const GLOW = /\b(magic(?:al)?|glow(?:s|ed|ing)?|angel|ghost|shining|shone|miracle|golden light|wish(?:es)?)\b/i;
+const MEMORY = /\b(years ago|used to|i remember|remembered when|when (?:i|he|she|we) (?:was|were) (?:little|young|a kid|kids))\b/i;
+
+/** The whole storyboard: who, where, when, doing what, for every sentence. */
+export function planStory(text: string, known?: { cast: StoryCharacter[]; pet: StoryPet | null }): Story {
+ const { cast, pet } = known || findCast(text);
+ const roleOf = (name: string) => Object.entries(ROLES).filter(([, r]) => r.name === name).map(([w]) => w);
+ // "my brother Sam": the word brother means Sam later on
+ const alias = new Map<string, string>();
+ for (const [w] of Object.entries(ROLES)) { const m = new RegExp("\\b" + w + ",?\\s+([A-Z][a-z]+)\\b").exec(text); if (m && cast.some(c => c.name === m[1])) alias.set(w, m[1]); }
+ let place: Place = "town", time: Time = "day", last: string[] = [], lastPet = false;
+ const lines = splitStory(text).map((raw, i): StoryLine => {
+  const script = /^([A-Z][\w ]{0,20}):\s*(.+)$/.exec(raw); // "Leo: Where are you?"
+  const speaker = script && cast.find(c => c.name.toLowerCase() === script[1].trim().toLowerCase())?.name;
+  const s = speaker ? script![2] : raw;
+  place = first(PLACE_RULES, s) ?? place; time = first(TIME_RULES, s) ?? (i === 0 ? "day" : time);
+  const named = cast.map(c => {
+   if (c.name === speaker) return { n: c.name, at: -1 };
+   const words = c.name === "Me" ? "I|I'm|I'd|I've|I'll|me|we|us" : [escapeRe(c.name), ...roleOf(c.name), ...[...alias].filter(([, n]) => n === c.name).map(([w]) => w)].join("|");
+   const m = new RegExp("\\b(?:" + words + ")\\b", c.name === "Me" ? "" : "i").exec(c.name === "Me" ? s.replace(/"[^"]*"/g, " ") : s);
+   return m ? { n: c.name, at: m.index } : null;
+  }).filter((x): x is { n: string; at: number } => !!x).sort((a, b) => a.at - b.at).map(x => x.n);
+  const others = last.filter(n => n !== "Me" && !named.includes(n));
+  let who = named;
+  if (/\b(he|she|him|her|his)\b/i.test(s) && !named.some(n => n !== "Me") && others.length) who = /^\W*(?:I|we)\b/i.test(s) ? [...named, others[0]] : [others[0], ...named];
+  else if (/\b(they|them|we|us)\b/i.test(s) && others.length) who = [...named, ...others];
+  const petHere = !!pet && (new RegExp("\\b(?:" + escapeRe(pet.name) + "|dog|puppy|pup|cat|kitten|kitty)\\b", "i").test(s) || (lastPet && /\b(it|they|them|both|together)\b/i.test(s)));
+  let hit: [Action, Mood | null] | null = null;
+  for (const [re, a, m] of ACTION_RULES) if (re.test(s)) { hit = [a, m]; break; }
+  if (/"/.test(s) || speaker) hit = hit && ["cry", "angry", "scared", "laugh"].includes(hit[0]) ? hit : ["talk", null];
+  // nobody named: scenery at the start or for a sentence about the place, otherwise stay with the last person
+  const scenery = i === 0 || first(PLACE_RULES, s) !== null || first(TIME_RULES, s) !== null;
+  if (!who.length && !petHere && !(scenery && !hit) && last.length && i > 0) who = last.slice(0, 1);
+  const prop = first(PROP_RULES, s);
+  let action: Action = hit?.[0] ?? (prop && who.length ? "hold" : "stand");
+  if (action === "sleep") place = first(PLACE_RULES, s) ?? "bedroom";
+  if (!who.length && !petHere) action = "place";
+  const mood: Mood = hit?.[1] ?? first(MOOD_RULES, s) ?? (action === "sad" ? "sad" : action === "hug" ? "peace" : action === "wave" || action === "cheer" ? "smile" : time === "storm" || time === "fog" ? "worried" : "look");
+  if (who.length) last = who; lastPet = petHere;
+  return { text: s, who: who.slice(0, 3), pet: petHere, place, time, action, mood, prop: prop && who.length ? prop : null, glow: GLOW.test(s), memory: MEMORY.test(s) };
+ });
+ return { cast, pet, lines: lines.slice(0, MAX_LINES) };
+}
+
+/** Check a storyboard that came over the wire. Throws with a message the user can act on. */
+export function cleanStory(raw: unknown): Story {
+ const o = (raw && typeof raw === "object" ? raw : {}) as Record<string, unknown>;
+ const pick = <T extends object>(set: T, v: unknown, fallback: keyof T) => (typeof v === "string" && Object.prototype.hasOwnProperty.call(set, v) ? v : fallback) as keyof T;
+ const colour = (v: unknown, f: string) => typeof v === "string" && /^#[0-9a-f]{6}$/i.test(v) ? v : f;
+ const cast = (Array.isArray(o.cast) ? o.cast : []).slice(0, MAX_CAST).map((c: Record<string, unknown>, i) => {
+  const d = newCharacter(String(c?.name ?? "").trim().slice(0, 30), i);
+  return { name: d.name, age: pick(AGES, c?.age, "kid"), hair: pick(HAIR, c?.hair, d.hair), extra: pick(EXTRAS, c?.extra, "none"), skin: colour(c?.skin, d.skin), hairColour: colour(c?.hairColour, d.hairColour), top: colour(c?.top, d.top), bottom: colour(c?.bottom, d.bottom) } as StoryCharacter;
+ });
+ if (cast.some(c => !c.name)) throw new Error("Every character needs a name.");
+ if (new Set(cast.map(c => c.name)).size !== cast.length) throw new Error("Two characters have the same name.");
+ const p = o.pet as Record<string, unknown> | null | undefined;
+ const pet = p && typeof p === "object" ? { name: String(p.name ?? "Pet").slice(0, 30), fur: colour(p.fur, "#edb266"), collar: colour(p.collar, "#2673f2") } : null;
+ const rows = Array.isArray(o.lines) ? o.lines as Record<string, unknown>[] : [];
+ if (!rows.length) throw new Error("Write a story first: it has no lines.");
+ if (rows.length > MAX_LINES) throw new Error("A story video can have at most " + MAX_LINES + " lines.");
+ const lines = rows.map((l, i): StoryLine => {
+  const text = String(l?.text ?? "").replace(/\s+/g, " ").trim();
+  if (!/[\p{L}\p{N}]/u.test(text)) throw new Error("Line " + (i + 1) + " is empty.");
+  if (text.length > 600) throw new Error("Line " + (i + 1) + " is too long.");
+  const who = [...new Set((Array.isArray(l.who) ? l.who : []).map(String))].filter(n => cast.some(c => c.name === n)).slice(0, 3);
+  const prop = typeof l.prop === "string" && Object.prototype.hasOwnProperty.call(PROPS, l.prop) ? l.prop as Prop : null;
+  return { text, who, pet: !!l.pet && !!pet, place: pick(PLACES, l.place, "town"), time: pick(TIMES, l.time, "day"), action: pick(ACTIONS, l.action, "stand"), mood: pick(MOODS, l.mood, "look"), prop, glow: l.glow === true, memory: l.memory === true };
+ });
+ return { cast, pet, lines };
+}
+
+/** Seconds of video, before any voice exists. */
+export const guessSeconds = (lines: { text: string }[]) => lines.reduce((t, l) => t + Math.max(1.2, l.text.length / 14) + 0.35, 2.3);

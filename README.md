@@ -38,6 +38,8 @@ video assembly and Clip Studio handoff folders. Piper, Roblox Studio MCP and the
 implemented but were tested only with stand-ins. See IMPLEMENTATION_STATUS.md for the exact
 verification of each piece and NEXT_STEPS.md for the first run on Windows.
 
+**Story videos:** write a story and get a narrated toy-town video with music and captions: see STORY_VIDEOS.md.
+
 **Game animations:** Blender actions on an R15 rig can be exported as Roblox animations for your own game: see GAME_ANIMATIONS.md.
 
 Pages: Production desk (Ollama plans, integrations, queue), Characters, Roblox story, Audio,
@@ -65,4 +67,4 @@ Settings, character specifications and production jobs are stored locally under 
 
 ## Verification status
 
-CI runs typecheck, 62 TypeScript tests, 44 Python tests and the Next.js build. Real Blender 5.3 + MPFB2 and FFmpeg runs were done in a Linux container (see IMPLEMENTATION_STATUS.md). Nothing has been run on Windows yet, nor with the MakeHuman asset pack, a Piper voice, Roblox Studio, Krita, Clip Studio Paint or Ollama: NEXT_STEPS.md is the checklist for that first real run.
+CI runs typecheck, 72 TypeScript tests, 53 Python tests and the Next.js build. Real Blender 5.3 + MPFB2 and FFmpeg runs were done in a Linux container (see IMPLEMENTATION_STATUS.md). Nothing has been run on Windows yet, nor with the MakeHuman asset pack, a Piper voice, Roblox Studio, Krita, Clip Studio Paint or Ollama: NEXT_STEPS.md is the checklist for that first real run.

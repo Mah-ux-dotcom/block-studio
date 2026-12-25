@@ -7,6 +7,7 @@ import { dataRoot, ensureDir, exists, readJson, writeJson } from "../jobs/worksp
 import type { DriverContext } from "../jobs/worker";
 import { animationModelXml, validateClips } from "./robloxAnimations";
 import { estimateTimeline, sliceTimeline, type ClipInfo, type Cue } from "./animationPlan";
+import { renderStory } from "./storyVideo";
 
 const script=(name:string)=>path.resolve(process.cwd(),"blender",name);
 const uuid=/^[a-f0-9-]{36}$/i;
@@ -280,8 +281,9 @@ registerIntegrationDriver("blender",{
   if(action==="animation.render")return renderAnimation(context);
   if(action==="animation.export")return exportAnimations(context);
   if(action==="pages.compose")return composePages(context);
+  if(action==="story.render")return renderStory(context,(cfg,out)=>runBlender(context,["--python",script("story_video.py"),"--",cfg,out],"story render",24*60*60*1000));
   const text=(context.step.title+" "+context.step.description).toLowerCase();
   if(!action&&(text.includes("probe mpfb2")||text.includes("inspect mpfb2 installation")))return probe(context);
-  throw new Error("Blender step has no supported action. Supported: mpfb.probe, character.build, panels.render, scene.render, animation.render, animation.export, pages.compose.");
+  throw new Error("Blender step has no supported action. Supported: mpfb.probe, character.build, panels.render, scene.render, animation.render, animation.export, pages.compose, story.render.");
  }
 });

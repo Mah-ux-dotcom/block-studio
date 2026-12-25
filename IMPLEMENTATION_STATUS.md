@@ -11,6 +11,18 @@ checkpoint. Not available in the container: Windows, the MakeHuman system asset 
 model, Roblox Studio, Clip Studio Paint and Ollama (their download hosts are blocked here). Krita 5.2.2
 (Linux) was installed for the Krita steps and run headless with `kritarunner`.
 
+## Story videos, 2026-12-25
+
+New page `/story` (see STORY_VIDEOS.md) with the actions `story.render` and `story.assemble`. Run from the page in a
+browser on Linux: preview pictures, cancel, and a complete nine-line video with a real Piper voice. All 12 places were
+rendered. Every place was also checked without rendering for furniture or trees blocking the camera (standing, walking,
+running and hugging, all camera angles); left over: a table or door edge can cover part of the pet when it is alone in the
+living room or kitchen.
+
+Not tested: Windows, and EEVEE on a real graphics card (only a few stills on a software driver).
+
+Limits: the storyboard comes from matching words, pets are always a puppy, mouths do not move, one narrator voice.
+
 ## Roblox + Blender rerun, 2026-12-25
 
 Run through the app on Blender 5.3.1, FFmpeg 6.1 and **real Piper voices** (lessac, ryan). Roblox Studio was

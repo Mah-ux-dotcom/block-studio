@@ -149,6 +149,9 @@ def act(action, t, u, i, n, side):
     return idle, 0, 0
 
 
+SPEED = {"walk": 1.3, "run": 4.2}  # metres per second
+
+
 class Film:
     def __init__(self, cfg):
         SB.reset()
@@ -214,17 +217,103 @@ class Film:
         if line["pet"] and self.dog:
             self.dog.at(1.0, 2.3, 0.98 + 0.008 * math.sin(t * 2.4), -40).run(0, 0)
 
-    def scene(self, line, shot, place, t, u, length):
-        w, action, side = self.world, line["action"], place.side or shot["side"]
-        cast = [self.people[n] for n in line["who"]]
+    def camera(self, line, shot, place, side, along, u, off_scale=1.0, closer=1.0):
+        """Where the camera stands (worked out in the place's local frame): position, aim, lens, centre, head height."""
+        action, cast = line["action"], [self.people[n] for n in line["who"]]
         n = len(cast)
-        speed = {"walk": 1.3, "run": 4.2}.get(action, 0.0)
-        distance = min(speed * length, place.travel)
-        along = distance * (0.5 - u)  # they come toward the camera, which backs away with them
         road = -2.9 if action == "run" and line["place"] == "town" else 0.0
         gap = 0.5 if action == "hug" else 1.25 if action in ("cheer", "scared", "angry", "jump") else 1.12
         tall = max([p.size for p in cast], default=0.0) * HEAD
-        low = action in ("kneel", "sleep")
+        beside = line["pet"] and cast and not (action == "hug" and n == 1)
+        head = tall * (0.62 if action in ("kneel", "sleep") else 1.0) if cast else 0.62
+        framing = "medium" if action == "hug" and shot["framing"] == "side" else shot["framing"]
+        lens, back, z, aim, off = {
+            "close": (42, 2.7, head + 0.16, head * 0.97, 0.55), "medium": (35, 3.7, head * 0.96, head * 0.78, 0.7), "wide": (28, 4.9, head * 0.9 + 0.6, head * 0.75, 1.2),
+            "low": (28, 3.1, 0.5, head * 0.86, 0.6), "side": (36, 3.2, head + 0.05, head * 0.85, 2.2)}[framing]
+        if not cast:
+            back, z, aim = back * 0.62, 0.55, 0.42
+        width = 0.95 + (n - 1) * gap + (0.9 if beside else 0) + (0.4 if action in ("cheer", "point", "wave") else 0)
+        scene = bpy.context.scene.render
+        shape = min(1.0, scene.resolution_x / scene.resolution_y)
+        back = max(back, width * lens / (36 * shape) * 1.08)
+        if back > place.reach:  # a small room: use a wider lens instead of backing through the wall
+            lens, back = max(18, lens * place.reach / back), place.reach
+        lens, back = max(18, lens * closer), back * closer
+        back *= 1.03 - 0.08 * u
+        centre = (0.4 if beside else 0) + road
+        pos = place.world(centre + side * off * off_scale * min(1, back / 3), along - back, z)
+        return pos, place.world(centre, along, aim), lens, centre, head
+
+    def clear_view(self, line, shot, place, length):
+        """Try the camera path before filming: other side, less sideways, closer, a shorter walk, until nothing is in the way."""
+        if "view" in shot:
+            return shot["view"]
+        graph, scene = bpy.context.evaluated_depsgraph_get(), bpy.context.scene
+        solid = {o.name for o in self.world.sets[self.world.shown[0]] if o.type == "MESH" and not o.hide_render}
+
+        def blocked(a, b, stop):
+            way = Vector(b) - Vector(a)
+            far, way, at = way.length - stop, way.normalized(), Vector(a)
+            start = at.copy()
+            for _ in range(12):
+                left = far - (at - start).length
+                if left <= 0:
+                    return False
+                hit, where, _n, _i, o, _m = scene.ray_cast(graph, at, way, distance=left)
+                if not hit:
+                    return False
+                if o.name in solid:
+                    return True
+                at = where + way * 0.002
+            return False
+
+        cast = [self.people[n] for n in line["who"]]
+        moving = SPEED.get(line["action"], 0.0)
+        road = -2.9 if line["action"] == "run" and line["place"] == "town" else 0.0
+        first, best = place.side or shot["side"], None
+        for travel in ((1.0, 0.6, 0.3, 0.1) if moving else (1.0,)):
+            for closer in (1.0, 0.85, 0.7, 0.55):
+                for off in (1.0, 0.5, 0.1):
+                    for side in (first, -first):
+                        bad = 0
+                        for u in (0.0, 0.5, 1.0):
+                            along = min(moving * length, place.travel) * travel * (0.5 - u)
+                            pos, aim, lens, _c, _h = self.camera(line, shot, place, side, along, u, off, closer)
+                            gap = 0.5 if line["action"] == "hug" else 1.15
+                            for i, p in enumerate(cast):
+                                x = (i - (len(cast) - 1) / 2) * gap + road
+                                for dx, z in ((0, 0.92), (0, 0.55), (-0.45, 0.6), (0.45, 0.6)):
+                                    bad += blocked(pos, place.world(x + dx * p.size, along, z * p.size * HEAD), 0.45)
+                            if line["pet"]:
+                                x = (len(cast) - 1) / 2 * gap + 0.78 + road if cast else road
+                                for z in (0.4, 0.65):
+                                    bad += blocked(pos, place.world(x, along, z), 0.45)
+                            # nothing right in front of the lens either
+                            ahead = (aim - pos).normalized()
+                            right = ahead.cross(Vector((0, 0, 1))).normalized()
+                            up = right.cross(ahead)
+                            for sx, sy in ((0, 0.9), (-0.9, 0.9), (0.9, 0.9), (-0.9, 0), (0.9, 0)):
+                                shape = scene.render.resolution_x / scene.render.resolution_y
+                                w, h = (18 / lens * min(1, shape), 18 / lens / max(1, shape))
+                                bad += blocked(pos, pos + (ahead + right * sx * w + up * sy * h).normalized() * 1.1, 0)
+                        if best is None or bad < best[0]:
+                            best = (bad, (side, off, closer, travel))
+                        if not bad:
+                            shot["view"] = best[1]
+                            return best[1]
+        shot["view"] = best[1]
+        return best[1]
+
+    def scene(self, line, shot, place, t, u, length):
+        w, action = self.world, line["action"]
+        side, off_scale, closer, less_travel = self.clear_view(line, shot, place, length)
+        cast = [self.people[n] for n in line["who"]]
+        n = len(cast)
+        speed = SPEED.get(action, 0.0)
+        distance = min(speed * length, place.travel) * less_travel
+        along = distance * (0.5 - u)  # they come toward the camera, which backs away with them
+        road = -2.9 if action == "run" and line["place"] == "town" else 0.0
+        gap = 0.5 if action == "hug" else 1.25 if action in ("cheer", "scared", "angry", "jump") else 1.12
         alone_with_dog = action == "hug" and n == 1 and line["pet"]
         for i, p in enumerate(cast):
             x = (i - (n - 1) / 2) * gap
@@ -251,24 +340,8 @@ class Film:
             o.location = place.world(x + (0 if action == "hold" else side * 0.42), along - (0.66 if action == "hold" else 0.5) * p.size, (0.88 if held else 0.75) * p.size + 0.015 * math.sin(t * 2))
             o.rotation_euler = (math.radians(-12), 0, math.radians(place.turn + side * 9))
             hide(o, False)
-        # camera, in the place's local frame
-        head = tall * (0.62 if low else 1.0) if cast else 0.62
-        framing = "medium" if action == "hug" and shot["framing"] == "side" else shot["framing"]
-        lens, back, z, aim, off = {
-            "close": (42, 2.7, head + 0.16, head * 0.97, 0.55), "medium": (35, 3.7, head * 0.96, head * 0.78, 0.7), "wide": (28, 4.9, head * 0.9 + 0.6, head * 0.75, 1.2),
-            "low": (28, 3.1, 0.5, head * 0.86, 0.6), "side": (36, 3.2, head + 0.05, head * 0.85, 2.2)}[framing]
-        if not cast:
-            back, z, aim = back * 0.62, 0.55, 0.42
-        width = 0.95 + (n - 1) * gap + (0.9 if line["pet"] and cast and not alone_with_dog else 0) + (0.4 if action in ("cheer", "point", "wave") else 0)
-        scene = bpy.context.scene.render
-        shape = min(1.0, scene.resolution_x / scene.resolution_y)
-        back = max(back, width * lens / (36 * shape) * 1.08)
-        if back > place.reach:  # a small room: use a wider lens instead of backing through the wall
-            lens, back = max(18, lens * place.reach / back), place.reach
-        back *= 1.03 - 0.08 * u
-        centre = (0.4 if line["pet"] and cast and not alone_with_dog else 0) + road
-        pos = place.world(centre + side * off * min(1, back / 3), along - back, z)
-        w.look(pos, place.world(centre, along, aim), lens)
+        pos, aim, lens, centre, head = self.camera(line, shot, place, side, along, u, off_scale, closer)
+        w.look(pos, aim, lens)
         w.face_light(line["place"], line["time"], centre - side * 1.3, along - 2.5, head + 1.3)
         if line["glow"]:
             w.glow(place.world(centre, along + 0.9, head * 0.95), u, power=0.3 if line["place"] in G.INDOOR else 1.0)

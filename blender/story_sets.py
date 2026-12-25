@@ -17,6 +17,7 @@ from mathutils import Matrix, Vector  # type: ignore
 import set_library as S
 import set_locations as L
 from story_kit import zombie_parts, WARM, Look, Parts, car, disc, house, lamp_post, lin, link, pine, round_tree, set_halo
+from story_gods import Gods
 from story_logic import INDOOR
 
 
@@ -45,10 +46,12 @@ SKIES = {
     "snow": ((0.55, 0.64, 0.80), (0.84, 0.89, 0.96), (0.72, 0.82, 1.0), 0.95, (50, -30), (0.9, 0.94, 1.0), 1.4, (0.84, 0.89, 0.96), 0.018),
     "eerie": ((0.02, 0.05, 0.07), (0.13, 0.27, 0.20), (0.34, 0.55, 0.50), 0.85, (38, -25), (0.66, 0.95, 0.78), 2.2, (0.12, 0.24, 0.19), 0.013),
     "fog": ((0.30, 0.36, 0.48), (0.36, 0.42, 0.54), (0.48, 0.56, 0.74), 0.65, (40, 40), (0.6, 0.7, 1.0), 0.1, (0.36, 0.42, 0.54), 0.085),
+    "red": ((0.20, 0.02, 0.05), (1.0, 0.30, 0.12), (0.80, 0.40, 0.42), 0.72, (56, -24), (1, 0.56, 0.36), 2.0, (0.72, 0.18, 0.11), 0.012),
+    "ash": ((0.40, 0.41, 0.50), (0.95, 0.72, 0.56), (0.78, 0.78, 0.82), 0.75, (62, -34), (1.0, 0.74, 0.50), 2.6, (0.82, 0.66, 0.57), 0.016),
 }
 # soft light near the camera so faces read: colour, watts at about 3 m
-KEYS = {"day": ((1, 0.95, 0.88), 25), "sunset": ((1, 0.85, 0.68), 50), "night": ((1, 0.86, 0.68), 210), "storm": ((0.74, 0.86, 1), 250), "snow": ((0.9, 0.95, 1), 60), "fog": ((0.78, 0.87, 1), 230), "eerie": ((0.80, 1, 0.86), 200)}
-DARK = ("night", "storm", "fog", "eerie")
+KEYS = {"day": ((1, 0.95, 0.88), 25), "sunset": ((1, 0.85, 0.68), 50), "night": ((1, 0.86, 0.68), 210), "storm": ((0.74, 0.86, 1), 250), "snow": ((0.9, 0.95, 1), 60), "fog": ((0.78, 0.87, 1), 230), "eerie": ((0.80, 1, 0.86), 200), "red": ((1, 0.80, 0.66), 75), "ash": ((1, 0.95, 0.88), 80)}
+DARK = ("night", "storm", "fog", "eerie", "red")
 
 
 def hide(o, hidden):
@@ -66,7 +69,7 @@ def light(name, kind, size=0.1):
     return o
 
 
-class World:
+class World(Gods):
     def __init__(self, K: Look, places, seed=11, star=None):
         self.star, self.reels, self.curtains, self.cures, self.bars, self.doorway = star, [], [], [], [], []
         self.K, self.rng, self.shown, self.lit, self.grass_now = K, random.Random(seed), None, None, None
@@ -187,11 +190,11 @@ class World:
             out.append((body, head, r.random()))
         return out
 
-    def crowd(self, spots, t, lift, who=None):
+    def crowd(self, spots, t, lift, who=None, bow=0.0):
         """spots: [(x, y, z, heading)]; lift 0 = heads hanging, 1 = heads up and staring."""
         for (body, head, luck), (x, y, z, turn) in zip(who or self.horde, spots):
             body.location = (x, y, z + 0.02 * abs(math.sin(t * 3 + luck * 9)))
-            body.rotation_euler = (math.radians(4 + 3 * math.sin(t * 1.3 + luck * 7)), math.radians(4 * math.sin(t * 2.1 + luck * 20)), math.radians(turn + 14 * (luck - 0.5)))
+            body.rotation_euler = (math.radians(4 + bow + 3 * math.sin(t * 1.3 + luck * 7)), math.radians(4 * math.sin(t * 2.1 + luck * 20)), math.radians(turn + 14 * (luck - 0.5)))
             up = max(0.0, min(1.0, lift * 1.7 - luck * 0.7))
             head.rotation_euler = (math.radians(38 - 50 * up), math.radians((luck - 0.5) * 34), 0)
             hide(body, False), hide(head, False)
@@ -616,7 +619,7 @@ class World:
             for name, objs in self.sets.items():
                 for o in objs:
                     hide(o, name != shown or o in away)
-        for objs, on in ((self.street, time in DARK and shown == "town"), (self.rain, falling == "storm"), (self.snow, falling == "snow"), ((self.key, self.magic, self.magic_halo), False)):
+        for objs, on in ((self.street, time in DARK and shown == "town"), (self.rain, falling == "storm"), (self.snow, falling in ("snow", "ash")), ((self.key, self.magic, self.magic_halo), False)):
             if not on:
                 for o in objs:
                     hide(o, True)
@@ -656,7 +659,7 @@ class World:
     def relight(self, shown, lit):
         """Library rooms bring their own lamps, sized for daylight."""
         for o in self.sets[shown]:
-            if o.type == "LIGHT":
+            if o.type == "LIGHT" and "keep" not in o:
                 if "watts" not in o:
                     o["watts"] = o.data.energy
                 o.data.energy = o["watts"] * (0.22 if lit else 0.36)
@@ -675,8 +678,10 @@ class World:
         colour, watts = KEYS[time]
         if place == "home" and time not in DARK:  # they stand in the shade of the porch
             watts *= 9 if time == "day" else 1.6
+        if place == "woods" and time in ("day", "sunset"):  # in the shade of the trees
+            watts *= 4
         if place in INDOOR:
-            colour, watts = ((1, 0.84, 0.64), 120) if time in DARK else ((1, 0.95, 0.88), 150 if place == "bedroom" else 60)
+            colour, watts = ((1, 0.84, 0.64), 190 if place == "bedroom" else 120) if time in DARK else ((1, 0.95, 0.88), 150 if place == "bedroom" else 60)
         self.key.location = self.places[place].world(x, y, z)
         self.key.data.color, self.key.data.energy = lin(colour), watts
         hide(self.key, False)
@@ -696,13 +701,13 @@ class World:
             if f > 0.02:
                 self.sun.data.color, self.sun.data.energy = (0.8, 0.88, 1.0), 0.3 + 5 * f
                 self.ambient.inputs[1].default_value += f
-        if place in INDOOR or time not in ("storm", "snow"):
+        if place in INDOOR or time not in ("storm", "snow", "ash"):
             return
         objs, speed = (self.rain, 15.0) if time == "storm" else (self.snow, 1.3)
         c = self.cam.location
         fwd = self.cam.rotation_euler.to_matrix() @ Vector((0, 0, -1))
         for k, o in enumerate(objs):
-            sway = 0.25 * math.sin(t * 0.9) if time == "snow" else 0
+            sway = 0.25 * math.sin(t * 0.9) if time != "storm" else 0
             o.location = (c.x + fwd.x * 9.5 + sway, c.y + fwd.y * 9.5, c.z - 5 + 8 * k - (t * speed) % 8)
             o.rotation_euler = (math.radians(8 if time == "storm" else 0), 0, 0)
             hide(o, False)

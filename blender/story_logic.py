@@ -5,14 +5,16 @@ This turns lines plus their voice timing into camera shots, and picks the framin
 """
 from __future__ import annotations
 
-PLACES = ("town", "home", "woods", "bedroom", "living_room", "kitchen", "classroom", "hallway", "park", "shop", "cafe", "office", "rooftop", "tower", "belfry", "wall", "portraits", "lab", "ward", "radio")
-INDOOR = ("portraits", "lab", "ward", "radio", "bedroom", "living_room", "kitchen", "classroom", "hallway", "shop", "cafe", "office")
-TIMES = ("day", "sunset", "night", "storm", "snow", "fog", "eerie")
-ACTIONS = ("place", "stand", "talk", "walk", "run", "wave", "cheer", "laugh", "sad", "cry", "scared", "angry", "point", "look_up", "hug", "sleep", "jump", "kneel", "hold", "zombie", "ring", "cut", "eat", "push", "give", "sit", "tie")
+PLACES = ("town", "home", "woods", "bedroom", "living_room", "kitchen", "classroom", "hallway", "park", "shop", "cafe", "office", "rooftop", "tower", "belfry", "wall", "portraits", "lab", "ward", "radio", "temple", "heavens", "bakery", "cellar", "ashes")
+INDOOR = ("bakery", "cellar", "portraits", "lab", "ward", "radio", "bedroom", "living_room", "kitchen", "classroom", "hallway", "shop", "cafe", "office")
+TIMES = ("day", "sunset", "night", "storm", "snow", "fog", "eerie", "red", "ash")
+ACTIONS = ("place", "stand", "talk", "walk", "run", "wave", "cheer", "laugh", "sad", "cry", "scared", "angry", "point", "look_up", "hug", "sleep", "jump", "kneel", "hold", "zombie", "ring", "cut", "eat", "push", "give", "sit", "tie", "fall", "throw", "catch")
 MOODS = ("smile", "grin", "look", "laugh", "sleep", "peace", "sad", "worried", "cry", "shock", "angry", "zombie")
-PROPS = ("ball", "gift", "letter", "phone", "book", "cake", "key", "photo", "spoon", "scissors", "jaw", "fingers", "test0", "test100", "test91", "testF", "note", "contract", "lunchbox", "syringe", "cup", "vials", "walkie", "sample", "chair", "board")
+PROPS = ("ball", "gift", "letter", "phone", "book", "cake", "key", "photo", "spoon", "scissors", "jaw", "fingers", "test0", "test100", "test91", "testF", "testFF", "note", "contract", "lunchbox", "syringe", "cup", "vials", "walkie", "sample", "chair", "board", "raincloud", "light", "halo", "apron", "bread", "plate")
 FRAMINGS = ("close", "medium", "wide", "low", "side", "feet", "item")
-VARIANTS = ("zombie", "muddy", "headphones", "suit", "grey", "bitten")  # "Leo:zombie" is Leo, turned
+VARIANTS = ("zombie", "muddy", "headphones", "suit", "grey", "bitten", "hat", "bare", "god", "apron")
+EFFECTS = ("souls", "return", "few", "burst", "embers", "fire", "halos", "three", "sunball", "caught", "crack", "dim")
+CROWDS = ("people", "kneel", "rise")  # "Leo:zombie" is Leo, turned
 
 MAX_SHOT = 3.4  # a longer line is cut into two framings, so the picture changes every few seconds
 TAIL = 2.6      # picture after the last word
@@ -24,9 +26,14 @@ SUITS = {
     "angry": ("close", "low", "medium"), "laugh": ("medium", "close"), "sleep": ("medium", "close"),
     "cheer": ("low", "medium", "wide"), "jump": ("low", "wide"), "look_up": ("low", "medium"),
     "hug": ("medium", "side"), "wave": ("medium", "low"), "hold": ("medium", "close"), "kneel": ("medium", "wide"),
-    "zombie": ("low", "medium", "close"), "ring": ("medium", "low"), "cut": ("medium", "close"), "eat": ("medium", "close"), "push": ("medium", "side"), "give": ("medium",), "sit": ("medium", "close"), "tie": ("medium",),
+    "zombie": ("low", "medium", "close"), "ring": ("medium", "low"), "cut": ("medium", "close"), "eat": ("medium", "close"), "push": ("medium", "side"), "give": ("medium",), "sit": ("medium", "close"), "tie": ("medium",), "fall": ("medium",), "throw": ("low", "medium"), "catch": ("medium",),
     "point": ("medium", "low"), "stand": ("medium", "close", "low"), "place": ("wide", "medium"),
 }
+
+
+def quoted(text):
+    """Is this line (or part of it) somebody's spoken words?"""
+    return any(q in text for q in "“”\"")
 
 
 def clean(story):
@@ -35,7 +42,7 @@ def clean(story):
     known = {c["name"]: c for c in cast}
     names = set(known)
     for raw in story.get("lines", []):  # changed versions of a character are extra members of the cast
-        for n in [*(raw.get("who") or []), *(raw.get("behind") or [])]:
+        for n in [*(raw.get("who") or []), *(raw.get("behind") or []), *([raw["host"]] if raw.get("host") else [])]:
             base, _, variant = str(n).rpartition(":")
             if n not in names and base in known and variant in VARIANTS:
                 cast.append({**known[base], "name": n, "variant": variant})
@@ -54,12 +61,13 @@ def clean(story):
             "mood": raw.get("mood") if raw.get("mood") in MOODS else "look",
             "prop": raw.get("prop") if raw.get("prop") in PROPS else None,
             "glow": bool(raw.get("glow")), "memory": bool(raw.get("memory")),
-            "behind": [n for n in raw.get("behind") or [] if n in names and n not in who][:3], "crowd": "people" if raw.get("crowd") == "people" else bool(raw.get("crowd")), "drive": bool(raw.get("drive")), "drop": bool(raw.get("drop")),
+            "behind": [n for n in raw.get("behind") or [] if n in names and n not in who][:3], "crowd": raw["crowd"] if raw.get("crowd") in CROWDS else bool(raw.get("crowd")), "fx": [x for x in raw.get("fx") or [] if x in EFFECTS], "drive": bool(raw.get("drive")), "drop": bool(raw.get("drop")),
+            "say": raw.get("say") if raw.get("say") in names or raw.get("say") == "none" else None, "host": raw.get("host") if raw.get("host") in names and raw.get("host") not in who else None,
             "framing": raw.get("framing") if raw.get("framing") in FRAMINGS else None, "view": int(raw.get("view") or 0), "sound": str(raw.get("sound") or ""),
         })
     if not lines:
         raise ValueError("The story has no lines.")
-    return {"cast": cast, "pet": story.get("pet") or None, "lines": lines}
+    return {"cast": cast, "pet": story.get("pet") or None, "lines": lines, "narrator": story.get("narrator") or ("Me" if "Me" in known else None)}
 
 
 def plan_shots(lines, cues, tail=TAIL, max_shot=MAX_SHOT):
@@ -82,6 +90,8 @@ def plan_shots(lines, cues, tail=TAIL, max_shot=MAX_SHOT):
         parts = 1 if spoken <= max_shot_here else min(3, 1 + int(spoken // max_shot_here))
         if line["action"] == "place":
             parts = min(parts, 2)
+        if line["action"] == "sleep" and line["place"] == "bedroom":  # one bed after the other
+            parts = max(1, len(line["who"]))
         for k in range(parts):
             options = [f for f in SUITS[line["action"]] if f != previous] or list(SUITS[line["action"]])
             # the first line of a new place shows more of it

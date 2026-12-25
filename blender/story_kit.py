@@ -20,6 +20,7 @@ from mathutils import Euler, Matrix, Vector  # type: ignore
 import anim_logic as A  # noqa: E402
 import clip_logic as C  # noqa: E402
 import roblox_animation as R  # noqa: E402
+from story_face import Face  # noqa: E402
 
 BLUE = (0.10, 0.45, 1.0)
 WARM = (1.0, 0.72, 0.32)
@@ -606,7 +607,7 @@ def sculpt_hair(name, style, material, centre, U):
 
 
 class Person:
-    def __init__(self, K, name, skin, top, bottom, hair, hair_colour, size=1.0, sleeves="long", shoes=(0.95, 0.95, 0.95), extra=None, legs="long", zombie=False):
+    def __init__(self, K, name, skin, top, bottom, hair, hair_colour, size=1.0, sleeves="long", shoes=(0.95, 0.95, 0.95), extra=None, legs="long", zombie=False, eye=(0.36, 0.20, 0.10), live=False, cruel=False, head_size=1.0):
         self.zombie = zombie
         look = {"skin": skin, "top": top, "bottom": bottom, "shoes": shoes, "hair": hair_colour, "hair_length": "bald", "sleeves": sleeves, "legs": legs, "dress": False}
         self.rig, _ = R.build_avatar(name, look, 0)
@@ -619,8 +620,12 @@ class Person:
                     m["kit"] = True
                     K.finish(m, next(n for n in m.node_tree.nodes if n.type == "BSDF_PRINCIPLED").outputs[0])
         head = bpy.data.objects[name + "_Head"]
-        self.mat = self._face(K, skin)
-        head.data.materials[0] = self.mat
+        self.features, self.halo, self.wings = None, None, []
+        if live:  # an animated face instead of the painted one
+            head.data.materials[0] = K.flat(skin, 0.5)
+        else:
+            self.mat = self._face(K, skin)
+            head.data.materials[0] = self.mat
         centre = Vector((0, 0, (A.JOINTS["Head"][2] + 0.6) * U))
         p = Parts()
         hm = K.flat(hair_colour, 0.45)
@@ -634,6 +639,16 @@ class Person:
         for o in (piece, on_head if extra else None):
             if o:
                 self.add(o, "Head")
+        if live:
+            self.features = Face(K, name, skin, eye, U, centre, lambda a, b, k: tuple(x + (y - x) * k for x, y in zip(a, b)), zombie, cruel=cruel)
+            self.add(self.features.obj, "Head")
+            for side in ("Left", "Right"):  # round joints, so that bent arms and legs stay in one piece
+                for bone, up, r in (("LowerArm", "UpperArm", 0.485), ("LowerLeg", "UpperLeg", 0.485), ("UpperArm", "UpperArm", 0.47)):
+                    j = Vector(A.JOINTS[side + bone]) * U
+                    q = Parts()
+                    q.cyl(j, r * U, 0.93 * U, bpy.data.objects[f"{name}_{side}{up}"].data.materials[0], (0, 90, 0), seg=28)
+                    self.add(q.build(f"{name}_{side}{bone}Joint"), side + up)
+            self.rig.pose.bones["Head"].scale = (head_size,) * 3
         self.mood = None
         self.face("smile")
         self.show(False)
@@ -680,7 +695,11 @@ class Person:
         K.finish(m, b.outputs[0])
         return m
 
-    def face(self, mood):
+    def face(self, mood, **now):
+        """now: t, since, voice, look of story_face.Face.show; the painted face ignores them."""
+        if self.features:
+            self.features.show(mood, **now)
+            return
         if self.zombie:
             mood = {"cry": "zombie_cry", "smile": "zombie_smile", "grin": "zombie_smile", "laugh": "zombie_smile"}.get(mood, "zombie")
         if mood != self.mood:

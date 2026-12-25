@@ -1,6 +1,6 @@
 """Original background music and effects for a story video, synthesised with numpy (which Blender ships).
 
-The chords follow the mood of each line; rain, thunder, chimes and whooshes follow the pictures.
+The chords follow the mood of each line; rain, thunder and chimes follow the pictures.
 """
 from __future__ import annotations
 
@@ -111,9 +111,6 @@ def compose(lines, shots, total, seed=4, music=True):
         if line["glow"] and s["part"] == 0:
             for i, m in enumerate((76, 83, 88, 95)):
                 add(piano(m, 3), s["start"] + 0.2 + i * 0.08, (-0.5, 0.5)[i % 2], 0.12)
-        if before and (before["place"], before["time"], before["memory"]) != (line["place"], line["time"], line["memory"]):
-            x = np.arange(int(0.5 * SR)) / SR
-            add(noise(0.5, 300, 2500) * np.sin(np.pi * x / 0.5) ** 2, max(0, s["start"] - 0.25), 0, 0.10)
     out = buf[:, :n] * np.clip((total - np.arange(n) / SR) / 2.2, 0, 1)
     return np.tanh(out * 1.6)
 

@@ -4,8 +4,8 @@ blender --background --python story_video.py -- <story.json> <out dir>
 
 story.json: {"cast": [{name, skin, top, bottom, hair, hairColour, age, extra}], "pet": {name, fur, collar},
  "lines": [{text, place, time, who, action, mood, prop, pet, glow, memory}],   see story_logic.py
- "cues": [{start, end}], "fps": 24, "width": 540, "height": 960, "samples": 6, "engine": "auto|eevee|cycles",
- "stills": false}
+ "cues": [{start, end}], "fps": 24, "width": 540, "height": 960, "samples": 4, "engine": "auto|eevee|cycles",
+ "voice": "narration.wav" (mouths follow it; without it they follow the cues), "narrator": "Name", "stills": false}
 Writes frames/f00000.jpg ... (or stills/line_01.jpg ...), music.wav and story-report.json.
 """
 from __future__ import annotations
@@ -20,7 +20,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import bpy  # type: ignore
-from mathutils import Vector  # type: ignore
+from mathutils import Matrix, Vector  # type: ignore
 
 import anim_logic as A  # noqa: E402
 import clip_logic as C  # noqa: E402
@@ -28,11 +28,15 @@ import roblox_animation as R  # noqa: E402
 import scene_builder as SB  # noqa: E402
 import story_logic as G  # noqa: E402
 import story_sound  # noqa: E402
+from story_gods import ring_mesh, wing  # noqa: E402
 from story_kit import HAIR, Dog, Look, Parts, Person  # noqa: E402
+from story_lips import drift, pretend, read_wav, rnd, speaker, track  # noqa: E402
+from story_plate import Plate  # noqa: E402
 from story_sets import World, hide  # noqa: E402
 
-SIZES = {"kid": 0.80, "teen": 0.92, "adult": 1.05}
-HEAD = 1.46  # head centre of a size 1 avatar, metres
+SIZES = {"kid": 0.80, "teen": 0.92, "adult": 1.05, "giant": 1.70}
+HEAD = 1.50  # head centre of a size 1 avatar, metres
+EYES = ((0.42, 0.24, 0.10), (0.20, 0.42, 0.70), (0.22, 0.50, 0.28), (0.45, 0.30, 0.14), (0.35, 0.32, 0.55))
 
 
 def rgb(value, fallback):
@@ -84,11 +88,11 @@ def helmet(K, p, c, U):
 def glasses(K, p, c, U):
     m = K.flat((0.08, 0.08, 0.1), 0.3)
     for s in (-1, 1):
-        for k in range(32):
-            a = k * math.tau / 32
-            p.ball(c + Vector((s * 0.215 + math.cos(a) * 0.16, -0.64, 0.08 + math.sin(a) * 0.16)) * U, 0.026 * U, m, sub=1)
-        p.box(c + Vector((s * 0.62, -0.32, 0.1)) * U, (0.04 * U, 0.66 * U, 0.05 * U), m)
-    p.box(c + Vector((0, -0.64, 0.1)) * U, (0.12 * U, 0.04 * U, 0.04 * U), m)
+        for k in range(56):
+            a = k * math.tau / 56
+            p.ball(c + Vector((s * 0.245 + math.cos(a) * 0.215, -0.66, 0.03 + math.sin(a) * 0.215)) * U, 0.026 * U, m, sub=1)
+        p.box(c + Vector((s * 0.62, -0.32, 0.03)) * U, (0.04 * U, 0.66 * U, 0.05 * U), m)
+    p.box(c + Vector((0, -0.66, 0.03)) * U, (0.10 * U, 0.04 * U, 0.04 * U), m)
 
 
 def goggles(K, p, c, U):
@@ -99,10 +103,25 @@ def goggles(K, p, c, U):
 
 
 def clown(K, p, c, U):
-    p.ball(c + Vector((0, -0.70, -0.06)) * U, 0.13 * U, K.flat((0.95, 0.12, 0.1), 0.25))
+    p.ball(c + Vector((0, -0.68, -0.165)) * U, 0.11 * U, K.flat((0.95, 0.12, 0.1), 0.25))
 
 
-EXTRAS = {"helmet": lambda _: helmet, "glasses": lambda _: glasses, "goggles": lambda _: goggles, "clown": lambda _: clown, "bow": lambda _: bow, "cap": lambda shirt: cap(tuple(min(1, x * 0.7 + 0.1) for x in shirt)), "headphones": lambda _: headphones, "officer": lambda _: officer, "moustache": lambda _: moustache}
+def sun_crown(K, p, c, U):
+    """Rays of gold standing around the head."""
+    m = K.flat((1.0, 0.76, 0.22), 0.2)
+    for k in range(13):
+        a = math.radians(-24 + 228 * k / 12)
+        n = 0.62 if k % 2 == 0 else 0.36
+        p.box(c + Vector((math.cos(a) * (0.98 + n / 2), 0.30, 0.12 + math.sin(a) * (0.98 + n / 2))) * U, (0.15 * U, 0.08 * U, n * U), m, (0, 90 - math.degrees(a), 0))
+        p.ball(c + Vector((math.cos(a) * 0.95, 0.30, 0.12 + math.sin(a) * 0.95)) * U, 0.17 * U, m, sub=2)
+
+
+def round_hat(K, p, c, U):
+    m = K.flat((0.42, 0.28, 0.18), 0.8)
+    p.cyl(c + Vector((0, 0.02, 0.66)) * U, 1.15 * U, 0.09 * U, m, seg=36).ball(c + Vector((0, 0.02, 0.70)) * U, 0.80 * U, m, (1, 1, 0.78)).cyl(c + Vector((0, 0.02, 0.80)) * U, 0.805 * U, 0.2 * U, K.flat((0.85, 0.30, 0.24), 0.6), seg=36)
+
+
+EXTRAS = {"sun": lambda _: sun_crown, "hat": lambda _: round_hat, "helmet": lambda _: helmet, "glasses": lambda _: glasses, "goggles": lambda _: goggles, "clown": lambda _: clown, "bow": lambda _: bow, "cap": lambda shirt: cap(tuple(min(1, x * 0.7 + 0.1) for x in shirt)), "headphones": lambda _: headphones, "officer": lambda _: officer, "moustache": lambda _: moustache}
 
 
 def bow(K, p, c, U):
@@ -147,9 +166,11 @@ def make_props(K, wanted):
         elif n == "fingers":
             for k in range(3):
                 p.cyl((-0.13 + k * 0.13, 0, 0.02 * (k % 2)), 0.035, 0.22, f((0.44, 0.62, 0.36), 0.7)).ball((-0.13 + k * 0.13, 0, 0.11 + 0.02 * (k % 2)), 0.036, f((0.44, 0.62, 0.36), 0.7), sub=2).box((-0.13 + k * 0.13, -0.034, 0.10), (0.035, 0.008, 0.045), f((0.85, 0.85, 0.65)))
-        elif n in ("test0", "test100", "test91", "testF", "note", "contract"):
+        elif n in ("test0", "test100", "test91", "testF", "testFF", "note", "contract"):
             red, ink = f((0.85, 0.08, 0.08), 0.5), f((0.15, 0.13, 0.2), 0.6)
             p.box((0, 0, 0), (0.42, 0.012, 0.54), f((0.97, 0.95, 0.88), 0.9))
+            if n == "testFF":  # a second one behind it
+                p.box((0.26, 0.03, 0.05), (0.42, 0.012, 0.54), f((0.92, 0.90, 0.84), 0.9), (0, 13, 0)).text("F", (0.36, 0.015, 0.17), 0.22, red)
             if n == "note":
                 p.text("Ask her\nfor help.", (0, -0.012, 0.02), 0.105, ink)
             elif n == "contract":
@@ -158,7 +179,7 @@ def make_props(K, wanted):
                     p.box((0, -0.008, 0.12 - k * 0.045), (0.32 if k % 3 < 2 else 0.2, 0.004, 0.012), f((0.45, 0.42, 0.4)))
                 p.box((-0.02, -0.008, -0.2), (0.24, 0.004, 0.008), ink).ball((0.13, -0.01, -0.19), 0.04, red, (1, 0.3, 1), 2)
             else:
-                p.text(n[4:], (0.02, -0.012, 0.1), 0.24 if len(n) < 7 else 0.19, red)
+                p.text("F" if n == "testFF" else n[4:], (0.02, -0.012, 0.1), 0.24 if len(n) < 7 else 0.19, red)
                 for k in range(5):
                     p.box((0, -0.008, -0.06 - k * 0.042), (0.32, 0.004, 0.01), f((0.5, 0.55, 0.7)))
         elif n == "lunchbox":
@@ -195,6 +216,29 @@ def make_props(K, wanted):
                     p.box((a * 0.41, b * 0.19, 0.25), (0.045, 0.045, 0.5), m)
         elif n == "board":
             p.box((0, 0, 0), (2.5, 0.06, 1.2), f((0.55, 0.36, 0.2), 0.6), bevel=0.02).box((0, -0.02, 0), (2.36, 0.05, 1.06), f((0.10, 0.27, 0.20), 0.9)).text("1/2 + 1/4 = 3/4", (0, -0.052, 0.26), 0.29, f((0.97, 0.97, 0.92), 0.9))
+        elif n == "raincloud":  # a cloud no bigger than a loaf, raining
+            for x, z, k in ((-0.15, 0.10, 0.12), (0.0, 0.16, 0.16), (0.16, 0.10, 0.12), (0.05, 0.07, 0.13), (-0.07, 0.07, 0.12)):
+                p.ball((x, 0, z + 0.10), k, f((0.78, 0.84, 0.92), 0.95), (1.1, 0.9, 0.85), 3)
+            for k in range(13):
+                p.ball((-0.2 + k * 0.034, 0.05 * math.sin(k * 5), -0.03 - 0.09 * (k * 7 % 5) / 2), 0.013, f((0.35, 0.65, 1.0), 0.1), (1, 1, 2.4), 2)
+        elif n == "light":  # somebody's prayer
+            p.ball((0, 0, 0), 0.10, K.glow("Prayer", (1.0, 0.86, 0.45), 5))
+        elif n == "halo":
+            m = K.glow("PropHalo", (1.0, 0.86, 0.45), 3.4)
+            for k in range(28):
+                a = k * math.tau / 28
+                p.cyl((math.cos(a) * 0.21, -0.04, math.sin(a) * 0.21), 0.027, 0.055, m, (0, 90 - math.degrees(a) + 90, 0), seg=10)
+        elif n == "apron":
+            m = f((0.97, 0.95, 0.90), 0.9)
+            p.box((0, 0, 0.13), (0.26, 0.02, 0.20), m, bevel=0.008).box((0, 0, -0.10), (0.42, 0.02, 0.30), m, bevel=0.008).ball((0, -0.015, 0.13), 0.05, f((0.86, 0.55, 0.24), 0.6), (1.2, 0.4, 0.9), 2)
+        elif n == "bread":
+            p.ball((0, 0, 0), 0.17, f((0.86, 0.55, 0.24), 0.65), (1.35, 0.9, 0.72))
+            for k in range(3):
+                p.box((-0.1 + k * 0.1, -0.075, 0.095), (0.018, 0.13, 0.018), f((0.97, 0.80, 0.50), 0.8), (48, 0, 24))
+        elif n == "plate":
+            p.cyl((0, 0, 0), 0.22, 0.025, f((0.95, 0.96, 0.98), 0.12), (90, 0, 0), seg=36).cyl((0, -0.013, 0), 0.14, 0.02, f((0.80, 0.88, 0.95), 0.12), (90, 0, 0), seg=36)
+            for x, z, k in ((0.15, 0.13, 0.05), (0.09, 0.19, 0.035), (-0.17, -0.09, 0.045), (-0.1, -0.16, 0.03)):
+                p.ball((x, -0.03, z), k, f((1, 1, 1), 0.1), sub=3)
         elif n == "photo":
             p.box((0, 0, 0), (0.36, 0.03, 0.42), f((0.55, 0.35, 0.18), 0.5), bevel=0.01).box((0, -0.018, 0), (0.29, 0.006, 0.35), f((0.65, 0.82, 0.95)))
             for x, c in ((-0.06, (0.9, 0.3, 0.3)), (0.07, (0.3, 0.6, 0.35))):
@@ -296,7 +340,71 @@ def act(action, t, u, i, n, side):
     if action == "sit":  # at a desk, showing something or leaning on it
         return {**idle, "Head": C.lean(4, 6 * math.sin(t * 1.7)), **{s + "UpperLeg": C.limb(s, 86, 3) for s in ("Left", "Right")}, **{s + "LowerLeg": C.knee(84) for s in ("Left", "Right")},
                 **{s + "UpperArm": reach(s, 60, 20, -20) for s in ("Left", "Right")}, **{s + "LowerArm": C.elbow(24) for s in ("Left", "Right")}}, 0, 0.09
+    if action == "fall":
+        k = math.sin(t * 15 + i * 2)
+        return {**{s + "UpperArm": C.limb(s, 20 * k, 128 + 22 * k) for s in ("Left", "Right")}, **{s + "UpperLeg": C.limb(s, (24 if s == "Left" else -24) * k, 12) for s in ("Left", "Right")}, "Head": C.lean(-16)}, 24 * math.sin(t * 2 + i), 0
+    if action == "throw":  # gathers it over the head, then hurls it
+        k, out = ease(u / 0.3), ease((u - 0.55) / 0.12)
+        return {**idle, "UpperTorso": C.lean(-9 * k + 30 * out), "Head": C.lean(-8 * k + 6 * out), **{s + "UpperArm": C.limb(s, 168 * k - 88 * out, 8) for s in ("Left", "Right")}, **{s + "LowerArm": C.elbow(16 * k) for s in ("Left", "Right")}}, 0, 0
+    if action == "catch":  # braced against something huge
+        k, shake = ease(u / 0.16), 1.3 * math.sin(t * 41)
+        return {**idle, "root": (0, 0, -0.18 * k), "UpperTorso": C.lean(9 * k + shake), "Head": C.lean(3, shake), **{s + "UpperArm": C.limb(s, 84 * k + shake, 12) for s in ("Left", "Right")}, **{s + "LowerArm": C.elbow(14) for s in ("Left", "Right")},
+                "LeftUpperLeg": C.limb("Left", 26 * k, 6), "LeftLowerLeg": C.knee(24 * k), "RightUpperLeg": C.limb("Right", -20 * k, 8), "RightLowerLeg": C.knee(10 * k)}, 0, 0
     return idle, 0, 0
+
+
+GROUP = ("stand", "wave", "talk", "laugh", "sad", "look_up", "fall")  # three people: the middle one a step in front, as in a family photo
+FREE_HANDS = ("talk", "stand", "look_up")  # nothing else for the arms to do: they underline what is said
+
+
+def gesture(kind, k):
+    """Arms of one gesture, k 0..1 strong: open hands, a finger up, hand on the chest, a wide sweep, a shrug, a chop."""
+    both = ("Left", "Right")
+    if kind == 0:
+        return {**{s + "UpperArm": C.limb(s, 34 * k, 6 + 10 * k) for s in both}, **{s + "LowerArm": C.elbow(20 + 52 * k) for s in both}}
+    if kind == 1:
+        return {"RightUpperArm": C.limb("Right", 62 * k, 8 + 12 * k), "RightLowerArm": C.elbow(20 + 82 * k), "LeftUpperArm": C.limb("Left", 8, 8), "LeftLowerArm": C.elbow(22)}
+    if kind == 2:
+        return {"RightUpperArm": C.limb("Right", 38 * k, -14 * k), "RightLowerArm": C.elbow(20 + 88 * k), "LeftUpperArm": C.limb("Left", 14 * k, 8 + 8 * k), "LeftLowerArm": C.elbow(18 + 22 * k)}
+    if kind == 3:
+        return {"LeftUpperArm": C.limb("Left", 40 * k, 10 + 52 * k), "LeftLowerArm": C.elbow(16 + 18 * k), "RightUpperArm": C.limb("Right", 6, 8), "RightLowerArm": C.elbow(22)}
+    if kind == 4:
+        return {**{s + "UpperArm": C.limb(s, 12 * k, 8 + 26 * k) for s in both}, **{s + "LowerArm": C.elbow(14 + 78 * k) for s in both}}
+    return {"LeftUpperArm": C.limb("Left", 48 * k, 4), "LeftLowerArm": C.elbow(24 + 50 * k), "RightUpperArm": C.limb("Right", 20 * k, 10), "RightLowerArm": C.elbow(20 + 24 * k)}
+
+
+def alive(pose, key, action, t, since, voice, toward=0.0):
+    """Life on top of a pose: weight shifts, breathing, head movements, and gestures in time with the voice of whoever speaks.
+    toward: -1..1, which side the person looks at."""
+    calm = 0.35 if action in ("run", "walk", "zombie", "kneel", "sleep", "hug", "cut", "tie") else 0.7
+    k = 1.0 if voice else calm
+    opened, _, stress = voice or (0, 0, 0)
+    out = dict(pose)
+
+    def add(bone, x, y=0.0, z=0.0):
+        a = out.get(bone, (0, 0, 0))
+        out[bone] = (a[0] + x, a[1] + y, a[2] + z)
+    if voice and action in FREE_HANDS:
+        slot = math.floor(t / 1.05 + rnd(key))
+        u = (t / 1.05 + rnd(key)) - slot
+        a, b = (gesture(int(rnd(key, s) * 5.99) if s % 2 else 0, 0.45 + 0.6 * rnd(key, s, "k")) for s in (slot - 1, slot))
+        m = ease(u / 0.26) + 0.10 * math.sin(math.pi * min(1, u / 0.4))
+        for bone in {**a, **b}:
+            p, q = a.get(bone, (0, 0, 0)), b.get(bone, (0, 0, 0))
+            out[bone] = tuple(x + (y - x) * m for x, y in zip(p, q))
+        for s in ("Left", "Right"):  # the beat of the words
+            add(s + "LowerArm", -16 * (stress - 0.5) - 5 * opened)
+            add(s + "UpperArm", -6 * (stress - 0.5))
+    add("Head", k * 5.5 * drift(t, key + "nod", 0.8, 0.28) + (7 * (stress - 0.5) if voice else 0), k * 5 * drift(t, key + "tilt", 1.3, 0.4), k * 8 * drift(t, key + "turn", 1.15, 0.3) + 15 * toward)
+    add("UpperTorso", 0.9 * math.sin(t * 2.6) + k * 1.5 * drift(t, key + "lean", 1.5, 0.5), k * 1.8 * drift(t, key + "sway", 1.6, 0.6), k * 4 * drift(t, key + "twist", 1.4, 0.5) + 4 * toward)
+    if since < 0.36 and action not in ("run", "walk", "zombie", "sleep", "kneel", "sit"):  # a small bounce into the picture
+        x, y, z = out.get("root", (0, 0, 0))
+        dip = math.sin(math.pi * since / 0.36) * (1 - since / 0.36)
+        out["root"] = (x, y, z - 0.13 * dip)
+        for s in ("Left", "Right"):
+            add(s + "UpperLeg", -22 * dip), add(s + "LowerLeg", 44 * dip), add(s + "Foot", -22 * dip)
+        add("UpperTorso", 9 * dip)
+    return out
 
 
 SPEED = {"walk": 1.3, "run": 4.2, "zombie": 0.75}  # metres per second
@@ -311,6 +419,14 @@ def path(action, place_name, place, length, u, share=1.0):
     return -distance * u if place_name in G.INDOOR else distance * (0.5 - u)
 
 
+def shining(K, colour, power):
+    """Shaded like any other surface, but giving off some light of its own."""
+    m = K.flat(colour, 0.61)
+    b = next(n for n in m.node_tree.nodes if n.type == "BSDF_PRINCIPLED")
+    b.inputs["Emission Color"].default_value, b.inputs["Emission Strength"].default_value = b.inputs["Base Color"].default_value, power
+    return m
+
+
 class Film:
     def __init__(self, cfg):
         SB.reset()
@@ -320,10 +436,14 @@ class Film:
         star = next((c for c in self.story["cast"] if c.get("portrait")), None)
         self.world = World(self.K, sorted({x["place"] for x in self.lines}), int(cfg.get("seed", 11)),
                            star and {"skin": rgb(star.get("skin"), (0.9, 0.7, 0.55)), "hair": rgb(star.get("hairColour"), (0.2, 0.1, 0.1)), "top": rgb(star.get("top"), (0.9, 0.4, 0.5))})
-        if any(x["crowd"] == "people" for x in self.lines):
+        self.world.make_magic({f for x in self.lines for f in x["fx"]})
+        if any(x["crowd"] in G.CROWDS for x in self.lines):
             self.world.make_people(234)
         self.people = {}
-        used = {n for x in self.lines for n in (*x["who"], *x["behind"])}
+        used = {n for x in self.lines for n in (*x["who"], *x["behind"], *([x["host"]] if x["host"] else []))}
+        self.fps, frames = int(cfg["fps"]), int((cfg["cues"][-1]["end"] + 4) * int(cfg["fps"]))
+        self.voice = track(*read_wav(cfg["voice"]), self.fps, frames) if cfg.get("voice") else pretend(cfg["cues"], self.fps, frames)
+        self.still = False  # the camera stands still while the scenery is reused
         if any(x["crowd"] is True for x in self.lines):
             self.world.make_horde(26)
         for i, c in enumerate(self.story["cast"]):
@@ -331,7 +451,10 @@ class Film:
                 continue
             shirt = rgb(c.get("top"), (0.2, 0.5, 0.85))
             trousers, skin, variant = rgb(c.get("bottom"), (0.2, 0.3, 0.55)), rgb(c.get("skin"), (0.95, 0.76, 0.6)), c.get("variant")
-            worn = "headphones" if variant == "headphones" else c.get("extra")
+            worn = variant if variant in ("headphones", "hat") else None if variant in ("bare", "apron") else c.get("extra")
+            small = c.get("age") == "giant" and variant in ("bare", "apron")  # what is left of a fallen god
+            if small:
+                skin, shirt, trousers = (0.60, 0.60, 0.62), (0.44, 0.44, 0.47), (0.36, 0.36, 0.40)
             extra = EXTRAS[worn](shirt) if worn in EXTRAS else None
             hair = c.get("hair") if c.get("hair") in HAIR else "short"
             if variant == "muddy":
@@ -343,8 +466,11 @@ class Film:
                 shirt, trousers = (0.10, 0.11, 0.16), (0.10, 0.11, 0.16)
             shoes = (0.30, 0.19, 0.10) if variant in ("zombie", "muddy") else (0.95, 0.95, 0.95)
             self.people[c["name"]] = Person(self.K, f"P{i}", skin, shirt, trousers,
-                                            hair, rgb(c.get("hairColour"), (0.2, 0.12, 0.07)), SIZES.get(c.get("age"), 0.92), shoes=shoes, extra=extra, zombie=variant == "zombie")
+                                            hair, (0.74, 0.74, 0.77) if small else rgb(c.get("hairColour"), (0.2, 0.12, 0.07)), 0.86 if small else SIZES.get(c.get("age"), 0.92), shoes=shoes, extra=extra, zombie=variant == "zombie",
+                                            eye=rgb(c.get("eyes"), EYES[i % len(EYES)]), live=True, cruel=c.get("cruel") is True and not small, head_size=1.14)
+            self.people[c["name"]].label = c["name"].partition(":")[0]
             who = self.people[c["name"]]
+            self.dress(who, c, variant, small)
             if variant in ("grey", "bitten"):  # a bandage over the bite, a little red showing
                 U = A.STUD
                 at = (Vector(A.JOINTS["LeftLowerArm"]) + Vector(A.PARTS["LeftLowerArm"][2])) * U
@@ -377,9 +503,41 @@ class Film:
         sitting = max((len(x["who"]) for x in self.lines if x["action"] == "sit"), default=0)
         self.seats, self.desks = ([make_props(self.K, {n})[n] for _ in range(sitting)] for n in ("chair", "desk"))
 
+    def dress(self, who, c, variant, small):
+        """Halo, wings, robe, cape and apron."""
+        K, U, plain = self.K, A.STUD, variant in ("hat", "bare", "apron")
+        neck = Vector((0, 0, A.JOINTS["Head"][2])) * U
+        if (c.get("halo") and not plain) or variant == "god":
+            glow = f"Halo_{c['name']}"
+            o = ring_mesh(K, glow, 0.72 * U, 0.085 * U, K.glow(glow, (1.0, 0.86, 0.45), 3.4))
+            o.data.transform(Matrix.Translation(neck + Vector((0, 0.05, 2.0)) * U) @ Matrix.Rotation(math.radians(10), 4, "X"))
+            o.visible_shadow = False
+            who.halo = glow
+            who.add(o, "Head")
+        if (c.get("wings") and variant not in ("hat", "bare", "apron")) or variant == "god":
+            # the hero's wings shine a little; the small feathers are a touch darker so that the layers show
+            big, tip, down = (1.12, shining(K, (1.0, 0.86, 0.60), 0.30), shining(K, (1.0, 0.96, 0.84), 0.45)) if variant == "god" else (1.0, K.flat((0.90, 0.91, 0.97), 0.75), K.flat((1.0, 0.99, 0.97), 0.8))
+            for s in (-1, 1):
+                o = wing(s, U * big, tip, down).build(f"Wing{c['name']}{s}", neck + Vector((s * 0.35, 0.62, -0.62)) * U)
+                who.add(o, "UpperTorso")
+                who.wings.append((o, s))
+        if c.get("cape") and not small:
+            red, gold = K.flat(rgb(c["cape"], (0.7, 0.1, 0.14)), 0.8), K.flat((1.0, 0.76, 0.22), 0.2)
+            q = Parts()
+            for k in range(6):
+                q.box(neck + Vector((-1.0 + k * 0.4, 0.66 + 0.06 * (k % 2), -2.35)) * U, (0.44 * U, 0.12 * U, 4.5 * U), red, (-5, 0, 0), bevel=0.02)
+            q.box(neck + Vector((0, 0.05, -0.02)) * U, (2.3 * U, 1.35 * U, 0.24 * U), gold, bevel=0.03).cyl(neck + Vector((0, -0.60, -0.5)) * U, 0.34 * U, 0.12 * U, gold, (90, 0, 0), seg=28)
+            q.box(neck + Vector((0, -0.52, -1.62)) * U, (2.08 * U, 0.08 * U, 0.26 * U), gold)
+            who.add(q.build(f"Cape{c['name']}"), "UpperTorso")
+        if variant == "apron":
+            white, q = K.flat((0.97, 0.95, 0.90), 0.9), Parts()
+            q.box(neck + Vector((0, -0.54, -0.95)) * U, (1.35 * U, 0.05 * U, 1.3 * U), white, bevel=0.01).box(neck + Vector((0, -0.545, -2.1)) * U, (1.9 * U, 0.06 * U, 1.1 * U), white, bevel=0.01)
+            q.ball(neck + Vector((0, -0.58, -0.9)) * U, 0.24 * U, K.flat((0.86, 0.55, 0.24), 0.6), (1.2, 0.3, 0.9), 3)
+            who.add(q.build(f"Apron{c['name']}"), "UpperTorso")
+
     def hide_cast(self, line):
         for n, x in self.people.items():
-            if line["action"] == "place" or n not in line["who"] and n not in line["behind"]:
+            if n != line["host"] and (line["action"] == "place" or n not in line["who"] and n not in line["behind"]):
                 x.show(False)
         if self.dog and not (line["pet"] and line["action"] != "place"):
             self.dog.show(False)
@@ -393,6 +551,7 @@ class Film:
         """Set the whole scene for one moment, t seconds into the shot."""
         line = self.lines[shot["line"]]
         u = min(1.0, t / max(length, 0.1))
+        self.now = shot["start"] + t, t if shot["part"] == 0 else 9.0
         self.hide_cast(line)
         place = self.world.use(line["place"], line["time"], line["action"] != "place")
         self.world.ring(line["action"], t, u)
@@ -401,12 +560,19 @@ class Film:
         elif line["crowd"] == "people":
             r = random.Random(5)  # they fill the whole street
             self.world.crowd([(*place.world(-6.6 + 0.92 * (k % 9) + r.uniform(-0.25, 0.25), -11 + 1.05 * (k // 9) + r.uniform(-0.3, 0.3)), r.uniform(-14, 14)) for k in range(234)], t, 0.75, self.world.folk)
+        elif line["crowd"] in ("kneel", "rise"):  # before the temple
+            k = ease((u - 0.12) / 0.7) if line["crowd"] == "rise" else 0.0
+            self.world.crowd(self.world.worshippers(k), t, k, self.world.folk, 26 * (1 - k))
+            self.K.set_glow("StatueEye", (1.0, 0.45, 0.10), 1.0)
+        elif line["place"] == "temple" and line["action"] == "place":  # the statue wakes up
+            self.world.crowd([], t, 0, self.world.folk)
+            self.K.set_glow("StatueEye", (1.0, 0.30, 0.05), 0.2 + 9 * ease((u - 0.35) / 0.25))
         elif line["crowd"]:
             r = random.Random(5)
             self.world.crowd([(*place.world(-5.2 + 6.2 * r.random(), 1.6 + k * 0.42 + 0.5 * (0.5 - u)), 0) for k in range(26)], t, 0.9)
         elif self.world.horde:
             self.world.crowd([], t, 0)
-        if self.world.folk and line["crowd"] != "people":
+        if self.world.folk and line["crowd"] not in G.CROWDS:
             self.world.crowd([], t, 0, self.world.folk)
         for o in self.world.reels:
             o.rotation_euler = (0, t * 1.9, 0)
@@ -426,7 +592,7 @@ class Film:
             if line["glow"]:
                 self.world.glow(pos.lerp(Vector(at), 0.75), u)
         elif line["action"] == "sleep" and line["place"] == "bedroom" and line["who"]:
-            self.asleep(line, t, u)
+            self.asleep(line, t, u, shot["part"])
         elif line["action"] == "run" and place.travel >= 6 and (line["who"] or line["pet"]):
             if line["place"] == "tower":  # they run to it, not away from it
                 place = self.world.places["to_tower"]
@@ -435,12 +601,59 @@ class Film:
             self.burst_out(line, place, t, length)
         else:
             self.scene(line, shot, place, t, u, length)
+        if line["host"]:
+            self.host(line, shot)
+        for n in line["who"]:
+            p = self.people[n]
+            for o, s in p.wings:
+                o.rotation_euler = (0, 0, s * math.radians(10 * math.sin(t * (17 if line["action"] == "fall" else 2.6)) - 14))
+            if p.halo:
+                left = 1 - ease((u - 0.30 - 0.25 * line["who"].index(n)) / 0.25) if "dim" in line["fx"] else 1.0
+                self.K.set_glow(p.halo, (1.0, 0.86, 0.45), 3.4 * left + 0.12)
+        if line["prop"] == "halo":
+            self.K.set_glow("PropHalo", (1.0, 0.86, 0.45), 0.10 + 4.5 * ease((u - 0.25) / 0.3) if line["glow"] else 3.4)
+        self.world.magic_off()
+        if line["fx"]:
+            bpy.context.view_layer.update()
+            self.world.magic_now(line["fx"], place, t, u, [(self.people[n].rig.location.copy(), self.people[n].size * HEAD * 1.12, 0) for n in line["who"]])
         self.world.weather(line["place"], line["time"], t)
         bpy.context.scene.view_settings.gamma = 1.18 if line["time"] in ("storm", "night") and line["place"] in ("woods", "park") else 1.0
 
-    def asleep(self, line, t, u):
-        w, p = self.world, self.people[line["who"][0]]
-        p.at(0.72, 1.9, 0.94, 0).pose({}, LeftUpperArm=C.limb("Left", 0, 4), Head=C.lean(28)).face("peace")
+    def show(self, name, line, pose, mood, action=None, toward=0.0):
+        """Pose somebody, with a living face; the mouth moves if this line is theirs."""
+        t, since = self.now
+        p, voice = self.people[name], None
+        if speaker(line, self.story["narrator"]) == name:
+            f = min(len(self.voice[0]) - 1, int(t * self.fps))
+            voice = tuple(float(x[f]) for x in self.voice)
+        p.pose(alive(pose, p.label, action or line["action"], t, since, voice, toward))
+        p.face(mood, t=t, since=since, voice=voice, look=(0.035 * toward, 0.02 if action == "look_up" else 0.0))
+
+    def host(self, line, shot):
+        """The storyteller in the front of the picture, talking to the viewer while the scene goes on behind."""
+        cam, p = self.world.cam, self.people[line["host"]]
+        bpy.context.view_layer.update()
+        ahead = cam.matrix_world.to_3x3() @ Vector((0, 0, -1))
+        right = cam.matrix_world.to_3x3() @ Vector((1, 0, 0))
+        up = right.cross(ahead)
+        scene = bpy.context.scene.render
+        narrow = min(1.0, scene.resolution_x / scene.resolution_y)
+        far = 1.95 * p.size * cam.data.lens / 28
+        half = far * 18 / cam.data.lens
+        side = -shot["side"]
+        head = cam.location + ahead * far + right * side * half * narrow * 0.44 - up * half * 0.38
+        flat = Vector((ahead.x, ahead.y, 0)).normalized()
+        heading = math.degrees(math.atan2(-flat.x, flat.y)) - side * 14
+        p.at(head.x, head.y, head.z - HEAD * p.size, heading)
+        self.show(line["host"], line, C.idle(self.now[0] / 2.4 % 1), "smile" if line["mood"] in ("look", "zombie") else line["mood"], "talk", 0.25 * side)
+        w = self.world
+        if line["action"] == "place" or w.key.hide_render:
+            w.key.location, w.key.data.color, w.key.data.energy = cam.location + right * -side * 0.9 + up * 0.5, (1, 0.90, 0.78), 26
+            hide(w.key, False)
+
+    def asleep(self, line, t, u, part=0):
+        w, p = self.world, self.people[line["who"][part % len(line["who"])]]
+        p.at(0.72, 1.9, 0.94, 0).pose({}, LeftUpperArm=C.limb("Left", 0, 4), Head=C.lean(28)).face("peace", alive=False)
         p.rig.rotation_euler = (math.radians(-90), 0, math.radians(-90))
         w.look(Vector((0.35, 0.75, 2.15)).lerp(Vector((0.15, 0.6, 2.2)), u), (1.78, 1.86, 1.0), 40)
         dark = line["time"] in ("night", "storm", "fog")
@@ -456,7 +669,7 @@ class Film:
         action, cast = line["action"], [self.people[n] for n in line["who"]]
         n = len(cast)
         road = -2.9 if action == "run" and line["place"] == "town" else 0.0
-        gap = 0.5 if action == "hug" else 1.25 if action in ("cheer", "scared", "angry", "jump") else 1.12
+        gap = 0.5 if action == "hug" else 1.25 if action in ("cheer", "scared", "angry", "jump") else 0.86 if n == 3 and action in GROUP else 1.12
         tall = max([p.size for p in cast], default=0.0) * HEAD
         beside = line["pet"] and cast and not (action in ("hug", "hold") and n == 1)
         head = tall * (0.62 if action in ("kneel", "sleep") else 1.0) if cast else 0.62
@@ -465,18 +678,24 @@ class Film:
             "close": (42, 2.7, head + 0.16, head * 0.97, 0.55), "medium": (35, 3.7, head * 0.96, head * 0.78, 0.7), "wide": (28, 4.9, head * 0.9 + 0.6, head * 0.75, 1.2),
             "low": (28, 3.1, 0.5, head * 0.86, 0.6), "side": (36, 3.2, head + 0.05, head * 0.85, 2.2),
             "feet": (46, 1.6, 0.34, 0.10, 0.45), "item": (42, 2.7, head + 0.16, head * 0.97, 0.55)}[framing]
+        if tall > 1.9:  # a giant needs more room
+            back *= tall / 1.75
+        elif n == 1 and not beside and framing in ("close", "medium"):  # near enough to read the face
+            back, aim = (1.75, head * 0.90) if framing == "close" else (3.0, head * 0.80)
         if not cast:
             back, z, aim = back * 0.62, 0.55, 0.42
-        width = 1.2 + (0.25 if action == "zombie" else 0) + (n - 1) * gap + (0.9 if beside else 0) + (0.4 if action in ("cheer", "point", "wave") else 0)
+        width = (1.2 if n < 2 else 1.0) + (0.25 if action == "zombie" else 0) + (n - 1) * gap + (0.9 if beside else 0) + (0.4 if action in ("cheer", "point", "wave") else 0)
         scene = bpy.context.scene.render
         shape = min(1.0, scene.resolution_x / scene.resolution_y)
         if framing == "feet":
             width = 1.0
+        if framing == "close" and n == 1 and not beside:
+            width = 0.7
         back = max(back, width * lens / (36 * shape) * 1.08)
         if back > place.reach:  # a small room: use a wider lens instead of backing through the wall
             lens, back = max(18, lens * place.reach / back), place.reach
         lens, back = max(18, lens * closer), back * closer
-        back *= 1.03 - 0.08 * u
+        back *= 1.03 - 0.08 * (0 if self.still else u)
         centre = (0.4 if beside else 0) + road
         y = (along if stand is None else stand) - back
         if line["place"] in G.INDOOR:  # never back out through the wall
@@ -499,7 +718,8 @@ class Film:
         for i, n in enumerate(line["who"]):
             y = 2.0 + (2.6 if line["pet"] else 0) + 1.2 * i - SPEED["run"] * t
             p, at = self.people[n], place.world(-0.1 + 0.3 * i, y)
-            p.at(at.x, at.y, ground(at.x), place.turn).pose(C.run((SPEED["run"] * t / STRIDE + 0.31 * i) % 1)).face(line["mood"] if line["mood"] != "look" else "worried")
+            p.at(at.x, at.y, ground(at.x), place.turn)
+            self.show(n, line, C.run((SPEED["run"] * t / STRIDE + 0.31 * i) % 1), line["mood"] if line["mood"] != "look" else "worried")
             p.show(y < 2.1)  # still inside
             spots.append((y, 1.0))
         y, tall = spots[0]
@@ -566,7 +786,8 @@ class Film:
                 pose = dict(C.run((-gone / (STRIDE * (0.86 + 0.14 * p.size / SIZES["kid"])) + 0.31 * i) % 1))
                 if line["behind"] and i == len(who) - 1 and 0.35 < u < 0.7:  # a look over the shoulder
                     pose["Head"] = C.lean(0, 48 * math.sin(math.pi * (u - 0.35) / 0.35))
-            p.at(*place.world(x, y), place.turn).pose(pose).face(line["mood"] if line["mood"] != "look" else "worried")
+            p.at(*place.world(x, y), place.turn)
+            self.show(n, line, pose, line["mood"] if line["mood"] != "look" else "worried")
         if line["pet"] and self.dog:
             x, y = now["*pet"]
             self.dog.root.scale = (1, 1, 1)
@@ -682,22 +903,32 @@ class Film:
         # the camera gives way only a little, so they really come closer instead of walking on the spot
         stand = 0.3 * along + 0.7 * path(action, line["place"], place, length, 1.0, less_travel)
         road = -2.9 if action == "run" and line["place"] == "town" else 0.0
-        gap = 0.5 if action == "hug" else 1.25 if action in ("cheer", "scared", "angry", "jump") else 1.12
+        gap = 0.5 if action == "hug" else 1.25 if action in ("cheer", "scared", "angry", "jump") else 0.86 if n == 3 and action in GROUP else 1.12
+        talker = speaker(line, self.story["narrator"])
         alone_with_dog = action == "hug" and n == 1 and line["pet"]
         for i, p in enumerate(cast):
             x = (i - (n - 1) / 2) * gap
             acting = "kneel" if alone_with_dog else action
+            acting = "stand" if acting == "talk" and talker in line["who"] and line["who"][i] != talker else acting
+            if line["who"][i] == talker and acting == "stand":
+                acting = "talk"
             pose, turn, up = act(acting, t, u, i, n, side)
             if n > 1 and action in ("talk", "hug", "angry", "laugh"):
                 turn += (90 if action == "hug" else 38) * (1 if x < 0 else -1 if x > 0 else 0)
             elif action not in SPEED and not (n == 2 and action in ("give", "push")):
                 turn += side * 9 - x * 6
-            at = place.world(x + road, along, up)
-            p.at(*at, place.turn + turn).pose(pose).face("peace" if action == "sleep" else line["mood"] if i == 0 or line["mood"] not in ("laugh",) else "laugh")
+            if action == "fall":
+                up = 2.1 - 0.9 * t - 2.2 * t * t - 0.45 * i
+            at = place.world(x + road, along + (0.42 if n == 3 and action in GROUP and i != 1 else 0), up)
+            p.at(*at, place.turn + turn)
+            other = line["who"].index(talker) if talker in line["who"] and line["who"][i] != talker else (i + 1) % n if n > 1 else i
+            toward = 0.0 if n == 1 or action in ("give", "push", "hug", "point", "cheer", "look_up") else (0.5 if line["who"][i] == talker else 1.0) * (1 if other > i else -1)
+            self.show(line["who"][i], line, pose, "peace" if action == "sleep" else line["mood"], acting, toward)
         for i, name in enumerate(line["behind"]):  # somebody chasing or following them
             p = self.people[name]
             pose, turn, up = act("zombie" if p.zombie else action, t * 1.8, u, i + n, 9, side)
-            p.at(*place.world(road + 0.75 + i * 1.1, along + 2.3 + 0.8 * (1 - u) + i * 0.6, up), place.turn).pose(pose).face("angry")
+            p.at(*place.world(road + 0.75 + i * 1.1, along + 2.3 + 0.8 * (1 - u) + i * 0.6, up), place.turn)
+            self.show(name, line, pose, "angry")
         carried = action == "hold" and n == 1 and line["pet"]  # in their arms
         if carried and self.dog:
             s = cast[0].size
@@ -726,7 +957,7 @@ class Film:
             if front and action != "cut":
                 x += 0.09 * side * p.size
             held = action in ("hold", "cut", "walk", "stand", "talk", "look_up", "sad", "cry")
-            o.location = place.world(x + (0 if front else side * 0.42), along - (0.64 if front else 0.5) * p.size, (1.06 if front else 0.88 if held else 0.75) * p.size + (0.02 if action == "sit" else 0) + 0.015 * math.sin(t * 2))
+            o.location = place.world(x + (0 if front else side * 0.42), along - (0.64 if front else 0.5) * p.size, (1.06 - (0.10 if line["prop"].startswith("test") or line["prop"] == "note" else 0.14 if line["prop"] == "raincloud" else 0) if front else 0.88 if held else 0.75) * p.size + (0.02 if action == "sit" else 0) + 0.015 * math.sin(t * 2))
             o.rotation_euler = (math.radians(-12), 0, math.radians(place.turn + side * 9))
             if action == "eat":
                 o.location = place.world(-(n - 1) / 2 * gap, along - 0.62 * p.size, (1.08 + 0.30 * ease(u / 0.35)) * p.size)  # to the mouth, then going in bites
@@ -768,6 +999,26 @@ class Film:
 
 
 # ---------------------------------------------------------------- render
+def stands(line, shot):
+    """Can the scenery of this shot be rendered once? Only people, pets and props may move in it."""
+    return (line["action"] not in (*SPEED, "place", "ring", "sleep", "fall") and line["place"] not in ("wall", "radio", "tower") and line["time"] not in ("storm", "snow")
+            and not (line["crowd"] or line["fx"] or line["drive"] or line["glow"] or line["host"] or line["drop"]) and bool(line["who"] or line["pet"]) and shot["framing"] != "item")
+
+
+def moving(film):
+    out = [o for p in film.people.values() for o in p.parts]
+    out += [o for root in (*film.props.values(), *film.seats, *film.desks) for o in (root, *root.children_recursive)]
+    return out + ([o for o in bpy.data.objects if o.parent and film.dog and film.dog.root in ancestors(o)] if film.dog else [])
+
+
+def ancestors(o):
+    out = []
+    while o.parent:
+        o = o.parent
+        out.append(o)
+    return out
+
+
 def setup(cfg, engine):
     scene = bpy.context.scene
     r = scene.render
@@ -778,7 +1029,7 @@ def setup(cfg, engine):
     engine = R.choose_engine(scene, engine, "draft")
     if engine == "CYCLES":
         cy = scene.cycles
-        cy.device, cy.samples, cy.use_denoising, cy.use_adaptive_sampling = "CPU", int(cfg.get("samples", 6)), True, False
+        cy.device, cy.samples, cy.use_denoising, cy.use_adaptive_sampling = "CPU", int(cfg.get("samples", 4)), True, False
         cy.max_bounces, cy.diffuse_bounces, cy.glossy_bounces, cy.transmission_bounces, cy.transparent_max_bounces = 2, 1, 1, 0, 12
         cy.caustics_reflective = cy.caustics_refractive = False
         cy.sample_clamp_indirect = 3
@@ -786,6 +1037,11 @@ def setup(cfg, engine):
             if hasattr(cy, k):
                 setattr(cy, k, "FAST")
         r.use_persistent_data = True
+        # a handful of real lamps light every scene: choosing lights with a tree costs 40% of the time and shows no difference
+        cy.use_light_tree = False
+        for m in bpy.data.materials:
+            if m.use_nodes and m.node_tree.nodes.get("Glow"):
+                m.cycles.emission_sampling = "NONE"
     return engine
 
 
@@ -813,15 +1069,27 @@ def main():
         only = cfg.get("only")  # testing: render every n-th item
         todo = todo[::int(only)] if only else todo
         folder.mkdir(parents=True, exist_ok=True)
+        scene, plate, current, saved = bpy.context.scene, None, None, 0
         for k, (shot, t, length, target) in enumerate(todo):
+            if shot is not current:
+                current, plate, film.still = shot, None, False
+                if engine == "CYCLES" and cfg.get("reuse", True) and not cfg.get("stills") and length * fps >= 6 and stands(film.lines[shot["line"]], shot):
+                    film.still = True
+                    plate = Plate(scene, lambda: moving(film), lambda u: film.frame(shot, u * length, length), length, out, 6 * scene.cycles.samples, scene.cycles.samples)
+                    film.still = plate.ok
+                    plate = plate if plate.ok else None
             film.frame(shot, t, length)
-            bpy.context.scene.render.filepath = str(target)
-            bpy.ops.render.render(write_still=True)
+            if plate:
+                plate.shoot(t / max(length, 0.1), target)
+                saved += 1
+            else:
+                scene.render.filepath = str(target)
+                bpy.ops.render.render(write_still=True)
             (out / "progress.json").write_text(json.dumps({"done": k + 1, "total": len(todo)}))
         total = ranges[-1][1] / fps
         if not cfg.get("stills"):
             story_sound.write(out / "music.wav", film.lines, shots, total, cfg.get("music", True))
-        report.update({"status": "succeeded", "engine": engine, "fps": fps, "frames": len(todo), "duration": total, "files": [str(x[3]) for x in todo] if cfg.get("stills") else [],
+        report.update({"status": "succeeded", "engine": engine, "fps": fps, "frames": len(todo), "reused": saved, "duration": total, "files": [str(x[3]) for x in todo] if cfg.get("stills") else [],
                        "memories": [[s["start"], s["end"]] for s in shots if film.lines[s["line"]]["memory"]], "music": None if cfg.get("stills") else str(out / "music.wav")})
     except Exception as exc:
         traceback.print_exc()

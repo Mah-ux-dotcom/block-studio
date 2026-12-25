@@ -428,6 +428,8 @@ class Film:
         elif line["action"] == "sleep" and line["place"] == "bedroom" and line["who"]:
             self.asleep(line, t, u)
         elif line["action"] == "run" and place.travel >= 6 and (line["who"] or line["pet"]):
+            if line["place"] == "tower":  # they run to it, not away from it
+                place = self.world.places["to_tower"]
             self.chase(line, shot, place, t, u, length)
         elif line["action"] == "run" and line["place"] == "home" and (line["who"] or line["pet"]):
             self.burst_out(line, place, t, length)
@@ -540,7 +542,7 @@ class Film:
             out[n] = (road + ((0.0,), (-0.55, 0.65), (-0.1, 1.0, -1.15))[len(line["who"]) - 1][i], start + 1.25 * i - SPEED["run"] * (1 - 0.09 * i) * t)
         for i, n in enumerate(line["behind"]):
             lurch = 0.18 * math.sin(t * 5.2 + i)
-            out[n] = (road + (0.05, -1.0, 1.2)[i], start + 1.25 * max(0, len(line["who"]) - 1) + 2.3 + 0.9 * i - SPEED["run"] * 0.84 * t + lurch)
+            out[n] = (road + ((0.05, -1.0, 1.2) if len(line["who"]) != 2 else (-1.45, 1.6, 0.05))[i], start + 1.25 * max(0, len(line["who"]) - 1) + 2.3 + 0.9 * i - SPEED["run"] * 0.84 * t + lurch)
         if line["pet"]:
             out["*pet"] = (road + (0.55 if line["who"] else 0.0) + 0.12 * math.sin(t * 3), start - ({"pass": 1.5, "ahead": 9.0, "after": 3.0}[view] if line["who"] else 0) - DOG_SPEED * t)
         return out
@@ -549,7 +551,7 @@ class Film:
         """A run filmed like one: they rush past a camera standing by the way, then it runs ahead of the last one, then it
         looks after them. Speeds, strides and gaps differ from runner to runner."""
         w, who = self.world, line["who"]
-        views = ("pass", "ahead", "after") if line["pet"] and who else ("pass", "after") if not who else ("ahead", "pass", "after")
+        views = ("pass", "ahead", "after") if line["pet"] and who else ("pass", "after") if not who else ("ahead", "after") if line["place"] == "tower" else ("ahead", "pass", "after")
         view = views[shot["part"] % len(views)]
         now = self.runners(line, place, t, length, view)
         people = [*who, *line["behind"]]
@@ -598,6 +600,12 @@ class Film:
             return place.world(road + side * 0.75 * off, front - gap, tall * 0.86), place.world(road + 0.25, y, tall * 0.70), 29
         # behind them, watching the leader get away
         middle = (x + now[lead][0]) / 2
+        if line["behind"]:  # over the shoulder of whoever is after them
+            y = max(now[n][1] for n in line["behind"]) - 0.6
+        if line["place"] == "tower":  # keep the clock in the picture
+            if line["behind"] and len(line["who"]) == 2:  # the pursuer runs at the edge, the two stay in sight
+                return place.world(middle - 0.35, y + 4.9, 1.15), place.world(middle - 0.25, y - 6, 2.3), 24
+            return place.world(middle - side * 1.1 * off, y + 3.6, 1.1), place.world(middle * 0.5, y - 6, 2.3), 24
         return place.world(middle - side * 0.7 * off, y + 3.3, tall * 1.3), place.world(middle, min(now[lead][1], y - 2.0), tall * 0.45), 27
 
     def chase_view(self, line, shot, place, view, length):
@@ -798,6 +806,8 @@ def main():
         else:
             folder = out / "frames"
             todo = [(s, (f - a) / fps, (b - a) / fps, folder / f"f{f:05d}.jpg") for s, (a, b) in zip(shots, ranges) for f in range(a, b)]
+        if cfg.get("redo"):  # render just these line numbers again; frame names stay the same
+            todo = [x for x in todo if x[0]["line"] + 1 in cfg["redo"]]
         only = cfg.get("only")  # testing: render every n-th item
         todo = todo[::int(only)] if only else todo
         folder.mkdir(parents=True, exist_ok=True)

@@ -251,6 +251,7 @@ class World:
         for _ in range(40):
             pine(K, t, rng.uniform(-50, 50), rng.uniform(34, 70), rng.uniform(1.5, 2.8))
         t.build("Trees")
+        self.places["to_tower"] = Place((0, -7, 0.03), 180, 8, 14, 0, [])
         self.places["tower"] = Place((0, -1, 0.03), 0, 8, 14, 0, [((1.6, -11, 1.3), (1.1, -9.2, 1.5), (0, 9, 7.6), 25), ((0.7, -2.6, 7.4), (0.35, -0.6, 8.4), (0, 6.4, 9.2), 33)])
 
     def _belfry(self):

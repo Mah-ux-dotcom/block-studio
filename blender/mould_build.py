@@ -476,10 +476,10 @@ def build(spec, output_dir, options=None):
         cut = person.chin + CUT * person.head_scale
         block = parts["block"]
         z = block.points()[2]
-        # where hair or a beard hangs over the neck its edge is not a plain ring: there the body runs on
+        # where hair hangs over the neck its edge is not a plain ring: there the body runs on
         # a little way up inside the neck of the head instead of being stitched to it
         look = person.t["hair"]
-        overlap = .016 if person.t["facialHair"] == "beard" or look["length"] in ("medium", "long") and look["style"] not in ("bun", "afro") else 0
+        overlap = .016 if look["length"] in ("medium", "long") and look["style"] not in ("bun", "afro", "ponytail", "braided") else 0
         cut += overlap
         bv, bq = MC.skin(block.like(np.maximum(block.F + (.0020 * MP.smooth(z, cut - overlap - .006, cut - overlap * .4) if overlap else 0), z - cut)))
         bv = MC.relax(bv, bq, 3)

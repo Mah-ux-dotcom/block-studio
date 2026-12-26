@@ -137,7 +137,25 @@ def image_to_panel(px, py, crop, rect):
     return x + fx * w, y + (1 - fy) * h
 
 
-def balloon(rect, text, mouth=None, head=None, font_px=34, max_chars=16, upper=False):
+def face_box(head, mouth):
+    """Brows to chin and cheek to cheek (x0, y0, x1, y1), from the forehead and mouth points."""
+    d = max(6.0, math.hypot(mouth[0] - head[0], mouth[1] - head[1]))
+    return (min(head[0], mouth[0]) - 1.45 * d, head[1] - 0.2 * d, max(head[0], mouth[0]) + 1.45 * d, mouth[1] + 1.1 * d)
+
+
+def balloon_size(body, max_chars, font_px, w, h):
+    lines = wrap(body, max_chars)
+    tw = max(len(s) for s in lines) * font_px * 0.58
+    th = len(lines) * font_px * 1.22
+    return lines, min(w * 0.45, tw / 2 * 1.42 + font_px * 0.6), min(h * 0.4, th / 2 * 1.42 + font_px * 0.6)
+
+
+def covered(cx, cy, rx, ry, boxes):
+    """How much of the faces a balloon hides, in square pixels (its outline taken as a box)."""
+    return sum(max(0.0, min(cx + rx, b[2]) - max(cx - rx, b[0])) * max(0.0, min(cy + ry, b[3]) - max(cy - ry, b[1])) for b in boxes)
+
+
+def balloon(rect, text, mouth=None, head=None, font_px=34, max_chars=16, upper=False, faces=()):
     """Ellipse balloon near the top of the panel, above the speaker, with a tail toward the mouth.
 
     mouth/head are page-pixel points (or None when the speaker is off panel: no tail).
@@ -145,11 +163,7 @@ def balloon(rect, text, mouth=None, head=None, font_px=34, max_chars=16, upper=F
     """
     x, y, w, h = rect
     body = text.upper() if upper else text
-    lines = wrap(body, max_chars)
-    tw = max(len(s) for s in lines) * font_px * 0.58
-    th = len(lines) * font_px * 1.22
-    rx = min(w * 0.45, tw / 2 * 1.42 + font_px * 0.6)
-    ry = min(h * 0.4, th / 2 * 1.42 + font_px * 0.6)
+    lines, rx, ry = balloon_size(body, max_chars, font_px, w, h)
     pad = max(18, font_px * 0.6)
     anchor_x = head[0] if head else x + w * 0.5
     cx = min(max(anchor_x, x + rx + pad), x + w - rx - pad)
@@ -160,6 +174,20 @@ def balloon(rect, text, mouth=None, head=None, font_px=34, max_chars=16, upper=F
         side = 1 if head[0] < x + w / 2 else -1
         cx = min(max(head[0] + side * (rx + font_px * 3.2), x + rx + pad), x + w - rx - pad)
         cy = min(max(head[1] - ry * 0.4, y + ry + pad), y + h - ry - pad)
+    if covered(cx, cy, rx, ry, faces):
+        # never over a face: try every place in the panel, and narrower balloons, and take the clear one nearest the speaker
+        near = head or (x + w / 2, y)
+        best = None
+        for chars in sorted({max_chars, 14, 11, 8} & set(range(1, max_chars + 1)), reverse=True):
+            ls, a, b = balloon_size(body, chars, font_px, w, h)
+            for i in range(13):
+                for j in range(13):
+                    px = x + a + pad + max(0.0, w - 2 * (a + pad)) * i / 12
+                    py = y + b + pad + max(0.0, h - 2 * (b + pad)) * j / 12
+                    cost = covered(px, py, a, b, faces) * 10 + math.hypot(px - near[0], py - near[1]) + (max_chars - chars) * 4 + (60 if py > near[1] else 0)
+                    if best is None or cost < best[0]:
+                        best = (cost, px, py, a, b, ls)
+        _, cx, cy, rx, ry, lines = best
     if mouth:
         dx, dy = mouth[0] - cx, mouth[1] - cy
         dist = math.hypot(dx, dy)

@@ -55,6 +55,17 @@ class PageLogicTest(unittest.TestCase):
         x, y = P.image_to_panel(0.5, 0.5, (0.25, 0, 0.75, 1), (100, 200, 400, 600))
         self.assertEqual((x, y), (300, 500))
 
+    def test_balloon_never_covers_a_face(self):
+        rect = (48, 0, 704, 680)
+        for text in ("Hi.", "You kept me waiting.", "I told you a hundred times that we should not have come back here tonight."):
+            for at in (200, 400, 600):
+                head, mouth = (at, 130), (at, 230)
+                box = P.face_box(head, mouth)
+                b = P.balloon(rect, text, mouth, head, font_px=30, max_chars=20, faces=[box])
+                self.assertEqual(P.covered(b["cx"], b["cy"], b["rx"], b["ry"], [box]), 0, (text, at))
+                self.assertGreaterEqual(b["cx"] - b["rx"], rect[0])
+                self.assertLessEqual(b["cy"] + b["ry"], rect[1] + rect[3])
+
     def test_balloon_stays_in_panel_and_tail_points_at_mouth(self):
         rect = (100, 100, 600, 500)
         b = P.balloon(rect, "Want to get coffee tomorrow?", mouth=(450, 420), head=(450, 380), font_px=30)

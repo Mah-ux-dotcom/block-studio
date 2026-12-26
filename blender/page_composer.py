@@ -314,14 +314,17 @@ def compose_page(cfg, page, n, out, font):
         if not line or not line.get("text"):
             continue
         head = mouth = None
+        faces = []
         for hd in panel.get("heads") or []:
+            if hd.get("visible"):
+                faces.append(P.face_box(*(P.image_to_panel(a, b, crop, (x, y, w, h)) for a, b in ((hd["x"], hd["y"]), (hd.get("mouthX", hd["x"]), hd.get("mouthY", hd["y"]))))))
             if hd.get("name") == line.get("speaker") and hd.get("visible"):
                 head = P.image_to_panel(hd["x"], hd["y"], crop, (x, y, w, h))
                 mouth = P.image_to_panel(hd.get("mouthX", hd["x"]), hd.get("mouthY", hd["y"]), crop, (x, y, w, h))
         if head and not (x <= head[0] <= x + w and y <= head[1] <= y + h):
             head = mouth = None  # cropped out of the panel
         b = P.balloon((x, y, w, h), line["text"], mouth, head, font_px=font_px,
-                      max_chars=14 if mode == "manga" else 20, upper=(mode == "manga"))
+                      max_chars=14 if mode == "manga" else 20, upper=(mode == "manga"), faces=faces)
         b["speaker"] = line.get("speaker")
         b["panel"] = slot["index"]
         layout["balloons"].append(b)

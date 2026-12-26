@@ -791,10 +791,12 @@ def beard(t, block):
     roof = .0715 - .0085 * along ** 2
     tash = smooth(-y, .055, .068) * smooth(roof - z, 0, .0035) * smooth(z - m["z"], .001 - .008 * along, .006 - .008 * along) * smooth(-along, -1.12, -.80) * smooth(lip, .95, 1.30)
     area = tash
-    if kind == "beard":
+    if kind in ("beard", "goatee"):
         top = np.interp(np.clip(-y, -.02, .09), [-.02, .0, .03, .055, .07, .09], [.118, .110, .078, .058, .050, .048]).astype(np.float32)
         under = .030 * np.clip((y + .079) / .072, 0, 1.6) ** 1.15  # it ends under the jaw and leaves the neck bare
         low = smooth(top - z, .0, .010) * smooth(z - under, -.011, -.004) * smooth(-y, -.020, -.004) * smooth(lip, 1.0, 1.35)
+        if kind == "goatee":  # only round the mouth and on the chin
+            low = low * smooth(-ax, -m["w"] * 1.30, -m["w"] * 1.02) * smooth(-y, .030, .045)
         area = np.maximum(tash, low)
         thick = .0026 + .0042 * smooth(-z, -.030, .000) * smooth(-y, .03, .07)
     else:

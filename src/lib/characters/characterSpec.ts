@@ -64,7 +64,7 @@ export function parseCharacterSpec(description:string,base?:CharacterSpec):Chara
  else if(has(s,/\bshort legs\b/))spec.proportions.legLength=0.3;
  if(has(s,/\b(fair skin|pale skin)\b/))spec.skinTone="fair";
  else if(has(s,/\blight skin\b/))spec.skinTone="light";
- else if(has(s,/\bolive skin\b/))spec.skinTone="olive";
+ else if(has(s,/\b(?:olive|tan(?:ned)?|bronze|golden|honey)[- ]skin(?:ned)?\b/))spec.skinTone="olive";
  else if(has(s,/\bmedium skin\b/))spec.skinTone="medium";
  else if(has(s,/\b(?:dark(?:[- ]brown)?[- ]skin(?:ned)?|(?:black|brown)[- ]skin(?:ned)?|(?:black|african) (?:man|woman|boy|girl|male|female))\b/))spec.skinTone="dark";
  else if(has(s,/\b(?:deep|very dark|ebony)[- ]skin(?:ned)?\b/))spec.skinTone="deep";
@@ -80,6 +80,7 @@ export function parseCharacterSpec(description:string,base?:CharacterSpec):Chara
  else if(has(s,/\b(dreadlocks|locs)\b/))spec.hair.style="locs";
  else if(has(s,/\b(straight)\b/))spec.hair.style="straight";
  if(has(s,/\b(beard|bearded)\b/))spec.facialHair="beard";
+ else if(has(s,/\bgoatee\b/))spec.facialHair="goatee";
  else if(has(s,/\b(moustache|mustache)\b/))spec.facialHair="moustache";
  else if(has(s,/\b(clean[- ]shaven)\b/))spec.facialHair="none";
  const style=hairStyle(s);if(style)spec.hair.style=style;

@@ -84,7 +84,7 @@ function hasOtherPart(text:string,part:string){return NOUN_BREAK.test(text.trim(
 export function hairStyle(description:string):string|null{
  const s=description.toLowerCase();
  const list:[RegExp,string][]=[[/\bafro\b/,"afro"],[/\bmohawk\b/,"mohawk"],[/\bundercut\b/,"undercut"],[/\b(?:buzz ?cut|crew ?cut|shaved short|military cut)\b/,"buzz"],
-  [/\b(?:slicked|swept|combed)[- ]back\b/,"slicked"],[/\b(?:pony ?tail)\b/,"ponytail"],[/\b(?:hair ?bun|top ?knot|man ?bun|in a bun|with a bun)\b/,"bun"],[/\b(?:braids?|braided|plait)\b/,"braided"],
+  [/\b(?:slicked|swept|combed)[- ]back\b/,"slicked"],[/\b(?:pony ?tail)\b/,"ponytail"],[/\b(?:(?:hair ?|man ?)?bun|top ?knot)\b/,"bun"],[/\b(?:braids?|braided|plait)\b/,"braided"],
   [/\b(?:dreadlocks|dreads|locs)\b/,"locs"],[/\b(?:curly|curls)\b/,"curly"],[/\bwavy\b/,"wavy"],[/\b(?:spiky|spiked)\b/,"spiky"],[/\b(?:messy|tousled|unkempt|wild|shaggy|untidy)\b/,"messy"],
   [/\b(?:side[- ]part(?:ed|ing)?|side[- ]swept|parted (?:on|to) the)\b/,"side"],[/\b(?:middle|centre|center)[- ]part/,"middle"],[/\bstraight(?:[ ,]+[a-z-]+){0,3} hair\b/,"straight"]];
  for(const [re,style] of list)if(re.test(s))return style;

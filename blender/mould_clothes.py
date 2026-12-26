@@ -97,7 +97,7 @@ def sew_clothes(person, block, plan):
         a, d = shoulder + (elbow - shoulder) * k, MC.unit(elbow - shoulder)
         plane = (ax - a[0]) * d[0] + (y - a[1]) * d[1] + (z - a[2]) * d[2]
         if length == "none":  # over the shoulder's edge
-            plane = ax - side * .90 + np.maximum(z - Z(1.50), 0) * .4
+            plane = ax - side * (1.04 - .14 * smooth(z, Z(1.38), Z(1.46))) + np.maximum(z - Z(1.50), 0) * .4  # closed under the arm
             return np.maximum(F, plane)
         return np.maximum(F, np.minimum(plane, ax - side))
 

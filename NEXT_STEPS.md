@@ -8,8 +8,8 @@ cd block-studio
 git pull            # main
 npm install
 npm run typecheck
-npm run test:unit   # expect 87 pass
-npm run test:python # expect 67 pass (needs Python on PATH; tests that need numpy are skipped without it)
+npm run test:unit   # expect 88 pass
+npm run test:python # expect 68 pass (needs Python on PATH; tests that need numpy are skipped without it)
 npm run build
 npm run dev         # open http://127.0.0.1:3000
 ```

@@ -26,5 +26,6 @@ test("a revision changes what it names and keeps the rest of the face",()=>{
 });
 test("what it cannot make yet is reported",()=>{assert.deepEqual(notUnderstood("a man with a dragon tattoo, an eyepatch and black armor"),["tattoo","eyepatch","armor"]);});
 test("the hair colour is found before a hairstyle too",()=>{
- for(const [text,color,style] of [["a high pink ponytail with bangs","pink","ponytail"],["a black buzz cut","black","buzz"],["short black locs","black","locs"]])assert.deepEqual([parseCharacterSpec("A woman with "+text+" and a red shirt").hair.color,parseCharacterSpec("A woman with "+text).hair.style],[color,style]);
+ for(const [text,color,style] of [["a high pink ponytail with bangs","pink","ponytail"],["a black buzz cut","black","buzz"],["short black locs","black","locs"],["a silver bun","silver","bun"]])assert.deepEqual([parseCharacterSpec("A woman with "+text+" and a red shirt").hair.color,parseCharacterSpec("A woman with "+text).hair.style],[color,style]);
 });
+test("goatee and tan skin",()=>{const s=parseCharacterSpec("A tanned man with tan skin and a goatee");assert.deepEqual([s.skinTone,s.facialHair],["olive","goatee"]);});

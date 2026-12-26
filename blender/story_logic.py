@@ -113,6 +113,9 @@ def plan_shots(lines, cues, tail=TAIL, max_shot=MAX_SHOT):
             parts = min(parts, 2)
         if line["action"] == "sleep" and line["place"] == "bedroom":  # one bed after the other
             parts = max(1, len(line["who"]))
+        window = "three" in line.get("fx", ())  # the lights come on one by one in the window: no cut, and nobody in front of it
+        if window:
+            parts = 1
         for k in range(parts):
             options = [f for f in SUITS[line["action"]] if f != previous] or list(SUITS[line["action"]])
             # the first line of a new place shows more of it
@@ -124,7 +127,7 @@ def plan_shots(lines, cues, tail=TAIL, max_shot=MAX_SHOT):
             previous = framing
             a = start + (cues[i]["end"] - start) * k / parts if k else start
             b = start + (cues[i]["end"] - start) * (k + 1) / parts if k + 1 < parts else end
-            shots.append({"line": i, "part": k, "start": a, "end": b, "framing": framing, "side": 1 if (i + k) % 2 else -1})
+            shots.append({"line": i, "part": k, "start": a, "end": b, "framing": framing, "side": 1 if window or (i + k) % 2 else -1})
     return shots
 
 

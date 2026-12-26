@@ -169,6 +169,37 @@ class layer(at):
 
 
 # ---------- light and weather ----------
+def walk(travelled, stride):
+    """The `phase` of a walk after so many pixels, one step every `stride` pixels."""
+    return math.pi * travelled / stride
+
+
+def step(phase, stride, lift):
+    """One foot, from under the body: while it is down it moves back exactly as fast as the body moves on, so it never slides."""
+    u = (phase / TAU) % 1
+    if u < 0.5:
+        return stride * (0.5 - 2 * u), 0.0
+    v = 2 * u - 1
+    return stride * (ease(v) - 0.5), -lift * math.sin(math.pi * v)
+
+
+_lands = {}
+
+
+def land(pts, x):
+    """How high the ground smooth(pts) is at x, so that feet stand on it."""
+    key = tuple(pts)
+    if key not in _lands:
+        m = skia.PathMeasure(smooth(pts, False), False)
+        n = m.getLength()
+        _lands[key] = sorted((q.fX, q.fY) for q in (m.getPosTan(n * i / 400)[0] for i in range(401)))
+    row = _lands[key]
+    for (ax, ay), (bx, by) in zip(row, row[1:]):
+        if ax <= x <= bx:
+            return lerp(ay, by, (x - ax) / max(1e-6, bx - ax))
+    return row[0][1] if x < row[0][0] else row[-1][1]
+
+
 def glow(c, x, y, r, col="#ffb648", a=0.6):
     c.drawCircle(x, y, r, ink(shader=radial(x, y, r, [(col, a), (col, a * 0.35), (col, 0)], [0, 0.35, 1]), mode=skia.BlendMode.kScreen))
 
@@ -545,9 +576,10 @@ def mouth(c, x, y, w, kind, t=0):
 
 
 def folk(c, x, y, s, t, seed=0, age="child", phase=None, way=1, mood="smile", look=(0.3, 0), brow=0.0, trance=0.0, shut=None,
-         left=None, right=None, dance=0.0, hat=None, cloth=None, girl=None, hair=None, skin=None, wide=0.0, flat=None, back=False, lean=0.0, belly=0.0, dress="tunic", mask=False, hat_col=None, beard=True):
+         left=None, right=None, dance=0.0, hat=None, cloth=None, girl=None, hair=None, skin=None, wide=0.0, flat=None, back=False, lean=0.0, belly=0.0, dress="tunic", mask=False, hat_col=None, beard=True, stride=None, rest=0.0, raised=1.0):
     """A person. `dress` is tunic, coat (1700s to today) or robe (to the ankles); returns both hands' places on the page.
-    `phase` is the walk (None stands); `left`/`right` are hand places from the shoulder."""
+    `phase` is the walk (None stands): use walk(pixels travelled, stride) and give the same `stride`, or the feet slide; `left`/`right` are hand places from the shoulder.
+    `rest` 0..1 brings a walk to a stand and `raised` 0..1 moves the hands to `left`/`right`, so that nothing snaps."""
     r = random.Random(seed * 77 + 5)
     cloth, skin, hair = cloth or r.choice(CLOTH), skin or r.choice(SKIN), hair or r.choice(HAIR)
     rg = r.random() < 0.5
@@ -556,41 +588,53 @@ def folk(c, x, y, s, t, seed=0, age="child", phase=None, way=1, mood="smile", lo
     f = r.uniform(0, TAU)
     bob = 2.2 * math.sin(t * 2.3 + f)
     if phase is not None:
-        bob = -abs(math.sin(phase)) * 9 - abs(math.sin(phase)) * 26 * dance
+        bob = lerp(4 - abs(math.sin(phase)) * 7 - abs(math.sin(phase)) * 26 * dance, bob, rest)
+    pace = (stride / s) if stride else legs * 0.6
     if shut is None:
         shut = 1.0 if (t + f) % 3.4 < 0.12 and trance < 0.5 else 0.0
     if flat:
         cloth = skin = hair = flat
     hands = {}
     lo = dark(mix(cloth, "#4a3426", 0.6), 0.2) if not flat else flat
-    with at(c, x, y, way * s, s, turn=way * (lean + (7 * math.sin(phase) * dance if phase is not None else 0))):
+    lean = lean + (7 * math.sin(phase) * dance * (1 - rest) if phase is not None else 0)
+    tilt = math.radians(lean)
+    with at(c, x, y, way * s, s, turn=way * lean):
         hip, sh = -legs + bob, -legs - body + bob
         for k in (0, 1):
             sx = (-1 if k else 1) * (15 if age == "child" else 20)
             if phase is None:
                 fx, fy = sx, 0
             else:
-                q = phase + k * math.pi
-                fx, fy = sx * 0.4 + math.cos(q) * legs * 0.52, -max(0, math.sin(q)) * legs * (0.24 + 0.3 * dance)
-            kx, ky, fx, fy = joint(sx * 0.7, hip, fx, fy, legs * 0.52, legs * 0.52, -1)
+                fx, fy = step(phase + k * math.pi, pace, legs * (0.2 + 0.3 * dance))
+                fx, fy = lerp(fx + sx * 0.3, sx, rest), fy * (1 - rest)
+            if tilt:  # the body leans, the feet stay flat on the ground
+                fx, fy = fx * math.cos(tilt) + fy * math.sin(tilt), fy * math.cos(tilt) - fx * math.sin(tilt)
+            bone = legs * (0.505 if phase is None else lerp(0.53, 0.505, rest))
+            kx, ky, fx, fy = joint(sx * 0.7, hip, fx, fy, bone, bone, -1)
             limb(c, sx * 0.7, hip, kx, ky, 13, 11, lo)
             limb(c, kx, ky, fx, fy - 6, 11, 9, lo)
             cut(c, smooth([(fx - 14, fy - 15), (fx + 6, fy - 17), (fx + 27, fy - 5), (fx + 25, fy + 1), (fx - 14, fy + 1)]), flat or "#3a251c")
         w0, w1 = (25, 47) if age == "child" else (40 + belly * 0.5, 66 + belly)
         low = hip + (legs * 0.78 if dress == "robe" else 16 if not girl else legs * 0.45)
-        sway = 5 * math.sin((phase or t * 1.4) + 1)
+        sway = 5 * math.sin(t * 1.4 + 1) if phase is None else lerp(5 * math.sin(phase + 1), 5 * math.sin(t * 1.4 + 1), rest)
 
         def arm(side, target):
             ax, ay = side * (w0 - 3), sh + 16
             n = 46 if age == "child" else 82
-            if target is None:
-                sw = math.sin((phase or 0) + (0 if side > 0 else math.pi)) * n * 0.7 if phase is not None else 6 * math.sin(t * 1.5 + side)
-                target = (side * n * 0.26 + sw, n * 1.92 - abs(sw) * 0.4)
-            ex, ey, hx, hy = joint(ax, ay, ax + target[0], ay + target[1], n, n, -side if target[1] >= n * 0.8 or target[0] * side < 0 else side)
+            if target is None or raised < 1:
+                sw = -math.cos((phase or 0) + (0 if side > 0 else math.pi)) * n * clamp(pace / legs, 0.25, 0.7) * (1 - rest) if phase is not None else 0
+                sw += 6 * math.sin(t * 1.5 + side) * (rest if phase is not None else 1)
+                hang = (side * n * 0.26 + sw, n * 1.92 - abs(sw) * 0.4)
+                target = hang if target is None else (lerp(hang[0], target[0], raised), lerp(hang[1], target[1], raised))
+            # a low hand has its elbow out, a raised one has it underneath; in between it turns over, it never jumps
+            up = ramp(-target[1], -n * 0.85, -n * 0.45) * ramp(target[0] * side, -n * 0.2, n * 0.1)
+            ex, ey, hx, hy = joint(ax, ay, ax + target[0], ay + target[1], n, n, -side)
+            ux, uy, _, _ = joint(ax, ay, ax + target[0], ay + target[1], n, n, side)
+            ex, ey = lerp(ex, ux, up), lerp(ey, uy, up)
             limb(c, ax, ay, ex, ey, 13, 12, dark(cloth, 0.14) if not flat else flat)
             limb(c, ex, ey, hx, hy, 12, 10, dark(cloth, 0.08) if not flat else flat)
             c.drawCircle(hx, hy, 11.5, ink(skin))
-            hands[side] = (x + way * s * hx, y + s * hy)
+            hands[side] = (x + way * s * (hx * math.cos(tilt) - hy * math.sin(tilt)), y + s * (hx * math.sin(tilt) + hy * math.cos(tilt)))
 
         arm(-1, left)
         tunic = smooth([(-w0, sh + 6), (0, sh - 4), (w0, sh + 6), (w1 * 0.86 + belly * 0.4, lerp(sh, low, 0.6)), (w1 + sway, low), (0, low + 7), (-w1 + sway, low), (-w1 * 0.86, lerp(sh, low, 0.6))])
@@ -707,12 +751,13 @@ def fingers(c, x, y, aim, col, spread=1.0, curl=0.0, t=0, s=1.0):
             c.drawPath(poly([(16, (k - 1.5) * 5), m, e], False), ink(col, stroke=6))
 
 
-def piper(c, x, y, s, t, way=1, phase=None, pose="play", coat="pied", eyes=0.0, flat=None, lean=0.0, hand=None, smile=0.0, blow=1.0):
-    """The Piper, side on and far too tall. pose: play, stand, reach (`hand` = place from the shoulder)."""
+def piper(c, x, y, s, t, way=1, phase=None, pose="play", coat="pied", eyes=0.0, flat=None, lean=0.0, hand=None, smile=0.0, blow=1.0, stride=None, rest=0.0, lift=1.0):
+    """The Piper, side on and far too tall. `phase` and `stride` as for folk. pose: play, stand, reach (`hand` = place from the shoulder).
+    `rest` 0..1 brings a walk to a stand, `lift` 0..1 brings the pipe up to the mouth."""
     pale = flat or "#cfc4b2"
     leg = flat or ("#2a2030" if coat == "pied" else "#1b241c")
-    bob = 3 * math.sin(t * 1.8) if phase is None else -abs(math.sin(phase)) * 12
-    sway = math.sin(t * 2.1) * 12 + (0 if phase is None else math.sin(phase * 2) * 15)
+    bob = 3 * math.sin(t * 1.8) if phase is None else lerp(6 - abs(math.sin(phase)) * 11, 3 * math.sin(t * 1.8), rest)
+    sway = math.sin(t * 2.1) * 12 + (0 if phase is None else math.sin(phase * 2) * 15 * (1 - rest))
     with at(c, x, y, way * s, s):
         hx, hy = -6, -322 + bob
         sx, sy = 16 + lean * 2.2, -560 + bob + abs(lean) * 0.9
@@ -720,8 +765,8 @@ def piper(c, x, y, s, t, way=1, phase=None, pose="play", coat="pied", eyes=0.0, 
             if phase is None:
                 fx, fy = 30 - 62 * k, 0
             else:
-                q = phase + k * math.pi
-                fx, fy = 6 + math.cos(q) * 118, -max(0, math.sin(q)) * 56
+                fx, fy = step(phase + k * math.pi, stride / s if stride else 190, 46)
+                fx, fy = lerp(fx + 6, 30 - 62 * k, rest), fy * (1 - rest)
             kx, ky, fx, fy = joint(hx + 6, hy, fx, fy - 12, 163, 163, -1)
             col = leg if (flat or not k) else dark(leg, 0.3)
             limb(c, hx + 6, hy, kx, ky, 19, 13, col)
@@ -730,6 +775,9 @@ def piper(c, x, y, s, t, way=1, phase=None, pose="play", coat="pied", eyes=0.0, 
             cut(c, shoe, flat or ("#7a2f28" if coat == "pied" else "#2b1b14"))
         mx, my = sx + 42 + lean * 0.5, sy - 42
         px, py = mx + 128, my + 74 + 3 * math.sin(t * 6)
+        low = (-22 + sway * 0.3, 262)
+        far, near_ = (sx + 50 + sway * 0.4, sy + 262), (sx + low[0], sy + low[1])
+        p0, p1 = (near_[0] - 6, near_[1] - 24), (near_[0] + 26, near_[1] + 130)
 
         def arm(near, target):
             ax, ay = sx + (6 if near else 16), sy + 22
@@ -741,9 +789,9 @@ def piper(c, x, y, s, t, way=1, phase=None, pose="play", coat="pied", eyes=0.0, 
             fingers(c, bx, by, math.degrees(math.atan2(by - ey, bx - ex)) + (12 if pose == "play" else 0), pale, 0.7 if pose == "play" else 1.0, 0.75 if pose == "play" else 0.2, t if pose == "play" else 0, 0.92)
 
         if pose == "play":
-            arm(False, (px - 34, py - 6))
+            arm(False, (lerp(far[0], px - 34, lift), lerp(far[1], py - 6, lift)))
         else:
-            arm(False, (sx + 50 + sway * 0.4, sy + 262))
+            arm(False, far)
         # coat with long tails
         k = sway
         shape = smooth([(sx - 30, sy + 2), (sx + 8, sy - 10), (sx + 40, sy + 12), (sx + 46, sy + 95), (hx + 34, hy - 28), (hx + 62 + k * 0.3, hy + 96), (hx + 40 + k * 0.6, hy + 172), (hx + 4 + k * 0.4, hy + 108), (hx - 40 + k, hy + 208), (hx - 74 + k * 0.8, hy + 120), (hx - 40, hy - 34), (sx - 52, sy + 90)])
@@ -755,7 +803,7 @@ def piper(c, x, y, s, t, way=1, phase=None, pose="play", coat="pied", eyes=0.0, 
             c.drawCircle(hx + 24, hy - 25, 9, ink("#d6a549"))
         # neck, head, collar
         limb(c, sx + 6, sy + 6, sx + 15, sy - 34, 14, 12, flat or dark(pale, 0.25))
-        with at(c, sx + 18, sy - 64, 1, turn=5 * math.sin(t * 1.9) + (5 if pose == "play" else 0) + lean * 0.35):
+        with at(c, sx + 18, sy - 64, 1, turn=5 * math.sin(t * 1.9) + (5 * lift if pose == "play" else 0) + lean * 0.35):
             skull = smooth([(-32, -36), (4, -50), (30, -36), (31, -15), (62, 9), (33, 13), (33, 27), (20, 52), (2, 50), (-17, 24), (-34, 2)])
             cut(c, skull, pale, lit=0.18, shade=0.3)
             if not flat:
@@ -778,13 +826,13 @@ def piper(c, x, y, s, t, way=1, phase=None, pose="play", coat="pied", eyes=0.0, 
             c.drawPath(smooth(fea, False), ink("#1c1018", 0.0 if flat else 0.5, stroke=2.5))
         cut(c, poly([(sx - 36, sy + 12), (sx - 10, sy - 14), (sx + 8, sy + 26), (sx + 24, sy - 12), (sx + 46, sy + 16), (sx + 16, sy + 42), (sx - 14, sy + 38)]), flat or ("#2f6f73" if coat == "pied" else "#7a2f28"))
         if pose == "play":
-            pipe(c, mx, my, px, py, flat)
-            arm(True, (px - 72, py - 30))
+            pipe(c, lerp(p0[0], mx, lift), lerp(p0[1], my, lift), lerp(p1[0], px, lift), lerp(p1[1], py, lift), flat)
+            arm(True, (lerp(near_[0], px - 72, lift), lerp(near_[1], py - 30, lift)))
         else:
             if pose == "stand" or hand is None:
-                hand = (-22 + sway * 0.3, 262)
+                hand = low
             if pose == "stand":
-                pipe(c, sx + hand[0] - 6, sy + hand[1] - 24, sx + hand[0] + 26, sy + hand[1] + 130, flat)
+                pipe(c, *p0, *p1, flat)
             arm(True, (sx + hand[0], sy + hand[1]))
     return x + way * s * px, y + s * py
 

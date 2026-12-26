@@ -183,7 +183,7 @@ def s_gate(c, t, T):
         k = clamp(t / (T * 0.86))
         s = lerp(0.5, 1.42, k)
         y = lerp(1150, 1690, k)
-        x = lerp(500, 560, k) + 10 * math.sin(t * 3)
+        x = lerp(400, 585, k)
         c.save()
         with at(c, x, y, s, -0.9 * s):
             c.drawPath(smooth([(-40, 0), (40, 0), (70, -350), (60, -640), (0, -760), (-60, -640), (-70, -350)]), ink("#2a1a2a", 0.28, blur=16))
@@ -214,7 +214,7 @@ def s_gate(c, t, T):
                 cut(c, poly([(xx - 52, 420), (xx + 52, 420), (xx + 48 + 7 * math.sin(t * 2 + i), 740), (xx + 7 * math.sin(t * 2 + i), 690), (xx - 48 + 7 * math.sin(t * 2 + i), 740)]), ["#a8322e", "#31508a"][i])
 
         def stranger():
-            piper(c, x, y, s, t, phase=t * 4.2 if k < 1 else None, pose="stand", smile=0.3)
+            piper(c, x, y, s, t, phase=math.pi * 9 * k ** 1.15, stride=135 * s, rest=ramp(k, 0.94, 1), pose="stand", smile=0.3)
 
         if y < 1335:
             stranger()
@@ -333,21 +333,21 @@ def night_street(c, t, scroll, seed=0, lit=0.4, swing=0.0):
 
 
 def s_rats(c, t, T):
-    scroll = 90 * t
+    scroll = 150 * t
     night_street(c, t, scroll, 2, 0.35, 0.35)
     c.save()
     c.translate(-scroll, 0)
-    cobbles(c, 1375, 2100, "#5a5674", 3, -300, 2400)
+    cobbles(c, 1375, 2100, "#5a5674", 3, -300, 2900)
     c.restore()
     tint(c, "#7a80c0", 0.5)
     gather = ramp(t, 0, 3)
     for i in range(9):  # pouring out of the doors
         u = (t * 0.55 + i / 9) % 1
-        rat(c, (i * 173 + 100) % 1200 - scroll * 0.4 + u * 120, lerp(1385, 1500, u), 0.6 + 0.3 * u, t, seed=i)
+        rat(c, (i * 173 + 100 - scroll) % 1500 - 200 + u * 120, lerp(1385, 1500, u), 0.6 + 0.3 * u, t, seed=i)
     ratpack(c, t, 34, -700 + 420 * gather, 900 * gather + 60, 1480, 1620, 3)
-    px = 700 + 20 * math.sin(t)
+    px = 700
     shadow(c, px, 1650, 150)
-    mx, my = piper(c, px, 1650, 1.45, t, phase=t * 3.6, pose="play", eyes=0.6)
+    mx, my = piper(c, px, 1650, 1.45, t, phase=walk(scroll, 165), stride=165, pose="play", eyes=0.6)
     melody(c, mx, my, t, reach=420, up=340)
     melody(c, mx, my, t + 1, a=0.55, reach=900, up=-560, n=3, way=-1)
     ratpack(c, t, 42, -900 + 560 * gather, 1000 * gather + 40, 1690, 1890, 4, 0, (1.15, 1.7))
@@ -430,11 +430,11 @@ def s_cheat(c, t, T):
         flick = cue(1, T * 0.55, end=True) - 0.7
         cheer = 1 - ramp(t, flick - 0.9, flick)
         for i, (x, y) in enumerate(((60, 1420), (185, 1395), (440, 1400), (570, 1390), (690, 1405), (1010, 1410))):
-            up = -52 - 20 * math.sin(t * 9 + i * 2) if cheer > 0.5 else None
+            up = -52 - 20 * math.sin(t * 9 + i * 2)
             hop = abs(math.sin(t * 6 + i)) * 16 * cheer
             shadow(c, x, y, 60, 0.25)
             folk(c, x, y - hop, 0.82, t, 60 + i, "adult" if i % 3 else "child", way=1 if x < 540 else -1, mood="laugh" if cheer > 0.5 else "flat", brow=0 if cheer > 0.5 else -0.8, look=(0.8, -0.1),
-                 left=(-45, up) if up else None, right=(45, up) if up else None)
+                 left=(-45, up), right=(45, up), raised=cheer)
         for k in range(3):  # town hall steps
             cut(c, poly([(-300, 1555 + k * 62), (392 + k * 60, 1555 + k * 62), (392 + k * 60, 1620 + k * 62), (-300, 1620 + k * 62)]), mix("#c8bca8", "#8a7d78", k * 0.25))
         away = ramp(t, cue(3, T * 0.72), cue(3, T * 0.72) + 0.5)
@@ -509,15 +509,14 @@ def s_church(c, t, T):
     with layer(c, cam, 1):
         cobbles(c, 1415, 2300, "#6a6078", 6)
         x = lerp(-230, 760, ease(t / (T * 0.72)))
-        go = t < T * 0.68
         play = t > T * 0.7
         shadow(c, x, 1720, 160)
         if play:
-            mx, my = piper(c, x, 1720, 1.5, t, pose="play", coat="hunter", eyes=0.8)
+            mx, my = piper(c, x, 1720, 1.5, t, phase=walk(x, 185), stride=185, rest=ramp(t, T * 0.7 - 0.5, T * 0.7), lift=ramp(t, T * 0.7, T * 0.7 + 0.5), pose="play", coat="hunter", eyes=lerp(0.4, 0.8, ramp(t, T * 0.7, T * 0.8)))
             melody(c, mx, my, t, a=ramp(t, T * 0.7, T * 0.85), reach=500, up=420)
             melody(c, mx, my, t + 1, a=ramp(t, T * 0.7, T * 0.85), reach=900, up=620, way=-1)
         else:
-            piper(c, x, 1720, 1.5, t, phase=t * 3.4 if go else None, pose="stand", coat="hunter", eyes=0.4)
+            piper(c, x, 1720, 1.5, t, phase=walk(x, 185), stride=185, rest=ramp(t, T * 0.7 - 0.5, T * 0.7), pose="stand", coat="hunter", eyes=0.4)
     fog(c, t, 1420, "#e8b8b0", 0.16)
 
 
@@ -544,7 +543,7 @@ def s_doors(c, t, T):
                 cy = lerp(1440, 1560 + 95 * j, k)
                 s = lerp(1.05, 1.5 + 0.14 * j, k)
                 shadow(c, cx, cy, 60 * s)
-                folk(c, cx, cy, s, t, 100 + i * 5 + j * 3, phase=w * 5 if k < 0.98 else t * 5 + j, dance=0.35, trance=1, mood="smile", hat=["", "cap", "coif"][(i + j) % 3])
+                folk(c, cx, cy, s, t, 100 + i * 5 + j * 3, phase=walk(230 * k, 40), stride=40, rest=ramp(k, 0.9, 1), dance=0.35, trance=1, mood="smile", hat=["", "cap", "coif"][(i + j) % 3])
     melody(c, -20, 1050, t, a=0.8, reach=1150, up=120, n=4)
     tint(c, "#9a90c8", 0.4)
 
@@ -573,15 +572,15 @@ def s_hill(c, t, T):
         y = ridge(x)
         h = r.uniform(10, 34)
         c.drawLine(x, y + 5, x + 6 * math.sin(t * 2 + x) + 4, y - h, ink(ink_, stroke=4))
-    px = 520 + 33 * t
-    mx, my = piper(c, px, ridge(px) + 6, 0.98, t, phase=t * 3.6, pose="play", flat=ink_)
+    px = 430 + 62 * t
+    mx, my = piper(c, px, ridge(px) + 6, 0.98, t, phase=walk(px, 66), stride=66, pose="play", flat=ink_)
     melody(c, mx, my, t, reach=420, up=200)
     melody(c, mx, my, t + 1, a=0.7, reach=900, up=-330, n=3, way=-1)
     for i in range(20):
         q = random.Random(i + 3)
-        x = px - 150 - i * 88 + 10 * math.sin(t * 2 + i)
+        x = px - 150 - i * 88
         if x > -150:
-            folk(c, x, ridge(x) + 5, q.uniform(0.62, 0.92), t, 200 + i, phase=t * 6.5 + i * 1.3, dance=1.0, flat=ink_, hat=q.choice(["", "cap", "", "hood"]),
+            folk(c, x, ridge(x) + 5, q.uniform(0.62, 0.92), t, 200 + i, phase=walk(px, 34) + i * 1.3, stride=34, dance=0.8, flat=ink_, hat=q.choice(["", "cap", "", "hood"]),
                  left=(-40, -44 + 18 * math.sin(t * 6 + i)), right=(42, -40 + 18 * math.sin(t * 6 + i + 2)))
     r = random.Random(2)
     for i in range(24):
@@ -665,7 +664,7 @@ def s_open(c, t, T):
             y = 1640 + (i % 4) * 62
             if abs(x - 560) > 60 or y > 1700:
                 shadow(c, x, y, 60)
-                folk(c, x, y, 1.0 + (y - 1640) / 500, t, 100 + i * 3, phase=t * 5 + i, dance=0.3, back=True, hat=["", "cap", ""][i % 3])
+                folk(c, x, y, 1.0 + (y - 1640) / 500, t, 100 + i * 3, phase=None, back=True, hat=["", "cap", ""][i % 3])
 
 
 def s_inside(c, t, T):
@@ -689,15 +688,15 @@ def s_inside(c, t, T):
                 s = lerp(1.05 + (y - 1600) / 600, 0.5, k)
                 c.saveLayer(None, ink("#000000", 1 - ramp(k, 0.86, 1)))
                 shadow(c, x, y, 55 * s)
-                folk(c, x, y, s, t, 100 + i * 3, phase=t * 6 + i, dance=0.5, back=True, hat=["", "cap", ""][i % 3])
+                folk(c, x, y, s, t, 100 + i * 3, phase=math.pi * 11 * k + i, stride=34 * s, dance=0.4, back=True, hat=["", "cap", ""][i % 3])
                 c.restore()
         if shut < 0.8:
             if t < q * 0.76:
-                piper(c, 730, 1470, 0.78, t, way=-1, pose="play", coat="hunter", eyes=1)
+                piper(c, 730, 1470, 0.78, t, way=-1, lift=1 - ramp(t, q * 0.76 - 0.5, q * 0.76), pose="play", coat="hunter", eyes=1)
             elif t < q:  # the last one in
                 k = ramp(t, q * 0.76, q * 0.98)
                 c.saveLayer(None, ink("#000000", 1 - ramp(k, 0.75, 1)))
-                piper(c, lerp(730, 560, k), 1465, lerp(0.78, 0.62, k), t, way=-1, phase=t * 4, pose="stand", coat="hunter", eyes=1)
+                piper(c, lerp(730, 560, k), 1465, lerp(0.78, 0.62, k), t, way=-1, phase=walk(170 * k, 42), stride=42, rest=1 - ramp(k, 0, 0.15), pose="stand", coat="hunter", eyes=1)
                 c.restore()
         # one small shoe is left behind
         drop = clamp((t - 2.7) / 0.35)
@@ -791,9 +790,9 @@ def s_book(c, t, T):
                 c.save()
                 c.clipRect(box)
                 c.drawPath(smooth([(20, 430), (150, 350), (300, 330), (440, 250), (460, 520), (20, 520)]), ink("#5f7d4a"))
-                piper(c, 330, 388, 0.42, t, phase=t * 3, pose="play")
+                piper(c, 330, 388, 0.42, 0.4, phase=0.5, pose="play")
                 for i in range(6):
-                    folk(c, 66 + i * 38, 470 - i * 14 - (i % 2) * 14, 0.5, t, 100 + i * 3, phase=t * 5 + i, dance=0.6)
+                    folk(c, 66 + i * 38, 470 - i * 14 - (i % 2) * 14, 0.5, 0.4, 100 + i * 3, phase=0.7 + i, dance=0.6)
                 c.restore()
                 c.drawRect(box, ink("#c8963a", stroke=12))
                 c.drawRect(box, ink("#5a3a1e", stroke=3))

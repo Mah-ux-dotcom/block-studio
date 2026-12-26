@@ -162,20 +162,20 @@ def s_parade(c, t, T):
         acacia(c, 1010, 1350, 1.2, t)
         hills(c, 1330, 12, "#d8944e", 4, low="#7a4226")
     with layer(c, cam, 1):
-        go = 52 * t
-        for i in range(7):
-            x = -190 + i * 170 + go
-            if i == 3:
+        go = 84 * t
+        for i in range(9):
+            x = -480 + i * 170 + go
+            if i == 4:
                 continue
             y = 1590 + (i % 2) * 60
             shadow(c, x, y, 85, 0.3)
-            hand = person(c, x, y, 1.35, t, 20 + i, phase=t * 4 + i, mood="flat" if i % 2 else "sad", brow=-0.5, right=(52, 10))[1]
+            hand = person(c, x, y, 1.35, t, 20 + i, phase=walk(go, 66) + i * 2, stride=66, mood="flat" if i % 2 else "sad", brow=-0.5, right=(52, 10))[1]
             if i % 2 == 0:
                 c.drawLine(hand[0], hand[1] + 120, hand[0] + 8, hand[1] - 260, ink("#5a3824", stroke=10))
                 fire(c, hand[0] + 9, hand[1] - 250, 0.38, t + i, 260)
-        x = -190 + 3 * 170 + go
+        x = -480 + 4 * 170 + go
         shadow(c, x, 1630, 85, 0.3)
-        sia(c, x, 1630, 1.45, t, phase=t * 3.6, look=(0.6, 0.6))
+        sia(c, x, 1630, 1.45, t, phase=walk(go, 66), stride=66, look=(0.6, 0.6))
     specks(c, t, a=0.5)
 
 
@@ -254,13 +254,13 @@ def s_sia(c, t, T):
             c.drawCircle(lerp(180, 900, a), 330 + 90 * math.sin(a * math.pi), 9, ink("#f0c04a"))
         s = 3.5
         x, y = 540, 2020
-        sia(c, x, y, s, t, look=(0.5 * math.sin(t * 0.8), 0.3), left=(-12, 118), right=(14, 116), shut=1 if 3.2 < t < 3.35 else 0)
+        sia(c, x, y, s, t, look=(0.5 * math.sin(t * 0.8), 0.3), left=(6, 158), right=(-6, 158), shut=1 if 3.2 < t < 3.35 else 0)
         for q in range(8):
             a = math.pi * (0.1 + 0.8 * q / 7)
             c.drawCircle(x + 6 + 128 * math.cos(a), y - 1015 + 108 * math.sin(a), 15, ink("#f4c84e" if q % 2 else "#d0402e"))
         tear = ramp(t, T * 0.55, T * 0.95)
         if tear:
-            c.drawOval(skia.Rect(x + 95, 800 + 70 * tear, x + 109, 824 + 70 * tear), ink("#bfe4ff", 0.95))
+            c.drawOval(skia.Rect(x + 95, 822 + 60 * tear, x + 109, 846 + 60 * tear), ink("#bfe4ff", 0.95))
     candle(c, 90, 1780, t, 1.6, 600)
     candle(c, 990, 1780, t + 1, 1.6, 600)
 
@@ -280,12 +280,14 @@ def s_hide(c, t, T):
         r = random.Random(3)
         st = math.sin(t * 5.5)
         shadow(c, 300, 1760, 130, 0.5)
-        lover(c, 300, 1760, 1.6, t, look=(0.8 if (t % 2.6) > 1.7 else 0.4, 0.8 if (t % 2.6) < 1.7 else -0.2), left=(30, 92), right=(66 + 16 * st, 70 + 10 * st), lean=6)
-        sword(c, 420, 1580, 1.05, 62, 0.35 + 0.3 * st)
-        cut(c, smooth([(330 + 30 * st, 1520 + 16 * st), (372 + 30 * st, 1505 + 16 * st), (400 + 30 * st, 1530 + 16 * st), (360 + 30 * st, 1548 + 16 * st)]), "#7a7a84")
+        near, far = lover(c, 300, 1760, 1.6, t, look=(0.8 if (t % 2.6) > 1.7 else 0.4, 0.8 if (t % 2.6) < 1.7 else -0.2), left=(30, 92), right=(54 + 24 * st, 42 - 13 * st), lean=6)
+        sword(c, near[0] + 26, near[1] - 12, 1.05, 62, 0.35 + 0.3 * st)
+        cut(c, smooth([(far[0] - 34, far[1] + 4), (far[0] + 8, far[1] - 18), (far[0] + 38, far[1] - 4), (far[0] + 4, far[1] + 20)]), "#7a7a84")
+        c.drawCircle(near[0], near[1], 19, ink("#5a3622"))
+        c.drawCircle(far[0], far[1] + 4, 17, ink("#5a3622"))
         if st > 0.75:
             for k in range(7):
-                c.drawCircle(470 + 40 * math.cos(k) * r.uniform(0.6, 1.6), 1530 + 40 * math.sin(k) * r.uniform(0.6, 1.6), 5, ink("#fff0b0"))
+                c.drawCircle(far[0] + 40 + 40 * math.cos(k) * r.uniform(0.6, 1.6), far[1] + 40 * math.sin(k) * r.uniform(0.6, 1.6), 5, ink("#fff0b0"))
         for i in range(26):
             x = r.uniform(-60, 620)
             h = r.uniform(120, 300)
@@ -319,14 +321,15 @@ def s_strike(c, t, T):
         c.restore()
         well(c, 520, 1720, 1.15, True)
         j = ramp(t, d - 0.45, d + 0.1)
+        g = ramp(j, 0, 0.3)
         if j <= 0:
             shadow(c, 130, 1790, 110, 0.5)
             hand = lover(c, 130, 1790, 1.45, t, look=(0.8, -0.7), right=(62, 40), left=(20, 70), lean=6)[1]
             sword(c, hand[0], hand[1], 0.95, 24, 0.3)
         else:
             x, y = lerp(130, 330, j), lerp(1790, 1300, math.sin(j * math.pi * 0.62))
-            hand = lover(c, x, y, 1.45, t, look=(0.9, -0.2), mood="open", brow=1.4, right=(76, lerp(-50, 20, j)), left=(60, lerp(-40, 30, j)), lean=14)[1]
-            sword(c, hand[0], hand[1], 1.15, lerp(-40, 105, j), 0.8)
+            hand = lover(c, x, y, 1.45, t, look=(0.9, -0.2), mood="open", brow=1.4, right=(lerp(62, 76, g), lerp(lerp(40, -50, g), 20, j)), left=(lerp(20, 60, g), lerp(lerp(70, -40, g), 30, j)), lean=lerp(6, 14, g))[1]
+            sword(c, hand[0], hand[1], lerp(0.95, 1.15, g), lerp(lerp(24, -40, g), 105, j), 0.3 + 0.5 * g)
         if hit > 0:
             snake_head(c, 560 + 330 * hit, 860 - 620 * hit, 1.25, t, turn=-70 * hit, open_=1)
             q = max(0, 1 - hit / 0.4)
@@ -360,13 +363,13 @@ def dunes(c, t, cam, sun=True):
         hills(c, 1040, 60, "#e0a35c", 3, 260, "#c8823e")
 
 
-def camel(c, x, y, s, t, seed=0):
-    ph = t * 4 + seed
+def camel(c, x, y, s, t, seed=0, travelled=0.0, stride=110):
+    ph = walk(travelled, stride) + seed
     with at(c, x, y, s):
         for far in (1, 0):
             for hx, b in ((-72, 0), (72, 1.6)):
-                q = ph + b + far * math.pi
-                fx, fy = hx + 38 * math.cos(q), -max(0, math.sin(q)) * 22
+                fx, fy = step(ph + b + far * math.pi, stride / s, 22)
+                fx += hx
                 kx, ky, fx, fy = joint(hx, -190, fx, fy, 98, 98, -1)
                 limb(c, hx, -190, kx, ky, 17, 10, dark("#a8743c", 0.3 if far else 0.05))
                 limb(c, kx, ky, fx, fy, 10, 8, dark("#a8743c", 0.3 if far else 0.05))
@@ -392,11 +395,11 @@ def s_sand(c, t, T):
         for i in range(3):
             x = -60 + i * 430 + go
             shadow(c, x, 1610, 160, 0.25)
-            camel(c, x, 1610, 1.45, t, i)
+            camel(c, x, 1610, 1.45, t, i, go)
         for i in range(3):
             x = 150 + i * 430 + go - 230
             shadow(c, x, 1790, 80, 0.25)
-            person(c, x, 1790, 1.05, t, 50 + i, phase=t * 4 + i, mood="sad", brow=-1, look=(0.4, 0.6), lean=8)
+            person(c, x, 1790, 1.05, t, 50 + i, phase=walk(go, 56) + i * 2, stride=56, mood="sad", brow=-1, look=(0.4, 0.6), lean=8)
     r = random.Random(2)
     for i in range(60):  # blowing sand
         y = r.uniform(700, 1900)
@@ -423,9 +426,10 @@ def s_alone(c, t, T):
         p.lineTo(-400, 2400)
         p.close()
         c.drawPath(p, ink(shader=linear((0, 1440), (0, 1950), ["#7a3a34", "#2a1420"])))
-        sia(c, 595, 1462, 1.25, t, way=1, mood="sad", look=(-0.7, 0.1), left=(-54, 58), right=(14, 130))
-        lover(c, 470, 1462, 1.25, t, mood="flat", brow=-0.8, look=(0.8, 0.1), right=(54, 58), left=(-16, 130))
-        sword(c, 300, 1545, 0.95, 172)
+        sia(c, 595, 1462, 1.25, t, way=1, mood="sad", look=(-0.7, 0.1), left=(-54, 58), right=(18, 156))
+        lover(c, 470, 1462, 1.25, t, mood="flat", brow=-0.8, look=(0.8, 0.1), right=(54, 58), left=(-16, 156))
+        shadow(c, 330, 1712, 130, 0.35)
+        sword(c, 250, 1700, 0.95, 83)
     specks(c, t, 8, 50, "#ffe0a0", 0.6, -14)
 
 

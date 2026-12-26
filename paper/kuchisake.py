@@ -16,16 +16,16 @@ def satchel(c, x, y, s, col="#b5302e"):
     cut(c, smooth([(x - 30 * s, y - 40 * s), (x + 24 * s, y - 40 * s), (x + 28 * s, y + 34 * s), (x - 34 * s, y + 34 * s)]), col)
 
 
-def lady(c, x, y, s, t, flat=None, way=1, phase=None, arms=None, wind=1.0, scissor=0.0, head=0.0):
+def lady(c, x, y, s, t, flat=None, way=1, phase=None, arms=None, wind=1.0, scissor=0.0, head=0.0, stride=120, rest=0.0):
     """Tall, in a red coat, long black hair, and a mask."""
     f = flat or HAIR_
     red = flat or COAT
     with at(c, x, y, way * s, s):
         for k in (-1, 1):
-            q = (phase or 0) + (0 if k > 0 else math.pi)
-            fx = k * 16 + (34 * math.cos(q) if phase is not None else 0)
-            limb(c, k * 14, -230, fx, -14, 15, 9, flat or "#e6d0c4")
-            cut(c, smooth([(fx - 13, -20), (fx + 8, -24), (fx + 34, -2), (fx - 12, 2)]), flat or "#7a1a24")
+            fx, fy = (k * 16, 0) if phase is None else step(phase + (0 if k > 0 else math.pi), stride / s, 20)
+            fx, fy = lerp(fx, k * 16, rest), fy * (1 - rest)
+            limb(c, k * 14, -230, fx, fy - 14, 15, 9, flat or "#e6d0c4")
+            cut(c, smooth([(fx - 13, fy - 20), (fx + 8, fy - 24), (fx + 34, fy - 2), (fx - 12, fy + 2)]), flat or "#7a1a24")
         w = wind * 26 * math.sin(t * 1.6)
         hy = -590
         for k in range(7):  # hair behind
@@ -186,12 +186,11 @@ def s_meet(c, t, T):
         lamp_post(c, 640, 1560, t, fl)
         x = lerp(1240, 770, ease(t / (T * 0.6)))
         shadow(c, x, 1600, 100, 0.5)
-        going = t < T * 0.56
-        lady(c, x, 1600, 1.3, t, way=-1, phase=t * 5 if going else None, head=0 if t < T * 0.7 else 12 * ramp(t, T * 0.7, T * 0.8))
+        lady(c, x, 1600, 1.3, t, way=-1, phase=walk(1240 - x, 105), stride=105, rest=ramp(t, T * 0.6 - 0.7, T * 0.6), head=0 if t < T * 0.7 else 12 * ramp(t, T * 0.7, T * 0.8))
         kx = lerp(-60, 300, ease(t / (T * 0.45)))
         shadow(c, kx, 1690, 70, 0.4)
         satchel(c, kx - 40, 1690 - 175, 1.4)
-        kid(c, kx, 1690, 1.6, t, phase=t * 6 if t < T * 0.42 else None, look=(0.9, -0.8), mood="flat" if t < T * 0.6 else "open", wide=ramp(t, T * 0.5, T * 0.6), left=None if t < T * 0.42 else (24, 48), right=None if t < T * 0.42 else (26, 44))
+        kid(c, kx, 1690, 1.6, t, phase=walk(kx, 62), stride=62, rest=ramp(t, T * 0.45 - 0.6, T * 0.45), raised=ramp(t, T * 0.45 - 0.4, T * 0.45 + 0.2), look=(0.9, -0.8), mood="flat" if t < T * 0.6 else "open", wide=ramp(t, T * 0.5, T * 0.6), left=(24, 48), right=(26, 44))
     fog(c, t, 1560, "#8a90c8", 0.17)
 
 
@@ -205,14 +204,14 @@ def s_masks(c, t, T):
             way = 1 if i % 2 else -1
             sp = r.uniform(70, 125)
             x = (r.uniform(0, 1500) + way * t * sp) % 1500 - 210
-            ppl.append((1500 + (i * 53) % 260, x, way, i, sp))
+            ppl.append((1500 + (i * 53) % 260, x, way, i, t * sp))
         for y, x, way, i, sp in sorted(ppl):
             s = 1.0 + (y - 1500) / 520
             shadow(c, x, y, 62 * s, 0.22)
             if i % 4 == 3:
-                kid(c, x, y, s * 1.1, t, i, way=way, phase=t * 5 + i, mask=i != 7, mood="smile")
+                kid(c, x, y, s * 1.1, t, i, way=way, phase=walk(sp, 56) + i, stride=56, mask=i != 7, mood="smile")
             else:
-                folk(c, x, y, s, t, 70 + i, "adult", way=way, phase=t * sp / 22 + i, mask=i % 5 != 0, dress="coat", hair=(HAIR_, "#2c2024", "#6d6a70")[i % 3], skin=("#f2d2b2", "#eac6a4")[i % 2], hat="", beard=False, cloth=("#4a5a78", "#7a7468", "#5a4a58", "#3f5f5a", "#a0705a")[i % 5])
+                folk(c, x, y, s, t, 70 + i, "adult", way=way, phase=walk(sp, 84) + i, stride=84, mask=i % 5 != 0, dress="coat", hair=(HAIR_, "#2c2024", "#6d6a70")[i % 3], skin=("#f2d2b2", "#eac6a4")[i % 2], hat="", beard=False, cloth=("#4a5a78", "#7a7468", "#5a4a58", "#3f5f5a", "#a0705a")[i % 5])
     leaves(c, t, 4, 10, "#f0a8b8", 700, 1700, 120)
 
 
@@ -272,17 +271,17 @@ def s_school(c, t, T):
     cam = (-20 + 40 * t / T, 0, 1.04)
     street(c, t, cam, day=True)
     with layer(c, cam, 1):
-        go = t * 40 - 230
+        go = t * 62 - 400
         for i in range(8):
             x = 1010 - i * 118 + go
             y = 1620 + (i % 2) * 74
             shadow(c, x, y, 66, 0.25)
             satchel(c, x - 36, y - 158, 1.25, "#b5302e" if i % 2 else "#22242c")
-            kid(c, x, y, 1.4, t, 20 + i, phase=t * 5.4 + i, girl=bool(i % 2), mood=["sad", "flat", "open"][i % 3], look=(0.8 * math.sin(t * 1.4 + i), 0), brow=-1, wide=0.6, cloth=["#3f6f9a", "#c0586a", "#5a8a5a", "#d09a4a"][i % 4],
+            kid(c, x, y, 1.4, t, 20 + i, phase=walk(go, 44) + i * 2, stride=44, girl=bool(i % 2), mood=["sad", "flat", "open"][i % 3], look=(0.8 * math.sin(t * 1.4 + i), 0), brow=-1, wide=0.6, cloth=["#3f6f9a", "#c0586a", "#5a8a5a", "#d09a4a"][i % 4],
                 right=(44, 30) if i else None, left=(-44, 30))
         x = 1010 + go - 95
         shadow(c, x, 1640, 90, 0.25)
-        folk(c, x, 1640, 1.55, t, 77, "adult", girl=True, dress="coat", hat="", hair=HAIR_, skin="#f2d2b2", cloth="#5a6a8a", phase=t * 4.4, mood="talk", brow=-0.7, look=(-0.6, 0.2))
+        folk(c, x, 1640, 1.55, t, 77, "adult", girl=True, dress="coat", hat="", hair=HAIR_, skin="#f2d2b2", cloth="#5a6a8a", phase=walk(go, 62), stride=62, mood="talk", brow=-0.7, look=(-0.6, 0.2))
     if t > T * 0.45:  # behind them, far down the road
         c.saveLayer(None, ink("#000000", ramp(t, T * 0.45, T * 0.7)))
         lady(c, 120, 1436, 0.55, t, wind=1.6)
@@ -307,11 +306,14 @@ def s_flee(c, t, T):
     with layer(c, cam, 1):
         lamp_post(c, 150, 1500, t, 1 if t < T * 0.62 else 0)
         lady(c, 285, 1510, 0.95, t, head=14, wind=1.5)
-        x, s = lerp(420, 900, t / T), lerp(1.3, 2.4, t / T)
-        y = lerp(1590, 1880, t / T)
+        go = cue(1, T * 0.35)  # two careful steps back, and then...
+        dash = max(0, t - go + 0.1)
+        far = 70 * clamp(t / go) + 620 * dash ** 1.25
+        x, s = 420 + far, 1.35 + 0.0009 * far
+        y = 1600 + 0.2 * far
         shadow(c, x, y, 60 * s, 0.4)
         satchel(c, x - 24 * s, y - 108 * s, 0.9 * s)
-        kid(c, x, y, s, t, phase=t * 13, lean=14, mood="open", wide=1, brow=-1.4, look=(-0.7, 0))
+        kid(c, x, y, s, t, phase=walk(far, 118 if dash else 40), stride=118 if dash else 40, lean=15 * min(1, dash * 4), mood="open", wide=1, brow=-1.4, look=(-0.7, 0))
     k = ramp(t, T * 0.62, T * 0.68)
     c.drawRect(skia.Rect(0, 0, W, H), ink("#03030a", 0.9 * k))
     if t > T * 0.74:  # and then right in front of us

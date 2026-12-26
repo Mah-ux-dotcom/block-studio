@@ -135,7 +135,7 @@ def s_sick(c, t, T):
         c.drawRect(skia.Rect(-300, 1430, 1400, 2300), ink(shader=linear((0, 1430), (0, 1950), ["#4c3a38", "#171014"])))
         cough = max(0, math.sin(t * 9)) * (1 if (t % 3) > 1.7 else 0)
         # father keeps watch
-        man(c, 880, 1600, 1.35, t, 4, way=-1, hat="", hair="#7a6a60", look=(0.8, 0.5), right=(40, 84), left=(20, 110))
+        man(c, 880, 1600, 1.35, t, 4, way=-1, hat="", hair="#7a6a60", look=(0.8, 0.5), right=(40, 84), left=(24, 148))
         # the bed
         cut(c, poly([(40, 1090), (110, 1090), (110, 1690), (40, 1690)]), "#5a3826")
         cut(c, smooth([(120, 1330), (130, 1250), (330, 1240), (360, 1340)]), "#ece6da")
@@ -271,7 +271,7 @@ def s_burn(c, t, T):
     with layer(c, (0, 0, 1.05 + 0.08 * v / (T - cutaway)), 1):
         c.drawRect(skia.Rect(-300, -300, 1400, 2300), ink(shader=radial(330, 900, 1300, ["#7a5a5a", "#30283c", "#15111e"])))
         up = ramp(t, cue(2, cutaway + 0.4), cue(2, cutaway + 0.4) + 1.0)
-        hand = folk(c, 540, 2230, 4.3, t, 8, age="adult", girl=False, dress="robe", hat="", hair="#5a3420", beard=False, cloth="#d8d2c8", skin="#dccfc6", mood="flat", brow=-1, shut=1 if up > 0.85 else 0.35, look=(0.1, 0.7), left=(-10, 130), right=(lerp(20, -14, up), lerp(60, -13, up)))[1]
+        hand = folk(c, 540, 2230, 4.3, t, 8, age="adult", girl=False, dress="robe", hat="", hair="#5a3420", beard=False, cloth="#d8d2c8", skin="#dccfc6", mood="flat", brow=-1, shut=1 if up > 0.85 else 0.35, look=(0.1, 0.7), left=(-10, 160), right=(lerp(20, -14, up), lerp(60, -13, up)))[1]
         with at(c, hand[0] - 30, hand[1] - 10, 1.7, turn=-34 * up):
             cut(c, smooth([(-52, -48), (52, -48), (44, 34), (0, 46), (-44, 34)]), "#8a7a60")
             c.drawOval(skia.Rect(-52, -60, 52, -36), ink("#2a2228"))

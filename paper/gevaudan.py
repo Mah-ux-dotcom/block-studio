@@ -5,10 +5,12 @@ from paper_kit import *
 FUR = "#4a2f28"
 
 
-def beast(c, x, y, s, t, way=1, run_=1.0, flat=None, snarl=0.0, low=0.0):
+def beast(c, x, y, s, t, way=1, run_=1.0, flat=None, snarl=0.0, low=0.0, phase=None, stride=150):
     """Too big for a wolf, reddish, with a black stripe down its back. Feet on y."""
     col = flat or FUR
-    ph = t * 9.5
+    ph = t * 9.5 if phase is None else phase
+    if phase is not None:
+        run_ = 0.3
     hop = -abs(math.sin(ph)) * 26 * run_
     with at(c, x, y, way * s, s):
         by = -190 + hop + 46 * low
@@ -17,6 +19,9 @@ def beast(c, x, y, s, t, way=1, run_=1.0, flat=None, snarl=0.0, low=0.0):
                 q = ph + base + far * 0.7
                 fx = hx + (math.cos(q) * 105 * run_ if run_ else (-18 if far else 14))
                 fy = -max(0, math.sin(q)) * 62 * run_
+                if phase is not None:  # a prowl: each paw stays where it is put
+                    fx, fy = step(phase + (math.pi if far else 0) + (0.6 * math.pi if hx > 0 else 0), stride / s, 34)
+                    fx += hx
                 kx, ky, fx, fy = joint(hx, by + 26, fx, fy - 8, 108, 104, -1 if hx > 0 else 1)
                 lc = col if flat else dark(col, 0.42 if far else 0.18)
                 limb(c, hx, by + 22, kx, ky, 38 if hx < 0 else 31, 18, lc)
@@ -162,14 +167,17 @@ def s_ridge(c, t, T):
         glow(c, 560, 760, 700, "#ff9a50", 0.5)
         clouds(c, t, "#6a3450", 560, 5, 5, 0.6)
     with layer(c, cam, 0.7):
-        p = smooth([(-300, 1200), (100, 1110), (420, 1000), (640, 985), (840, 1050), (1400, 1240)], False)
+        ridge = [(-300, 1200), (100, 1110), (420, 1000), (640, 985), (840, 1050), (1400, 1240)]
+        p = smooth(ridge, False)
         p.lineTo(1400, 2300)
         p.lineTo(-300, 2300)
         p.close()
         c.drawPath(p, ink("#160c1c"))
-        x = lerp(120, 560, ease(t / (T * 0.55)))
-        beast(c, x, 1006 + max(0, (420 - x) * 0.31), 1.0, t if t < T * 0.55 else T * 0.55, flat="#160c1c", run_=0.45 * (1 - ramp(t, T * 0.45, T * 0.55)))
-        pines(c, 1290, "#0f0815", 6, 18, (1.2, 2.2), t)
+        x = lerp(40, 590, ramp(t, -0.6, T * 0.75))
+        a, b = land(ridge, x - 115), land(ridge, x + 115)
+        with at(c, x, (a + b) / 2 + 9, 1, turn=math.degrees(math.atan2(b - a, 230))):
+            beast(c, 0, 0, 1.0, t, flat="#160c1c", phase=walk(x, 135), stride=135)
+        pines(c, 1350, "#0f0815", 6, 18, (1.0, 1.7), t)
     fog(c, t, 1420, "#c07a70", 0.18)
 
 
@@ -260,13 +268,15 @@ def s_king(c, t, T):
         hills(c, 1330, 10, "#b0986c", 5, low="#5a4630")
         won = ramp(t, cue(2, T * 0.55), cue(2, T * 0.55) + 0.6)
         for i in range(6):
-            x = lerp(-900 + i * 175, 20 + i * 175, ease(t / (T * 0.5)))
-            still = t > cue(2, T * 0.5) - 0.4
+            halt = cue(2, T * 0.5) - 0.4
+            x = lerp(-900, 20, ramp(t, -0.4, halt)) + i * 175
+            still = ramp(t, halt - 0.25, halt + 0.2)
+            cheer = ramp(won, 0.3, 0.9)
             y = 1440 + (i % 2) * 34
             shadow(c, x, y, 70, 0.25)
             up = -60 - 20 * math.sin(t * 8 + i)
-            hand = folk(c, x, y - abs(math.sin(t * 6 + i)) * 14 * won, 1.12, t, 50 + i, "adult", girl=False, dress="coat", cloth="#31508a" if i != 3 else "#a8322e", hat="tricorn", hat_col="#241f2c", phase=None if still else t * 7 + i * math.pi,
-                        mood="laugh" if won > 0.5 else "flat", brow=0.5, look=(0.7, 0), right=(26, 20) if won < 0.5 else (46, up))[1]
+            hand = folk(c, x, y, 1.12, t, 50 + i, "adult", girl=False, dress="coat", cloth="#31508a" if i != 3 else "#a8322e", hat="tricorn", hat_col="#241f2c", phase=walk(x - i * 175, 118) + i * math.pi, stride=118, rest=still,
+                        mood="laugh" if won > 0.5 else "flat", brow=0.5, look=(0.7, 0), right=(lerp(26, 46, cheer), lerp(20, up, cheer)))[1]
             musket(c, hand[0] - 14, hand[1] + 70, hand[0] + 30, hand[1] - 190)
         c.drawLine(930, 1470, 930, 900, ink("#7a5530", stroke=12))  # the king's banner
         w = [16 * math.sin(t * 4 + k) for k in range(4)]

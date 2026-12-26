@@ -136,12 +136,12 @@ def s_door(c, t, T):
         palm(c, 60, 1480, 1.6, t, "#3f6a48", "#5a4838", 3)
         stilt_house(c, 540, 1660, 1.75, t, 1)
         nx, ny = 520, 1172
-        nak(c, nx, ny, 1.35, t, 0.12, look=(-0.6 + 0.2 * math.sin(t), 0.5), left=(-34, 66), right=(34, 66))
+        nak(c, nx, ny, 1.35, t, 0.12, look=(-0.6 + 0.2 * math.sin(t), 0.5), left=(-6, 94), right=(-36, 92))
         baby(c, nx - 2, ny - 1.35 * 208, 1.25, t, 0.1)
-        x = lerp(-160, 200, ease(t / (T * 0.55)))
+        x = lerp(-160, 215, ramp(t, -0.5, T * 0.5))
         shadow(c, x, 1760, 90, 0.3)
         going = t < T * 0.5
-        mak(c, x, 1760, 1.5, t, phase=t * 6 if going else None, look=(0.8, -0.7), mood="laugh" if not going else "smile", right=None if going else (62, -66 - 10 * math.sin(t * 7)), left=None if going else (-62, -60 - 10 * math.sin(t * 7)))
+        mak(c, x, 1760, 1.5, t, phase=walk(x, 92), stride=92, rest=ramp(t, T * 0.5 - 0.25, T * 0.5 + 0.2), raised=ramp(t, T * 0.5 - 0.2, T * 0.5 + 0.35), look=(0.8, -0.7), mood="laugh" if not going else "smile", right=(62, -66 - 10 * math.sin(t * 7)), left=(-62, -60 - 10 * math.sin(t * 7)))
         # only we can see it: her feet do not touch the floor, and the plants near her are dying
         c.drawOval(skia.Rect(nx - 74, ny - 4, nx + 74, ny + 10), ink("#0c0a18", 0.5, blur=8))
     tint(c, "#ffd8a8", 0.25)
@@ -219,7 +219,7 @@ def s_lime(c, t, T):
     with layer(c, (0, 330 * k, 1.12 - 0.12 * k), 1):
         kitchen(c, t, T)
         pound = abs(math.sin(t * 6)) if v < -0.6 else 0
-        nak(c, 470, 876, 1.75, t, 0.15, look=(0.5, 0.7) if v < 0 else (0.8, 1), mood="smile" if v < 0 else "flat", right=(52, 84 - 26 * pound), left=(10, 96))
+        nak(c, 470, 876, 1.75, t, 0.15, look=(0.5, 0.7) if v < 0 else (0.8, 1), mood="smile" if v < 0 else "flat", right=(52, 84 - 26 * pound), left=(30, 112))
         cut(c, smooth([(500, 876), (490, 800), (610, 800), (600, 876)]), "#8a8078")
         rx = lerp(615, 673, ramp(t, T * 0.34, fall_at))
         limes(c, rx, min(y, 1640) if v > 0 else 860)
@@ -235,7 +235,7 @@ def s_arm(c, t, T):
         kitchen(c, t, T)
         reach = k * (1 - back)
         hy = lerp(905, 1618, reach)
-        hand = nak(c, 520, 876, 1.75, t, 0.35 + 0.4 * k, look=(0.7, 1), mood="flat", brow=0.3, right=(66, 112), left=(-20, 120))[1]
+        hand = nak(c, 520, 876, 1.75, t, 0.35 + 0.4 * k, look=(0.7, 1), mood="flat", brow=0.3, right=(66, 112), left=(-14, 156))[1]
         limes(c, 673, 1640 if back == 0 else hy + 22)
         pts = [hand] + [(673 + 13 * math.sin(t * 3 + i * 1.1) * reach, lerp(max(hand[1] + 30, 800), hy, i / 9)) for i in range(10)]
         c.drawPath(smooth(pts, False), ink("#5a5a5a", stroke=36))
@@ -243,7 +243,7 @@ def s_arm(c, t, T):
         fingers(c, 673 + 13 * math.sin(t * 3 + 9.9) * reach, hy - 8, 90, "#c4b49c", 0.9 - 0.5 * grab, 0.2 + 0.9 * grab, t, 1.35)
         # he is standing under the house
         shadow(c, 260, 1668, 90, 0.4)
-        mak(c, 260, 1668, 1.35, t, look=(0.8, -0.1 + 0.2 * reach), mood="open" if k > 0.3 else "smile", wide=k, brow=-1 * k, lean=-5 * k, left=(-30, 100), right=(20, 100))
+        mak(c, 260, 1668, 1.35, t, look=(0.8, -0.1 + 0.2 * reach), mood="open" if k > 0.3 else "smile", wide=k, brow=-1 * k, lean=-5 * k, left=(-22, 152), right=(26, 150))
 
 
 def s_saw(c, t, T):
@@ -261,7 +261,11 @@ def s_run(c, t, T):
         hills(c, 1330, 10, "#24403c", 3, low="#0a1416")
         temple(c, lerp(1420, 800, near), 1420, 0.95, t, 1)
         for i in range(6):
-            palm(c, (i * 330 - t * 260) % 1900 - 350, 1500, 1.35, t, "#16302e", "#1c2430", i)
+            palm(c, (i * 330 - t * 430) % 1980 - 350, 1500, 1.35, t, "#16302e", "#1c2430", i)
+        c.save()  # the path rushes back under him
+        c.translate(-430 * t, 0)
+        cobbles(c, 1610, 2300, "#4d5148", 5, 430 * t - 260, 430 * T + W + 300)
+        c.restore()
         mx = lerp(420, 640, near)
         # she comes, longer than any woman
         nx, ny = lerp(-260, 270, ease(near * 1.05)), 1430 + 30 * math.sin(t * 3)
@@ -272,10 +276,9 @@ def s_run(c, t, T):
             c.drawOval(skia.Rect(nx - 330 - k * 70, ny - 150, nx - 20 - k * 40, ny + 60), ink("#c0d8e4", 0.13, blur=26))
         nak(c, nx, ny, 1.75, t, 1, mood="open", trance=1, look=(1, 0), right=(82, -10 + 16 * math.sin(t * 6)), left=(78, 14 + 16 * math.sin(t * 6 + 1)), lean=24)
         shadow(c, mx, 1720, 90, 0.4)
-        mak(c, mx, 1720, 1.5, t, phase=t * 11, mood="open", wide=1, brow=-1.4, lean=12, look=(-0.7, -0.3))
-        cobbles(c, 1760, 2300, "#4a4a4c", 5)
+        mak(c, mx, 1720, 1.5, t, phase=walk(430 * t + mx, 172), stride=172, mood="open", wide=1, brow=-1.4, lean=12, look=(-0.7, -0.3))
     leaves(c, t, 4, 14, "#3a5a3a", 1000, 1700, -520)
-    fog(c, t, 1650, "#a8bcd8", 0.2)
+    fog(c, t, 1480, "#a8bcd8", 0.14)
 
 
 def s_shrine(c, t, T):
@@ -293,7 +296,7 @@ def s_shrine(c, t, T):
         cut(c, poly([(170, 1320), (170, 760), (300, 640), (780, 640), (910, 760), (910, 1320)]), "#d9a53e")
         cut(c, poly([(215, 1320), (215, 790), (320, 690), (760, 690), (865, 790), (865, 1320)]), "#7a2028")
         # the golden statue, with the baby
-        nak(c, 540, 1350, 1.95, 0.6, 0, cloth="#e0508a", mood="smile", look=(0, 0), shut=0, left=(-30, 72), right=(30, 72))
+        nak(c, 540, 1350, 1.95, 0.6, 0, cloth="#e0508a", mood="smile", look=(0, 0), shut=0, left=(-6, 94), right=(-36, 92))
         c.save()
         baby(c, 540, 1350 - 1.95 * 205, 1.6, 0)
         c.restore()
@@ -321,7 +324,7 @@ def s_shrine(c, t, T):
         # someone praying, and someone else behind them
         g = ramp(t, T * 0.5, T * 0.85)
         c.saveLayer(None, ink("#000000", 0.75 * g))
-        nak(c, 860, 1990, 2.0, t, 1, mood="smile", look=(-0.5, 0.2), left=(-20, 120), right=(20, 120))
+        nak(c, 860, 1990, 2.0, t, 1, mood="smile", look=(-0.5, 0.2), left=(-18, 156), right=(18, 156))
         c.restore()
         friend(c, 420, 2030, 1.9, t, 47, girl=True, back=True, cloth="#4a6a9a", left=(26, 6), right=(-26, 6))
     specks(c, t, a=0.5)

@@ -11,6 +11,15 @@ checkpoint. Not available in the container: Windows, the MakeHuman system asset 
 model, Roblox Studio, Clip Studio Paint and Ollama (their download hosts are blocked here). Krita 5.2.2
 (Linux) was installed for the Krita steps and run headless with `kritarunner`.
 
+## Video maker, 2026-12-26
+
+The `/story` page now goes from an idea to a post: AI story writer, choice of first line, ready-made stories, saved characters,
+halos/capes/wings and effects, a silent option, a cover picture, and a caption with hashtags. Run in a browser on Linux: writing
+a story, picking a ready-made one, saving a character, starting a preview. All six ready-made stories were rendered as pictures
+and looked at; one was made into a complete silent draft video with its cover. The writer was run with a real Llama 3.2 3B model
+behind a stand-in for Ollama's web address; **Ollama itself, Windows and a real graphics card were not tested**. Stories from such
+a small model are first drafts and often need editing.
+
 ## Story videos, 2026-12-25
 
 New page `/story` (see STORY_VIDEOS.md) with the actions `story.render` and `story.assemble`. Run from the page in a

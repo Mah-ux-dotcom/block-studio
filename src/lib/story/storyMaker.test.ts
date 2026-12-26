@@ -1,0 +1,50 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import { ACTIONS, EFFECTS, MOODS, PLACES, PROPS, TIMES, VARIANTS, cleanStory, effectsFor, findCast, planStory } from "./storyPlan";
+import { PRESETS, STARTERS, openStarter } from "./starters";
+import { coverLine, postKit, postText } from "./storyPost";
+import { describe, readWritten, withHook, writerPrompt } from "./storyWriter";
+import { coverGraph, titleRows } from "../integrations/storyVideo";
+
+test("the page offers exactly what the renderer knows",()=>{
+ const py=fs.readFileSync("blender/story_logic.py","utf8");
+ const list=(n:string)=>[...new RegExp("^"+n+" = \\((.*)\\)","m").exec(py)![1].matchAll(/"([\w]+)"/g)].map(m=>m[1]).sort();
+ for(const [n,set] of [["PLACES",PLACES],["TIMES",TIMES],["ACTIONS",ACTIONS],["MOODS",MOODS],["PROPS",PROPS],["EFFECTS",EFFECTS]] as const)assert.deepEqual(Object.keys(set).sort(),list(n),n);
+ assert.deepEqual([...VARIANTS].sort(),list("VARIANTS"));
+});
+test("a storyteller who says their name is one person, not two",()=>{
+ const s=planStory('Our house has one rule.\nMy name is Theo, and I broke it.\nI ran to the door.\nMy sister Nora cried.\nI hugged her.');
+ assert.deepEqual(s.cast.map(c=>c.name),["Theo","Nora"]);assert.equal(s.narrator,"Theo");
+ assert.deepEqual(s.lines[2].who,["Theo"]);assert.deepEqual([...s.lines[4].who].sort(),["Nora","Theo"]);
+ assert.ok(findCast('I ran. "My name is Rook," he said. Rook laughed.').cast.some(c=>c.name==="Me"),"a name inside a quote is somebody else's");
+});
+test("every ready-made story makes a valid storyboard with people in it",()=>{
+ for(const st of STARTERS){const o=openStarter(st),s=cleanStory(JSON.parse(JSON.stringify(o)));
+  assert.ok(Object.keys(st.scenes||{}).every(n=>Number(n)>=1&&Number(n)<=s.lines.length),st.id+" "+s.lines.length);assert.deepEqual(s.lines.map(l=>[l.who,l.fx]),o.lines.map(l=>[l.who,l.fx]),st.id+": nothing impossible in it");
+  assert.ok(s.lines.length>=12&&s.cast.length>=1&&s.cast.length<=6,st.id+" "+s.cast.map(c=>c.name));assert.ok(!s.cast.some(c=>c.name==="Me"&&/my name is/i.test(st.text)),st.id);
+  assert.ok(s.lines.filter(l=>l.who.length||l.pet).length>=s.lines.length*0.6,st.id);}
+ assert.equal(cleanStory({cast:PRESETS,lines:[{text:"x"}]}).cast.length,PRESETS.length);
+});
+test("gods, effects and the storyteller survive the check; impossible effects do not",()=>{
+ const base={cast:[{name:"Orrin",age:"giant",extra:"sun",cruel:true,wings:9,cape:"#112233",eyes:"red"},{name:"Wren",halo:true,wings:2}],narrator:"Wren"};
+ const s=cleanStory({...base,lines:[{text:"a",who:["Orrin"],place:"temple",fx:["souls","crack","three","nope"],crowd:"kneel",say:"none"},{text:"b",place:"town",fx:["halos","embers"],host:"Wren"}]});
+ assert.deepEqual([s.cast[0].age,s.cast[0].wings,s.cast[0].cruel,s.cast[0].cape,s.cast[0].eyes],["giant",6,true,"#112233",undefined]);
+ assert.deepEqual(s.lines[0].fx,["souls","crack"]);assert.deepEqual(s.lines[1].fx,["embers"]);assert.equal(s.lines[1].host,"Wren");assert.equal(s.lines[0].crowd,"kneel");assert.equal(s.narrator,"Wren");
+ assert.ok(!effectsFor({place:"town",who:[]}).includes("three"));
+});
+test("the AI's answer is cleaned, and a useless one is refused",()=>{
+ const raw='Sure! {"title":"**The Bell**","hooks":["Nobody ever rang it.","1. It rang at night."],"lines":["1. The bell rang.","Kofi ran. Lena screamed.","The bell rang.",{"text":"They hid 😀 in the woods."},"It stopped."]} bye';
+ const w=readWritten(raw,"short");
+ assert.deepEqual(w,{title:"The Bell",hooks:["The bell rang.","Nobody ever rang it.","It rang at night."],lines:["The bell rang.","Kofi ran.","Lena screamed.","They hid in the woods.","It stopped."]});
+ assert.throws(()=>readWritten("no json","short"),/could not be read/);assert.throws(()=>readWritten('{"lines":["Hi."]}',"short"),/too little/);
+ assert.ok(writerPrompt("x","scary","long",[describe({name:"Azri",age:"kid",wings:6})]).includes("exactly these names: Azri, a good god"));
+ const t=w.lines.join("\n");assert.equal(withHook(t,w.hooks[1],w.hooks).split("\n").length,5);assert.equal(withHook("My own start.\nB.",w.hooks[1],w.hooks),"Nobody ever rang it.\nMy own start.\nB.");
+});
+test("post kit: relevant tags, short caption, the ending stays secret; the cover shows a strong moment",()=>{
+ const s=planStory(STARTERS[0].text),k=postKit(s,"The Third Knock");
+ assert.equal(k.title,"The Third Knock");assert.ok(k.hashtags[0]==="roblox"&&k.hashtags.length<=9&&new Set(k.hashtags).size===k.hashtags.length);
+ assert.ok(!postText(k).includes("window next")&&k.caption.length<170);
+ assert.ok(s.lines[coverLine(s)].who.length>0&&coverLine(s)<s.lines.length*0.75);
+ assert.deepEqual(titleRows("THE GOD OF SMALL THINGS"),["THE GOD OF","SMALL THINGS"]);assert.ok(coverGraph(false,true).endsWith("cover.ass")&&!coverGraph(true,false).includes("ass"));
+});

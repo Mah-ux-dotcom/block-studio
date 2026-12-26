@@ -1,7 +1,7 @@
-# Story videos
+# Video maker (story videos)
 
-Write a story, press a button, get a narrated toy-town video with music and captions.
-Open BlockTales and click **★ Story video**.
+Type an idea, get a story, press a button, get a finished vertical video with a cover and a caption for posting.
+Open BlockTales and click **★ Video maker**.
 
 ## One-time setup (free)
 1. Install [Node.js](https://nodejs.org) 20 or newer, [Blender](https://www.blender.org/download/) and a full [FFmpeg](https://ffmpeg.org/download.html) build.
@@ -14,14 +14,23 @@ Open BlockTales and click **★ Story video**.
    Hugging Face. `en_US-ryan-high` is the voice in *The Light on Maple Street*. Turn Piper on and set the voice model path.
    Without either you still get captions and sound effects.
 
-## Making a video
-1. **Your story.** Every sentence becomes a scene. 10 to 30 sentences is a good length.
-2. **Characters.** Found from the names and words like *my brother* or *his mom*. Change hair, clothes, age and colours.
-3. **Scenes.** Place, time and weather, action, face, what they hold, who is there. These are guessed from your words: check them.
-   *Magic glow* adds a golden light, *Memory* fades the colours.
-4. **Preview the pictures first** (a minute or two), fix what looks wrong, then **Make my video**.
+6. **AI story writer (optional).** Install [Ollama](https://ollama.com/download) and run `ollama pull llama3.2` once. It runs on your
+   computer and is free. Without it, use one of the ready-made stories or write your own.
 
-The finished file is `data/workspace/<job>/final/story-video.mp4`, always 1080p, vertical or wide.
+## Making a video
+1. **Your idea.** One sentence, the kind of story and the length. The AI writes a first draft: read it and change what you do not like.
+   Or pick a ready-made story, which comes with its scenes already set.
+2. **Your story.** Choose the first line, change the words. Every sentence becomes a scene. 10 to 30 sentences is a good length.
+3. **Characters.** Found from the names and words like *my brother* or *his mom*. Change hair, clothes, age and colours.
+   Give them a halo, a cape, or wings of rank 1 to 6 (each rank has its own kind). **Save** keeps a character for every later video:
+   use the name in a story and the look comes with it.
+4. **Scenes.** Place, time and weather, action, face, what they hold, who is there. These are guessed from your words: check them.
+   *Magic glow* adds a golden light, *Memory* fades the colours. *+ effect* adds embers, fire, floating lights, halos and more.
+5. **Preview the pictures first** (a minute or two), fix what looks wrong, then **Make my video**.
+   Words on the video are off unless you tick them. *No sound at all* makes a silent file for your own voice and music.
+6. **Post it.** The cover picture, title, caption and hashtags. The caption never gives away the ending.
+
+The finished file is `data/workspace/<job>/final/story-video.mp4` (cover: `cover.jpg` next to it), always 1080p, vertical or wide.
 
 Background music is off unless you tick it, so you can add a TikTok sound yourself. Bells, groans, rain and thunder are always in.
 
@@ -36,9 +45,9 @@ Background music is off unless you tick it, so you can add a TikTok sound yourse
 - Say the weather and time once; they stay until you change them: *That night there was a storm.*
 
 It matches words, it does not understand the story. Things it has no model for (a dragon, a bike, a cat) are not shown;
-pets always look like a puppy. Mouths do not move. One voice reads everything. Zombies exist; vampires, dragons and other creatures do not yet.
+pets always look like a puppy. The storyteller's mouth moves with the voice. One voice reads everything. Zombies exist; vampires, dragons and other creatures do not yet.
 
 ## Under the hood
-`src/lib/story/storyPlan.ts` (story to storyboard) → `story.render` → `blender/story_video.py` (shots from `story_logic.py`,
+`src/lib/story/storyWriter.ts` (idea to story, with Ollama) → `src/lib/story/storyPlan.ts` (story to storyboard) → `story.render` → `blender/story_video.py` (shots from `story_logic.py`,
 places from `story_sets.py`, people from `story_kit.py`, music from `story_sound.py`) → `story.assemble` (FFmpeg).
 A hand-made film with its own shots is in `blender/stories/maple_street`.

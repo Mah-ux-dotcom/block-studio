@@ -38,7 +38,7 @@ video assembly and Clip Studio handoff folders. Piper, Roblox Studio MCP and the
 implemented but were tested only with stand-ins. See IMPLEMENTATION_STATUS.md for the exact
 verification of each piece and NEXT_STEPS.md for the first run on Windows.
 
-**Story videos:** write a story and get a narrated toy-town video with music and captions: see STORY_VIDEOS.md.
+**Video maker:** type an idea and get a story, a finished vertical video, a cover and a caption: see STORY_VIDEOS.md.
 
 **Game animations:** Blender actions on an R15 rig can be exported as Roblox animations for your own game: see GAME_ANIMATIONS.md.
 

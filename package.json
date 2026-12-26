@@ -9,7 +9,7 @@
     "start": "next start --hostname 127.0.0.1",
     "typecheck": "tsc --noEmit",
     "test:characters": "tsx --test src/lib/characters/characterSpec.test.ts",
-    "test:unit": "tsx --test src/lib/characters/characterSpec.test.ts src/lib/characters/probeCatalog.test.ts src/lib/integrations/catalog.test.ts src/lib/integrations/drivers.test.ts src/lib/orchestrator/director.test.ts src/lib/integrations/animationPlan.test.ts src/lib/integrations/robloxCutscene.test.ts src/lib/integrations/robloxAnimations.test.ts src/lib/integrations/comfy.test.ts src/lib/story/storyPlan.test.ts src/lib/integrations/storyVideo.test.ts",
+    "test:unit": "tsx --test src/lib/characters/characterSpec.test.ts src/lib/characters/probeCatalog.test.ts src/lib/integrations/catalog.test.ts src/lib/integrations/drivers.test.ts src/lib/orchestrator/director.test.ts src/lib/integrations/animationPlan.test.ts src/lib/integrations/robloxCutscene.test.ts src/lib/integrations/robloxAnimations.test.ts src/lib/integrations/comfy.test.ts src/lib/story/storyPlan.test.ts src/lib/story/storyMaker.test.ts src/lib/integrations/storyVideo.test.ts",
     "test:python": "python -m unittest discover -s blender/tests"
   },
   "dependencies": {

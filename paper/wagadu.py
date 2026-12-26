@@ -1,5 +1,5 @@
 """The Snake That Made It Rain Gold: Bida and the fall of Wagadu, a Soninke legend. Silent paper-puppet film."""
-from paper_film import run
+from paper_film import cue, run
 from paper_kit import *
 
 DARK_ = ("#6b4228", "#7d4e30", "#5a3622", "#8a5a38")
@@ -294,7 +294,7 @@ def s_hide(c, t, T):
 
 def s_strike(c, t, T):
     # up, back; up, back; and the third time
-    a, b, d = T * 0.28, T * 0.55, T * 0.8
+    a, b, d = cue(2, T * 0.28 + 0.2) - 0.2, cue(4, T * 0.55 + 0.2) - 0.2, cue(4, T * 0.8, end=True) - 0.35
     up = math.sin(math.pi * clamp(t / a)) if t < a else math.sin(math.pi * clamp((t - a) / (b - a))) if t < b else ramp(t, b, d)
     hit = t - d
     cam = (10 * math.sin(t * 60) * max(0, 1 - hit / 0.35) if hit > 0 else 0, 0, 1.04 + 0.05 * t / T)

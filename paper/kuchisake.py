@@ -1,5 +1,5 @@
 """Am I Pretty? The slit-mouthed woman, Japan, 1979. Silent paper-puppet film."""
-from paper_film import run
+from paper_film import cue, run
 from paper_kit import *
 
 HAIR_ = "#17131c"
@@ -223,12 +223,14 @@ def close_bg(c, t, warm=0.0):
 
 
 def s_off(c, t, T):
-    k = ramp(t, T * 0.42, T * 0.6)
-    close_bg(c, t, ramp(t, T * 0.6, T * 0.75))
-    g = ramp(t, T * 0.62, T * 0.85)
+    a = cue(1, T * 0.38)
+    k = ramp(t, a + 0.35, a + 1.4)
+    b = cue(2, T * 0.62)
+    close_bg(c, t, ramp(t, b, b + 0.8))
+    g = ramp(t, b + 0.1, b + 1.5)
     face(c, 540, 760, 1.1 + 0.22 * ease(t / T), t, mask=1 - k, open_=g, eyes=1 + 0.3 * g)
-    if 0.02 < ramp(t, T * 0.25, T * 0.4) and k < 1:  # her hand pulls it down
-        up = ramp(t, T * 0.25, T * 0.4)
+    if 0.02 < ramp(t, a - 0.7, a + 0.3) and k < 1:  # her hand pulls it down
+        up = ramp(t, a - 0.7, a + 0.3)
         hx, hy = 820 - 60 * up, 1650 - 640 * up + 620 * k
         limb(c, 1080, 1960, hx + 60, hy + 90, 74, 58, dark(COAT, 0.1))
         fingers(c, hx + 40, hy + 50, 215, "#efe2da", 0.8, 0.15, t, 3.6)
@@ -247,7 +249,7 @@ def s_choice(c, t, T):
         lady(c, 540, 1690, 1.95, t, flat="#0c0408", arms={-1: (-200, -440 + 14 * math.sin(t * 2)), 1: (128, -430 + 14 * math.sin(t * 2 + 1))}, scissor=1.15)
         for k in (-1, 1):
             c.drawPath(smooth([(540 + k * 37 - 20, 520), (540 + k * 37, 508), (540 + k * 37 + 20, 520), (540 + k * 37, 528)]), ink("#ffe8d8"))
-        o = ramp(t, T * 0.5, T * 0.75)
+        o = ramp(t, cue(1, T * 0.5), cue(1, T * 0.5) + 1.2)
         if o:
             m = smooth([(540 - 80 * o, 566 - 26 * o), (540, 590), (540 + 80 * o, 566 - 26 * o), (540, 612 + 10 * o)])
             c.drawPath(m, ink("#e0303c"))
@@ -288,7 +290,7 @@ def s_school(c, t, T):
 
 
 def s_average(c, t, T):
-    k = ramp(t, T * 0.35, T * 0.5)
+    k = ramp(t, cue(1, T * 0.35) + 0.9, cue(1, T * 0.35) + 1.9)
     close_bg(c, t, 1 - k)
     face(c, 540, 760, 1.15, t, mask=0, open_=1 - 0.72 * k, tilt=-13 * k, look=(0.75 * k * math.sin(t * 2.6), -0.6 * k), puzzled=k, eyes=1.25 - 0.25 * k)
     for i in range(3):  # she is thinking about it

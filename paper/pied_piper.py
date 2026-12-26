@@ -3,7 +3,7 @@
 python pied_piper.py OUT.mp4            the whole film
 python pied_piper.py OUT.jpg --stills   two pictures of every shot
 """
-from paper_film import run
+from paper_film import cue, run
 from paper_kit import *
 
 
@@ -263,15 +263,16 @@ def s_deal(c, t, T):
         for x in (330, 560):
             c.drawPath(poly([(x, 1440), (x + 180, 1440), (x + 40, 1960), (x - 220, 1960)]), ink("#ffb060", 0.17, blur=12))
         c.restore()
-        deal = ramp(t, T * 0.72, T * 0.8)
-        talk = T * 0.18 < t < T * 0.66
-        shake = 5 * math.sin(t * 40) * (T * 0.62 < t < T * 0.78)
+        ha, ok = cue(1, T * 0.62), cue(2, T * 0.72)
+        deal = ramp(t, ok, ok + 0.6)
+        talk = T * 0.18 < t < ha
+        shake = 5 * math.sin(t * 40) * (ha < t < ok + 0.3)
         shadow(c, 760, 1660, 170)
         shake2 = 7 * math.sin(t * 14) * deal * (t < T * 0.97)
         lean = 9 + 7 * ramp(t, 0.8, T * 0.4)
         wave = 30 * math.sin(t * 2.5) * (1 - deal)
         piper(c, 770, 1660, 1.36, t, way=-1, pose="reach", hand=(lerp(120, 116, deal), lerp(60 + wave, 222 + shake2 * 0.7, deal)), lean=lean, smile=0.4 + 0.6 * deal, eyes=0.5 * deal)
-        laugh = T * 0.62 < t < T * 0.78
+        laugh = ha < t < ok + 0.3
         cut(c, smooth([(60, 1665), (70, 1150), (110, 1050), (330, 1050), (360, 1150), (360, 1665)]), "#4a2418")
         folk(c, 225, 1670 + shake * 0.5, 1.42, t, 40, "adult", mood="laugh" if laugh or deal > 0.5 else ("flat" if talk else "talk"), belly=52, hat="mayor", cloth="#7a2f4a", hair="#8d8078", girl=False, look=(0.9, -0.5),
              brow=0.4 if not laugh else -0.6, right=(lerp(60, 166, deal), lerp(100, -14 + shake2, deal)), left=(-30, 66))
@@ -426,7 +427,8 @@ def s_cheat(c, t, T):
             x, y = lerp(-40, 1120, u), 640 + 125 * (1 - (2 * u - 1) ** 2)
             w = 8 * math.sin(t * 4 + i)
             cut(c, poly([(x - 30, y), (x + 30, y), (x + w, y + 64)]), CLOTH[i % 8])
-        cheer = 1 - ramp(t, T * 0.45, T * 0.55)
+        flick = cue(1, T * 0.55, end=True) - 0.7
+        cheer = 1 - ramp(t, flick - 0.9, flick)
         for i, (x, y) in enumerate(((60, 1420), (185, 1395), (440, 1400), (570, 1390), (690, 1405), (1010, 1410))):
             up = -52 - 20 * math.sin(t * 9 + i * 2) if cheer > 0.5 else None
             hop = abs(math.sin(t * 6 + i)) * 16 * cheer
@@ -435,8 +437,7 @@ def s_cheat(c, t, T):
                  left=(-45, up) if up else None, right=(45, up) if up else None)
         for k in range(3):  # town hall steps
             cut(c, poly([(-300, 1555 + k * 62), (392 + k * 60, 1555 + k * 62), (392 + k * 60, 1620 + k * 62), (-300, 1620 + k * 62)]), mix("#c8bca8", "#8a7d78", k * 0.25))
-        flick = T * 0.55
-        away = ramp(t, T * 0.72, T * 0.78)
+        away = ramp(t, cue(3, T * 0.72), cue(3, T * 0.72) + 0.5)
         wag = 26 * math.sin(t * 11) * away
         folk(c, 215, 1560, 1.42, t, 40, "adult", mood="talk" if t < flick or away > 0.3 else "smile", belly=52, hat="mayor", cloth="#7a2f4a", hair="#8d8078", girl=False, look=(0.9, -0.3), brow=0.9,
              right=(lerp(95, 125, away), lerp(20, -45, away) + wag), left=(-22, 60))
@@ -455,7 +456,7 @@ def s_cheat(c, t, T):
 
 
 def s_smile(c, t, T):
-    k = ramp(t, 1.4, T * 0.8)
+    k = ramp(t, cue(2, 1.4), cue(3, T * 0.8 - 1) + 1)
     top, low = mix("#5a86a8", "#07050f", k), mix("#e0c69a", "#2a0f22", k)
     sky(c, [top, low])
     glow(c, 540, 900, 900, "#7a2030", 0.35 * k)
@@ -668,7 +669,8 @@ def s_open(c, t, T):
 
 
 def s_inside(c, t, T):
-    shut = ramp(t, T * 0.66, T * 0.82)
+    q = cue(2, T * 0.66)
+    shut = ramp(t, q, q + 1.2)
     gap = 1 - shut
     with layer(c, (0, 0, 1.05 + 0.1 * ramp(t, T * 0.75, T)), 1):
         moor(c, t)
@@ -680,7 +682,7 @@ def s_inside(c, t, T):
         for i in range(17):
             x0 = (i * 137 + 40) % 1000 + 40
             y0 = 1610 + (i % 5) * 62
-            k = clamp((t - i * 0.12) / (T * 0.4))
+            k = clamp((t - i * 0.12) / (q * 0.6))
             people.append((lerp(y0, 1432, k), lerp(x0, 555 + (i % 3 - 1) * 60, k ** 0.8), k, i))
         for y, x, k, i in sorted(people):
             if k < 1:
@@ -690,10 +692,10 @@ def s_inside(c, t, T):
                 folk(c, x, y, s, t, 100 + i * 3, phase=t * 6 + i, dance=0.5, back=True, hat=["", "cap", ""][i % 3])
                 c.restore()
         if shut < 0.8:
-            if t < T * 0.5:
+            if t < q * 0.76:
                 piper(c, 730, 1470, 0.78, t, way=-1, pose="play", coat="hunter", eyes=1)
-            elif t < T * 0.66:  # the last one in
-                k = ramp(t, T * 0.5, T * 0.65)
+            elif t < q:  # the last one in
+                k = ramp(t, q * 0.76, q * 0.98)
                 c.saveLayer(None, ink("#000000", 1 - ramp(k, 0.75, 1)))
                 piper(c, lerp(730, 560, k), 1465, lerp(0.78, 0.62, k), t, way=-1, phase=t * 4, pose="stand", coat="hunter", eyes=1)
                 c.restore()
@@ -709,7 +711,7 @@ def s_inside(c, t, T):
 
 
 def s_two(c, t, T):
-    first, second = ramp(t, T * 0.24, T * 0.32), ramp(t, T * 0.58, T * 0.66)
+    first, second = ramp(t, cue(1, T * 0.24) - 0.3, cue(1, T * 0.24) + 0.9), ramp(t, cue(3, T * 0.58) - 0.3, cue(3, T * 0.58) + 0.9)
     x = lerp(0, -175, first) + lerp(0, 360, second)
     cam = (x, 90 * first, 1.0 + 0.36 * first)
     moor(c, t)
@@ -728,7 +730,7 @@ def s_two(c, t, T):
         folk(c, 350, 1690, 1.75, t, 11, shut=1, mood="talk" if first > 0.5 and second < 0.5 else "sad", hat="", hair="#c98a3a", cloth="#3f6f86", girl=False, brow=-0.8, left=(-45, 26), right=(52, 24 + nod))
         # the silent child points, and cannot tell
         shadow(c, 745, 1700, 90)
-        p = ramp(t, T * 0.66, T * 0.74)
+        p = ramp(t, cue(4, T * 0.66), cue(4, T * 0.66) + 1)
         folk(c, 745, 1700, 1.75, t, 12, way=1, mood="flat", hat="", hair="#3a2420", cloth="#b5473a", girl=True, brow=-1, wide=0.4 * second, look=(-0.4 - 0.5 * p, -0.5 * p),
              left=(lerp(-14, -66, p), lerp(88, -58, p)), right=(lerp(12, -14, second), lerp(88, -26, second)))
     tint(c, "#7a80c0", 0.42)

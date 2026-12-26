@@ -1,5 +1,5 @@
 """The Last Vampire in America: Mercy Brown, Exeter, Rhode Island, 1892. Silent paper-puppet film."""
-from paper_film import run
+from paper_film import cue, run
 from paper_kit import *
 
 BLACKS = ("#2e3140", "#3a3038", "#2c3a3a", "#43352c", "#353048")
@@ -86,7 +86,8 @@ def s_family(c, t, T):
         c.drawRect(skia.Rect(112, 362, 968, 1128), ink(shader=radial(540, 700, 620, ["#b9a27c", "#6d5a48"])))
         c.save()
         c.clipRect(skia.Rect(112, 362, 968, 1128))
-        gone = [0, ramp(t, 1.6, 2.4), ramp(t, 2.6, 3.4), ramp(t, 3.8, 4.8), 0]
+        d = cue(2, 1.3) + 0.4
+        gone = [0, ramp(t, d, d + 0.7), ramp(t, d + 0.8, d + 1.5), ramp(t, d + 1.6, d + 2.4), 0]
         cast = [(man, 250, 4, {"hat": "", "hair": "#6d5140"}), (woman, 420, 1, {"hat": "", "hair": "#5a3420"}), (woman, 575, 3, {"hat": "", "hair": "#8c4a24", "cloth": "#5a4a6a"}), (woman, 725, 6, {"hat": "", "hair": "#2a1c1c", "cloth": "#7a3a44"}), (man, 870, 8, {"hat": "", "hair": "#5a3420", "beard": False})]
         for (who, x, seed, k), g in zip(cast, gone):
             c.saveLayer(None, ink("#000000", 1 - 0.93 * g))
@@ -120,7 +121,7 @@ def s_sick(c, t, T):
         c.clipRect(box)
         c.drawRect(box, ink(shader=linear((0, 420), (0, 830), ["#101638", "#3e4a80"])))
         for i, x in enumerate((420, 520, 620)):  # three graves out there in the snow
-            g = ramp(t, 0.5 + i * 1.5, 1.4 + i * 1.5) if i < 3 else 1
+            g = ramp(t, cue(i, 0.5 + i * 1.5), cue(i, 0.5 + i * 1.5) + 0.8)
             if g:
                 c.saveLayer(None, ink("#000000", g))
                 tombstone(c, x + 30, 806, 0.62, "#9aa2c4", i == 1)
@@ -250,7 +251,7 @@ def s_mercy(c, t, T):
 
 
 def s_burn(c, t, T):
-    cutaway = T * 0.56
+    cutaway = cue(1, T * 0.56) - 0.2
     if t < cutaway:
         cam = (0, 0, 1.03 + 0.08 * t / cutaway)
         yard(c, t, cam, 5)
@@ -269,9 +270,9 @@ def s_burn(c, t, T):
     v = t - cutaway
     with layer(c, (0, 0, 1.05 + 0.08 * v / (T - cutaway)), 1):
         c.drawRect(skia.Rect(-300, -300, 1400, 2300), ink(shader=radial(330, 900, 1300, ["#7a5a5a", "#30283c", "#15111e"])))
-        up = ramp(v, 0.4, 1.5)
-        hand = folk(c, 540, 2230, 4.3, t, 8, age="adult", girl=False, dress="robe", hat="", hair="#5a3420", beard=False, cloth="#d8d2c8", skin="#dccfc6", mood="flat", brow=-1, shut=1 if up > 0.85 else 0.35, look=(0.1, 0.7), left=(-10, 130), right=(lerp(20, -36, up), lerp(40, -26, up)))[1]
-        with at(c, hand[0] - 40, hand[1] - 10, 2.0, turn=-26 * up):
+        up = ramp(t, cue(2, cutaway + 0.4), cue(2, cutaway + 0.4) + 1.0)
+        hand = folk(c, 540, 2230, 4.3, t, 8, age="adult", girl=False, dress="robe", hat="", hair="#5a3420", beard=False, cloth="#d8d2c8", skin="#dccfc6", mood="flat", brow=-1, shut=1 if up > 0.85 else 0.35, look=(0.1, 0.7), left=(-10, 130), right=(lerp(20, -14, up), lerp(60, -13, up)))[1]
+        with at(c, hand[0] - 30, hand[1] - 10, 1.7, turn=-34 * up):
             cut(c, smooth([(-52, -48), (52, -48), (44, 34), (0, 46), (-44, 34)]), "#8a7a60")
             c.drawOval(skia.Rect(-52, -60, 52, -36), ink("#2a2228"))
             c.drawOval(skia.Rect(-42, -56, 42, -40), ink("#77707c"))

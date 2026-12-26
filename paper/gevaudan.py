@@ -1,5 +1,5 @@
 """The Beast That Was Real: Gevaudan, France, 1764 to 1767. Silent paper-puppet film."""
-from paper_film import run
+from paper_film import cue, run
 from paper_kit import *
 
 FUR = "#4a2f28"
@@ -258,10 +258,10 @@ def s_king(c, t, T):
     hillsides(c, t, cam, ("#9ab0a8", "#7c9c70", "#648850"))
     with layer(c, cam, 1):
         hills(c, 1330, 10, "#b0986c", 5, low="#5a4630")
-        won = ramp(t, T * 0.55, T * 0.62)
+        won = ramp(t, cue(2, T * 0.55), cue(2, T * 0.55) + 0.6)
         for i in range(6):
             x = lerp(-900 + i * 175, 20 + i * 175, ease(t / (T * 0.5)))
-            still = t > T * 0.5
+            still = t > cue(2, T * 0.5) - 0.4
             y = 1440 + (i % 2) * 34
             shadow(c, x, y, 70, 0.25)
             up = -60 - 20 * math.sin(t * 8 + i)
@@ -324,14 +324,14 @@ def forest(c, t, cam, day=False):
 
 
 def s_shot(c, t, T):
-    fire_at = T * 0.8
+    fire_at = cue(2, T * 0.8, end=True) - 0.25
     v = t - fire_at
     kick = max(0, 1 - v / 0.4) if v > 0 else 0
     cam = (12 * kick * math.sin(t * 60), 0, 1.02 + 0.12 * ease(t / T))
     forest(c, t, cam)
     with layer(c, cam, 1):
         hills(c, 1440, 10, "#2c4038", 5, low="#0c1614")
-        come = ramp(t, T * 0.45, T * 0.78)
+        come = ramp(t, cue(1, T * 0.45) - 0.4, fire_at - 0.1)
         if come > 0:
             z = lerp(0.35, 0.95, come)
             x, y = lerp(1240, 985, come), lerp(1370, 1600, come)
@@ -343,7 +343,7 @@ def s_shot(c, t, T):
             c.restore()
         # Jean Chastel waits on a fallen tree
         limb(c, -80, 1700, 330, 1690, 58, 50, "#4a3a2c")
-        aim = ramp(t, T * 0.55, T * 0.68)
+        aim = ramp(t, cue(1, T * 0.55, end=True) - 0.2, cue(1, T * 0.55, end=True) + 0.5)
         hand = villager(c, 215, 1770, 1.55, t, 33, girl=False, hat="wide", hat_col="#3a2c24", cloth="#6a4a34", hair="#8d8078", mood="flat", brow=0.8, look=(0.9, 0), left=(lerp(20, 60, aim), lerp(100, 24, aim)), right=(lerp(40, 88, aim), lerp(90, 18, aim)))
         l, q = hand
         ang = math.atan2(q[1] - l[1], q[0] - l[0]) if aim > 0.3 else -0.9
@@ -378,7 +378,8 @@ def s_what(c, t, T):
     c.restore()
     glow(c, 540, 1480, 760, "#c8703a", 0.55 * (1 - k))
     for i in range(3):  # each guess slides across it like a paper shadow
-        a = ramp(t, 1.2 + i * 1.5, 1.7 + i * 1.5) * (1 - ramp(t, 2.4 + i * 1.5, 2.8 + i * 1.5))
+        g0, g1 = cue(i + 1, 1.2 + i * 1.5) - 0.1, cue(i + 1, 2.6 + i * 1.5, end=True) + 0.25
+        a = ramp(t, g0, g0 + 0.35) * (1 - ramp(t, g1, g1 + 0.35))
         if a > 0:
             c.saveLayer(None, ink("#000000", 0.92 * a))
             y = 1560

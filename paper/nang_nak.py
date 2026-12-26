@@ -1,5 +1,5 @@
 """The Wife Who Waited: Nang Nak of Phra Khanong, Thailand. Silent paper-puppet film."""
-from paper_film import run
+from paper_film import cue, run
 from paper_kit import *
 
 SKIN_, HAIR_ = "#dba67a", "#1a1216"
@@ -154,7 +154,7 @@ def s_warn(c, t, T):
         hills(c, 1240, 8, "#2a4440", 3, low="#0e1a1e")
         stilt_house(c, 860, 1270, 0.6, t, 1)
         nak(c, 742, 1118, 0.5, t, 0.8, mood="flat", look=(-0.9, 0.3))  # listening
-        mad = ramp(t, T * 0.45, T * 0.6)
+        mad = ramp(t, cue(2, T * 0.45), cue(2, T * 0.45) + 0.7)
         fx = lerp(520, 640, mad)
         for i, x in enumerate((130, 330)):
             shadow(c, x, 1720 - i * 30, 90, 0.4)
@@ -173,7 +173,7 @@ def s_gone(c, t, T):
     with layer(c, cam, 1):
         hills(c, 1300, 8, "#20383c", 3, low="#0a1418")
         for i, x in enumerate((150, 545, 940)):
-            stilt_house(c, x, 1400, 0.72, t, 1 if t < 0.8 + i * 0.95 else 0, "#5a4038")
+            stilt_house(c, x, 1400, 0.72, t, 1 if t < 0.7 + i * (T - 1.6) / 2 else 0, "#5a4038")
         water(c, 1480, 2300, t, "#22345c", "#060a1a", 3, "#a8bce8", 80, 560)
         x = lerp(-120, 900, t / T)
         for k in range(5):  # her long hair and white mist, passing over the water
@@ -212,7 +212,7 @@ def kitchen(c, t, T, arm=0.0, drop=0.0):
 
 
 def s_lime(c, t, T):
-    fall_at = T * 0.5
+    fall_at = cue(1, T * 0.5) + 0.7
     v = t - fall_at
     y = 850 if v < 0 else 850 + 900 * v * v
     k = ramp(v, 0.2, 1.2)
@@ -228,8 +228,9 @@ def s_lime(c, t, T):
 
 
 def s_arm(c, t, T):
-    k = ramp(t, 1.0, T * 0.55)
-    back = ramp(t, T * 0.72, T * 0.95)
+    k = ramp(t, 0.5, cue(3, T * 0.55) - 0.4)
+    back = ramp(t, cue(3, T * 0.72) + 0.45, T - 0.2)
+    grab = ramp(t, cue(3, T * 0.58), cue(3, T * 0.58) + 0.4)
     with layer(c, (0, 330 * min(1, 0.3 + 0.7 * k) * (1 - 0.55 * back), 1.0), 1):
         kitchen(c, t, T)
         reach = k * (1 - back)
@@ -239,7 +240,7 @@ def s_arm(c, t, T):
         pts = [hand] + [(673 + 13 * math.sin(t * 3 + i * 1.1) * reach, lerp(max(hand[1] + 30, 800), hy, i / 9)) for i in range(10)]
         c.drawPath(smooth(pts, False), ink("#5a5a5a", stroke=36))
         c.drawPath(smooth(pts, False), ink("#c4b49c", stroke=29))
-        fingers(c, 673 + 13 * math.sin(t * 3 + 9.9) * reach, hy - 8, 90, "#c4b49c", 0.9 - 0.5 * ramp(t, T * 0.58, T * 0.68), 0.2 + 0.9 * ramp(t, T * 0.58, T * 0.68), t, 1.35)
+        fingers(c, 673 + 13 * math.sin(t * 3 + 9.9) * reach, hy - 8, 90, "#c4b49c", 0.9 - 0.5 * grab, 0.2 + 0.9 * grab, t, 1.35)
         # he is standing under the house
         shadow(c, 260, 1668, 90, 0.4)
         mak(c, 260, 1668, 1.35, t, look=(0.8, -0.1 + 0.2 * reach), mood="open" if k > 0.3 else "smile", wide=k, brow=-1 * k, lean=-5 * k, left=(-30, 100), right=(20, 100))

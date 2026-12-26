@@ -32,7 +32,9 @@ the clues again with their real meaning, one last line. *The Bell That Hears Lie
    Give them a halo, a cape, or wings of rank 1 to 6 (each rank has its own kind). **Save** keeps a character for every later video:
    use the name in a story and the look comes with it.
 4. **Scenes.** Place, time and weather, action, face, what they hold, who is there. These are guessed from your words: check them.
-   On a street you can tick **Crowd in the street**: everyone in it gets their own hair, face, mood, clothes and hat.
+   **People around** says who else is there. By itself BlockStudio adds people with their own lives wherever there would be some: neighbours and
+   traffic in the street, pupils in class and in the hallway, customers in the shop and the café. They never stare without a reason. Choose "People
+   stop and look", "A crowd gathers around" or "Nobody else around" when the story needs it; words such as "alone" or "the whole town came" do it for you.
    *Magic glow* adds a golden light, *Memory* fades the colours. *+ effect* adds embers, fire, floating lights, halos and more.
 5. **Preview the pictures first** (a minute or two), fix what looks wrong, then **Make my video**.
    Words on the video are off unless you tick them. *No sound at all* makes a silent file for your own voice and music.
@@ -57,6 +59,6 @@ pets always look like a puppy. The storyteller's mouth moves with the voice. One
 
 ## Under the hood
 `src/lib/story/storyWriter.ts` (idea to story, with Ollama) → `src/lib/story/storyPlan.ts` (story to storyboard) → `story.render` → `blender/story_video.py` (shots from `story_logic.py`,
-places from `story_sets.py`, people from `story_kit.py`, crowds and clothes from `story_crowd.py`, hats from `story_hats.py`,
+places from `story_sets.py`, people from `story_kit.py`, crowds and clothes from `story_crowd.py`, body shapes from `story_body.py`, passers-by and traffic from `story_life.py`, hats from `story_hats.py`,
 tools from `story_props.py`, music from `story_sound.py`) → `story.assemble` (FFmpeg).
 A hand-made film with its own shots is in `blender/stories/maple_street`.

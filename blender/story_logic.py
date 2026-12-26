@@ -14,7 +14,25 @@ PROPS = ("ball", "gift", "letter", "phone", "book", "cake", "key", "photo", "spo
 FRAMINGS = ("close", "medium", "wide", "low", "side", "feet", "item")
 VARIANTS = ("zombie", "muddy", "headphones", "suit", "grey", "bitten", "hat", "bare", "god", "apron")
 EFFECTS = ("souls", "return", "few", "burst", "embers", "fire", "halos", "three", "sunball", "caught", "crack", "dim")
-CROWDS = ("people", "kneel", "rise")  # "Leo:zombie" is Leo, turned
+CROWDS = ("people", "kneel", "rise", "notice", "none")  # "Leo:zombie" is Leo, turned
+
+# Who else is around? People have a reason to be in public places; homes, lonely places and monster scenes stay empty.
+PUBLIC = {"town": "usual", "home": "usual", "park": "usual", "tower": "usual", "hallway": "usual", "classroom": "usual", "cafe": "usual", "shop": "usual", "office": "usual", "bakery": "usual"}
+SQUARES = ("town", "park", "tower")  # where a crowd has room to come together
+CLOSED = ("classroom", "hallway", "office", "bakery", "tower", "park")  # nobody there at night or in a storm
+
+
+def bystanders(line):
+    """"none", "few" or "usual": how many people go about their day behind this line."""
+    kind = PUBLIC.get(line["place"], "none")
+    if line["crowd"] in (True, "none", "kneel", "rise") or line["behind"] or line["fx"] or line["memory"] and line["place"] in CLOSED:
+        return "none"
+    if line["action"] in ("zombie", "fall") or line["mood"] == "zombie" or line["time"] in ("eerie", "red", "ash", "fog"):
+        return "none"
+    if line["time"] in ("night", "storm"):
+        return "none" if line["place"] in CLOSED else "few"
+    return "few" if line["time"] == "snow" else kind
+
 
 PACES = {"calm": 3.4, "fast": 1.9}  # seconds before a line gets another picture
 MAX_SHOT = PACES["calm"]  # a longer line is cut into two framings, so the picture changes every few seconds

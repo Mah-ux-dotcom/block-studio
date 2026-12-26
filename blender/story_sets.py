@@ -14,13 +14,15 @@ import bpy  # type: ignore
 import bmesh  # type: ignore
 from mathutils import Matrix, Vector  # type: ignore
 
+import clip_logic as C
 import set_library as S
 import set_locations as L
 from anim_logic import STUD
+from story_body import Folk
 from story_crowd import people
 from story_kit import WARM, Look, Parts, car, disc, house, lamp_post, lin, link, pine, round_tree, set_halo
 from story_gods import Gods
-from story_logic import INDOOR
+from story_logic import INDOOR, bystanders
 from story_props import bell, wheel
 from story_shapes import tube
 
@@ -79,7 +81,7 @@ class World(Gods):
     def __init__(self, K: Look, places, seed=11, star=None):
         self.star, self.reels, self.curtains, self.cures, self.bars, self.doorway = star, [], [], [], [], []
         self.K, self.rng, self.shown, self.lit, self.grass_now = K, random.Random(seed), None, None, None
-        self.sets, self.places, self.halos, self.blocking, self.horde, self.folk = {}, {}, [], {}, [], []
+        self.sets, self.places, self.halos, self.blocking, self.horde, self.folk, self.kids, self.desks = {}, {}, [], {}, [], [], [], {}
         self.grass = K.flat((0.24, 0.58, 0.18), 0.95, "noise", 1.2, 0.35)
         self._sky()
         wanted = {"town" if p == "home" else p for p in places}
@@ -218,11 +220,11 @@ class World(Gods):
             at = -58.0 + (4 if way > 0 else 0)
             while at < 112:
                 i = 7 if len(self.traffic) in (3, 15) else rng.randrange(7)
-                self.traffic.append((copy(models[i], (0, 0, 0), 180 if way > 0 else 0), lane, None, way, 4.2 if way > 0 else 5.0, at))
+                self.traffic.append((copy(models[i], (0, 0, 0), 180 if way > 0 else 0), lane, None, way, 6.6 if way > 0 else 7.4, at))
                 at += rng.uniform(7.5, 11.5) + (4 if i == 7 else 0)
         for x in (52, -52):
             for k in range(5):
-                self.traffic.append((copy(models[rng.randrange(7)], (0, 0, 0), 180 if k % 2 else 0), x + (1.6 if k % 2 else -1.6), None, 1 if k % 2 else -1, 5.0, -50 + k * 34 + rng.uniform(-6, 6)))
+                self.traffic.append((copy(models[rng.randrange(7)], (0, 0, 0), 180 if k % 2 else 0), x + (1.6 if k % 2 else -1.6), None, 1 if k % 2 else -1, 7.0, -50 + k * 34 + rng.uniform(-6, 6)))
         self.places["skyview"] = Place((0, 0, 0), 0, 9, 0, 0, [
             ((-3.2, -62, 29), (-1.6, -47, 25.5), (0.6, 34, -1.0), 27),
             ((26, -30, 21), (19, -20, 19), (-5, 46, 0), 27),
@@ -234,7 +236,7 @@ class World(Gods):
             o.location = (lane, -60 + (start + 60 + way * speed * t) % 178, 0.08)
         out, r = [], random.Random(8)
         for k in range(110):
-            s, way, speed = r.choice((-1, 1)), r.choice((-1, 1)), r.uniform(0.9, 1.6)
+            s, way, speed = r.choice((-1, 1)), r.choice((-1, 1)), 1.3
             x = s * (r.uniform(6.6, 7.3) if k % 5 else r.uniform(9, 11))
             out.append((x, -50 + (r.uniform(0, 150) + way * speed * t) % 150, 0.1, 180 if way > 0 else 0))
         return out
@@ -288,46 +290,59 @@ class World(Gods):
         self.stars = p.build("Stars")
         self.stars.visible_shadow = self.stars.visible_diffuse = self.stars.visible_glossy = False
         self.stars.hide_render = True
+        p, m = Parts(), self.K.glow("Cloud", (1, 1, 1), 0.95)
+        for k in range(15):
+            a, up, wide = k / 15 * math.tau + r.uniform(-0.12, 0.12), r.uniform(0.17, 0.62), r.uniform(0.75, 1.35)
+            at, along = Vector((math.cos(up) * math.cos(a), math.cos(up) * math.sin(a), math.sin(up))) * 88, Vector((-math.sin(a), math.cos(a), 0))
+            for j in range(9):
+                x = r.uniform(-1, 1)
+                p.ball(at + along * x * 8.5 * wide + Vector((0, 0, r.uniform(0, 1.5) * (1 - abs(x)))), 1, m, tuple(q * wide * (1.25 - 0.75 * abs(x)) for q in (2.6, 2.6, 1.25)), 3)
+        self.clouds = p.build("Clouds")
+        self.clouds.visible_shadow = self.clouds.visible_diffuse = self.clouds.visible_glossy = False
+        self.clouds.hide_render = True
 
-    def make_people(self, count):
-        """Bystanders: a town of different people, used again and again in a big crowd."""
-        self.folk = self._pool(people(self.K, min(count, 44)), count)
+    def make_people(self, count, kids=0):
+        """Bystanders: a town of different people, used again and again in a big crowd. kids: pupils for the school."""
+        if count:
+            self.folk = self._pool(people(self.K, min(count, 40)), count)
+        if kids:
+            self.kids = self._pool(people(self.K, kids, 57, ages=("kid", "teen", "kid")), kids)
 
     def make_horde(self, count):
         """Crowd of zombies who were all somebody else once; copies share their meshes, so hundreds cost little."""
-        kinds = people(self.K, min(count, 16), 33, True)
-        self.horde += self._pool(kinds, count - len(self.horde))
+        self.horde += self._pool(people(self.K, min(count, 16), 33, True), count - len(self.horde))
 
     @staticmethod
     def _pool(kinds, count):
+        """[(somebody, luck)]"""
         out, r, order = [], random.Random(21), []
         while len(out) < count:
             if not order:  # everybody once, then again in another order
                 order = list(kinds)
                 r.shuffle(order) if out else None
-            b, h, (wide, tall) = order.pop()
-            body, head = (link(bpy.data.objects.new(o.name, o.data)) for o in (b, h))
-            head.parent, head.location = body, (0, 0, 4.0 * STUD)
-            k = r.uniform(0.94, 1.04)
-            body.scale = (k * wide, k * wide, k * tall)
-            head.scale = (1, 1, wide / tall)
-            body.hide_render = head.hide_render = True
-            out.append((body, head, r.random()))
+            meshes, (wide, tall), habit = order.pop()
+            k = r.uniform(0.95, 1.04)
+            f = Folk(f"Folk{len(out)}", meshes, (k * wide, k * tall), r.random())
+            f.habit = habit
+            out.append((f, f.luck))
         return out
 
-    def crowd(self, spots, t, lift, who=None, bow=0.0, near=None):
-        """spots: [(x, y, z, heading)]; lift 0 = heads hanging, 1 = heads up and staring. near: keep free what lies before this
-        point, on the camera's side."""
-        if near:
-            spots = [s for s in spots if s[1] > near[1]]
-        for (body, head, luck), (x, y, z, turn) in zip(who or self.horde, spots):
-            body.location = (x, y, z + 0.02 * abs(math.sin(t * 3 + luck * 9)))
-            body.rotation_euler = (math.radians(4 + bow + 3 * math.sin(t * 1.3 + luck * 7)), math.radians(4 * math.sin(t * 2.1 + luck * 20)), math.radians(turn + 14 * (luck - 0.5)))
+    def crowd(self, spots, t, lift, who=None, bow=0.0, speed=0.0):
+        """Many people at once. spots: [(x, y, z, heading)]; lift 0 = heads hanging, 1 = heads up and staring; speed: they walk."""
+        who = self.horde if who is None else who
+        for (f, luck), (x, y, z, turn) in zip(who, spots):
             up = max(0.0, min(1.0, lift * 1.7 - luck * 0.7))
-            head.rotation_euler = (math.radians(38 - 50 * up), math.radians((luck - 0.5) * 34), 0)
-            hide(body, False), hide(head, False)
-        for body, head, _ in (who or self.horde)[len(spots):]:
-            hide(body, True), hide(head, True)
+            pace = speed[0] if isinstance(speed, tuple) else speed
+            if who is self.horde:
+                pose = C.walk((t / 1.6 + luck * 7) % 1) if pace else C.idle((t / 2.4 + luck) % 1)
+                pose.update({s + b: v for k, s in enumerate(("Left", "Right")) for b, v in (("UpperArm", C.limb(s, 72 + 14 * luck * k + 7 * math.sin(t * 1.9 + k * 2 + luck * 9), 3)), ("LowerArm", C.elbow(12)))})
+                lean = (4 + 3 * math.sin(t * 1.3 + luck * 7), 4 * math.sin(t * 2.1 + luck * 20))
+            else:
+                pose = C.walk((t * pace / (1.25 * f.size) + luck) % 1) if pace else C.idle((t / 2.8 + luck) % 1)
+                lean = (bow, 0)
+            f.at(x, y, z, turn + (14 * (luck - 0.5) if not pace else 0), pose, (38 - 42 * up if lift < 0.6 else 0, (luck - 0.5) * 34), lean)
+        for f, _ in who[len(spots):]:
+            f.show(False)
 
     def _skyline(self, y0, y1, base, seed):
         """Far houses and flats with lit windows, for places high up."""
@@ -658,6 +673,14 @@ class World(Gods):
         for o, s in self.curtains:
             o.location.x = s * 3.2 * k
 
+    def traffic_jam(self, line):
+        """Parked cars make room: the street is for traffic, unless somebody runs along it or drives off."""
+        parked = line["place"] in ("town", "home") and bystanders(line) != "none" and line["action"] != "run" and not line["drive"]
+        for i in range(4):
+            o = bpy.data.objects.get(f"Car{i}")
+            if o and self.shown[0] == "town":
+                hide(o, parked)
+
     def drive(self, t):
         """The red car (its back is toward the camera) drives off down the street."""
         car = bpy.data.objects.get("Car0")
@@ -702,6 +725,11 @@ class World(Gods):
         loc = L.LOCATIONS[name](kit, False)
         x, y, _ = loc.spots[0]
         new = [o for o in bpy.data.objects if o not in before]
+        for o in new:  # an aisle in the middle, so that the class frames whoever stands in front of it
+            if o.name.startswith("SchoolDesk"):
+                o.location.x = {0.5: 1.0, -1.1: -1.0, 2.1: 2.3}.get(round(o.location.x, 1), o.location.x)
+        bpy.context.view_layer.update()
+        self.desks[name] = {(round(o.location.x, 1), round(o.location.y, 1)): list(o.children_recursive) for o in new if o.name.startswith("SchoolDesk")}
         window = self.K.glow("Window", (0.55, 0.68, 0.82), 0.45)
         for o in new:
             if o.name.startswith("WindowGlass"):
@@ -809,6 +837,9 @@ class World(Gods):
         for o in (self.stars,):
             hide(o, indoor or time not in ("night", "eerie"))
             o.location = self.cam.location
+        hide(self.clouds, indoor or time not in ("day", "sunset", "snow"))
+        if not self.clouds.hide_render:
+            self.K.set_glow("Cloud", (1.0, 0.86, 0.78) if time == "sunset" else (0.97, 0.98, 1.0), 0.95)
         self.colour_grass((0.90, 0.93, 0.98) if time == "snow" else (0.24, 0.58, 0.18))
         if lit and shown == "town":
             at = Vector(self.places[place].mark[:2])
@@ -822,7 +853,7 @@ class World(Gods):
             if o.type == "LIGHT" and "keep" not in o:
                 if "watts" not in o:
                     o["watts"] = o.data.energy
-                o.data.energy = o["watts"] * (0.22 if lit else 0.36)
+                o.data.energy = o["watts"] * (0.22 if lit else 0.36) * (1.9 if shown == "classroom" else 1.0)
                 o.data.color = (1.0, 0.80, 0.58) if lit else (1.0, 0.95, 0.88)
 
     def colour_grass(self, srgb):
@@ -876,6 +907,6 @@ class World(Gods):
         self.cam.location = pos
         self.cam.rotation_euler = (Vector(at) - Vector(pos)).to_track_quat("-Z", "Y").to_euler()
         self.cam.data.lens = lens
-        self.stars.location = pos
+        self.stars.location = self.clouds.location = pos
         for o in (self.magic_halo, *self.halos):
             o.rotation_euler = self.cam.rotation_euler

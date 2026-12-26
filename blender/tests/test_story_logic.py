@@ -111,6 +111,14 @@ class Pace(unittest.TestCase):
         self.assertEqual([s["line"] for s in fast].count(0), 1)
         self.assertEqual(G.clean({"cast": [], "lines": [{"text": "x"}]})["pace"], "calm")
 
+    def test_bystanders_only_where_people_would_be(self):
+        def around(**k):
+            return G.bystanders(G.clean({"cast": [{"name": "A"}], "lines": [{"text": "x", "who": ["A"], **k}]})["lines"][0])
+        self.assertEqual([around(place=p) for p in ("town", "hallway", "bedroom", "belfry", "woods")], ["usual", "usual", "none", "none", "none"])
+        self.assertEqual([around(place="town", time=t) for t in ("night", "snow", "eerie")], ["few", "few", "none"])
+        self.assertEqual(around(place="classroom", time="night"), "none")
+        self.assertEqual([around(place="town", crowd=c) for c in ("none", True, "notice", "people")], ["none", "none", "usual", "usual"])
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -29,11 +29,13 @@ import scene_builder as SB  # noqa: E402
 import story_logic as G  # noqa: E402
 import story_props  # noqa: E402
 import story_sound  # noqa: E402
+from story_body import shaped  # noqa: E402
 from story_crowd import OUTFITS, outfit, scaled  # noqa: E402
 from story_face import traits  # noqa: E402
 from story_gods import ring_mesh, wing  # noqa: E402
 from story_hats import WORN  # noqa: E402
 from story_kit import HAIR, Dog, Look, Parts, Person, disc, set_halo  # noqa: E402
+from story_life import Life  # noqa: E402
 from story_lips import drift, pretend, read_wav, rnd, speaker, track  # noqa: E402
 from story_plate import Plate  # noqa: E402
 from story_props import make_props  # noqa: E402
@@ -72,7 +74,7 @@ def act(action, t, u, i, n, side):
         first = (int(t / 1.7) + i) % n == 0
         return (C.talk((t / 2.2) % 1) if first else idle), 0, 0
     if action == "walk":
-        return C.walk((t / 0.8 + i * 0.4) % 1), 0, 0
+        return C.walk((t / 0.9 + i * 0.4) % 1), 0, 0
     if action == "run":
         return C.run((t / 0.54 + i * 0.4) % 1), 0, 0
     if action == "zombie":
@@ -256,8 +258,11 @@ class Film:
         self.world = World(self.K, sorted({x["place"] for x in self.lines}), int(cfg.get("seed", 11)),
                            star and {"skin": rgb(star.get("skin"), (0.9, 0.7, 0.55)), "hair": rgb(star.get("hairColour"), (0.2, 0.1, 0.1)), "top": rgb(star.get("top"), (0.9, 0.4, 0.5))})
         self.world.make_magic({f for x in self.lines for f in x["fx"]})
-        if any(x["crowd"] in G.CROWDS or x["place"] == "skyview" for x in self.lines):
-            self.world.make_people(234)
+        around = [(x["place"], G.bystanders(x)) for x in self.lines]
+        many = 120 if any(x["place"] in ("skyview", "temple") or x["crowd"] in ("kneel", "rise") for x in self.lines) else 60 if any(p in ("town", "home", "park") and k != "none" or x["crowd"] == "people" for (p, k), x in zip(around, self.lines)) else 10 if any(k != "none" for _, k in around) else 0
+        self.world.make_people(many, 16 if any(p in ("classroom", "hallway") and k != "none" for p, k in around) else 0)
+        self.world.starts = [c["start"] for c in cfg["cues"]]
+        self.life = Life(self.world, self.lines)
         self.people = {}
         used = {n for x in self.lines for n in (*x["who"], *x["behind"], *([x["host"]] if x["host"] else []))}
         self.fps, frames = int(cfg["fps"]), int((cfg["cues"][-1]["end"] + 4) * int(cfg["fps"]))
@@ -288,7 +293,7 @@ class Film:
             sleeves = "short" if c.get("sleeves") == "short" else "long"
             self.people[c["name"]] = Person(self.K, f"P{i}", skin, shirt, trousers,
                                             hair, (0.74, 0.74, 0.77) if small else rgb(c.get("hairColour"), (0.2, 0.12, 0.07)), 0.86 if small else SIZES.get(c.get("age"), 0.92), shoes=shoes, extra=extra, looks=traits(random.Random(c["name"].partition(":")[0]), 0.8), sleeves=sleeves, zombie=variant == "zombie",
-                                            eye=rgb(c.get("eyes"), EYES[i % len(EYES)]), live=True, cruel=c.get("cruel") is True and not small, head_size=1.14)
+                                            eye=rgb(c.get("eyes"), EYES[i % len(EYES)]), live=True, cruel=c.get("cruel") is True and not small, head_size=1.10)
             self.people[c["name"]].label = c["name"].partition(":")[0]
             who = self.people[c["name"]]
             self.dress(who, c, variant, small)
@@ -296,7 +301,7 @@ class Film:
                 q = Parts()
                 outfit(self.K, q, style, shirt, trousers, 1 + sum(map(ord, c["name"])) % 98)
                 if q.mats:
-                    who.add(scaled(q).build(f"Outfit{i}"), "UpperTorso")
+                    who.add(scaled(shaped(q)).build(f"Outfit{i}"), "UpperTorso")
             if variant in ("grey", "bitten"):  # a bandage over the bite, a little red showing
                 U = A.STUD
                 at = (Vector(A.JOINTS["LeftLowerArm"]) + Vector(A.PARTS["LeftLowerArm"][2])) * U
@@ -385,7 +390,28 @@ class Film:
                     hide(q, True)
 
     def frame(self, shot, t, length):
-        """Set the whole scene for one moment, t seconds into the shot."""
+        """Set the whole scene for one moment, t seconds into the shot, with life going on around it."""
+        line = self.lines[shot["line"]]
+        if id(shot) not in self.life.shots:  # look at the empty scene first: whoever would be in the way stays out
+            self.life.clear(crowded=line["place"] in ("skyview", "temple") or line["crowd"] in ("kneel", "rise"))
+            seen = []
+            for k in range(7):
+                self.stage(shot, length * k / 6, length)
+                bpy.context.view_layer.update()
+                cam = self.world.cam
+                seen.append((cam.location.copy(), cam.matrix_world.to_3x3() @ Vector((0, 0, -1)), self.standing_at(line)))
+            self.life.plan(shot, line, shot["line"], seen)
+        self.stage(shot, t, length)
+        self.life.show(shot, line, t, self.standing_at(line))
+        self.life.sky(line, shot["start"] + t, self.still)
+        self.world.clouds.rotation_euler = (0, 0, math.radians(0.45 * (shot["start"] + (0 if self.still else t))))  # they drift
+
+    def standing_at(self, line):
+        out = [self.people[n].rig.location.copy() for n in (*line["who"], *line["behind"], *([line["host"]] if line["host"] else []))] if line["action"] != "place" else [self.people[line["host"]].rig.location.copy()] if line["host"] else []
+        return out + ([self.dog.root.location.copy()] if self.dog and line["pet"] and line["action"] != "place" else [])
+
+    def stage(self, shot, t, length):
+        """The characters, the place and the camera."""
         line = self.lines[shot["line"]]
         u = min(1.0, t / max(length, 0.1))
         self.now = shot["start"] + t, t if shot["part"] == 0 else 9.0
@@ -395,10 +421,7 @@ class Film:
         if line["place"] == "wall":
             self.world.crowd([(x, y - (1.6 * u if line["view"] else 0), z, turn) for x, y, z, turn in self.world.field()], t, 1.0 if line["view"] else ease((u - 0.25) / 0.6))
         elif line["place"] == "skyview":
-            self.world.crowd(self.world.live(t + 7.0 * line["view"] + shot["start"] * 0.2), t, 0.9, self.world.folk)
-        elif line["crowd"] == "people":
-            r = random.Random(5)  # they fill the whole street
-            self.world.crowd([(*place.world(-6.6 + 0.92 * (k % 9) + r.uniform(-0.25, 0.25), -11 + 1.05 * (k // 9) + r.uniform(-0.3, 0.3)), r.uniform(-14, 14)) for k in range(234)], t, 0.75, self.world.folk, near=self.clearing(line, place, shot))
+            self.world.crowd(self.world.live(t + 7.0 * line["view"] + shot["start"] * 0.2), t, 0.9, self.world.folk, speed=1.3)
         elif line["crowd"] in ("kneel", "rise"):  # before the temple
             k = ease((u - 0.12) / 0.7) if line["crowd"] == "rise" else 0.0
             self.world.crowd(self.world.worshippers(k), t, k, self.world.folk, 26 * (1 - k))
@@ -408,11 +431,10 @@ class Film:
             self.K.set_glow("StatueEye", (1.0, 0.30, 0.05), 0.2 + 9 * ease((u - 0.35) / 0.25))
         elif line["crowd"]:
             r = random.Random(5)
-            self.world.crowd([(*place.world(-5.2 + 6.2 * r.random(), 1.6 + k * 0.42 + 0.5 * (0.5 - u)), 0) for k in range(26)], t, 0.9)
+            self.world.crowd([(*place.world(-5.2 + 6.2 * r.random(), 1.6 + k * 0.42 + 0.5 * (0.5 - u)), 0) for k in range(26)], t, 0.9, speed=0.4)
         elif self.world.horde:
             self.world.crowd([], t, 0)
-        if self.world.folk and line["crowd"] not in G.CROWDS and line["place"] != "skyview":
-            self.world.crowd([], t, 0, self.world.folk)
+        self.world.traffic_jam(line)
         for o in self.world.reels:
             o.rotation_euler = (0, t * 1.9, 0)
         if line["place"] == "portraits":
@@ -609,11 +631,15 @@ class Film:
         if back > place.reach:  # a small room: use a wider lens instead of backing through the wall
             lens, back = max(18, lens * place.reach / back), place.reach
         lens, back = max(18, lens * closer), back * closer
+        if line["place"] == "classroom" and framing in ("wide", "medium") and cast:  # over the heads of the class
+            back, z = min(place.reach, back * 1.2), max(z, 1.95)
         back *= 1.03 - 0.08 * (0 if self.still else u)
         centre = (0.4 if beside else 0) + road
         y = (along if stand is None else stand) - back
         if line["place"] in G.INDOOR:  # never back out through the wall
             y = max(y, -place.reach * 1.02)
+        if line["place"] in G.INDOOR and framing in ("wide", "medium") and shape < 1:  # upright picture: faces in the upper third, less ceiling
+            aim = min(aim, max(0.62 * head, head - 0.33 * back * 18 / lens))
         pos = place.world(centre + side * off * off_scale * min(1, back / 3), y, z)
         return pos, place.world(centre, along, aim), lens, centre, head
 
@@ -807,14 +833,6 @@ class Film:
         shot["view"] = best[1]
         return best[1]
 
-    @staticmethod
-    def clearing(line, place, shot):
-        """Nobody of the crowd stands before this point: the camera needs room to see."""
-        if line["who"]:
-            return place.world(0, 0.9)
-        a, b, _, _ = place.views[(line["view"] + shot["part"]) % len(place.views)]
-        return (0, max(a[1], b[1]) + 3.2) if a[2] < 4 else None
-
     def scene(self, line, shot, place, t, u, length):
         w, action = self.world, line["action"]
         side, off_scale, closer, less_travel = self.clear_view(line, shot, place, length)
@@ -914,12 +932,13 @@ class Film:
 def stands(line, shot):
     """Can the scenery of this shot be rendered once? Only people, pets and props may move in it."""
     return (line["action"] not in (*SPEED, "place", "ring", "cut", "sleep", "fall") and line["place"] not in ("wall", "radio", "tower") and line["time"] not in ("storm", "snow")
-            and not (line["crowd"] or line["fx"] or line["drive"] or line["glow"] or line["host"] or line["drop"]) and bool(line["who"] or line["pet"]) and shot["framing"] != "item")
+            and not (line["crowd"] in (True, "kneel", "rise") or line["fx"] or line["drive"] or line["glow"] or line["host"] or line["drop"]) and bool(line["who"] or line["pet"]) and shot["framing"] != "item")
 
 
 def moving(film):
     out = [o for p in film.people.values() for o in p.parts]
     out += [o for root in (*film.props.values(), *film.seats, *film.desks) for o in (root, *root.children_recursive)]
+    out += film.life.pieces()
     return out + ([o for o in bpy.data.objects if o.parent and film.dog and film.dog.root in ancestors(o)] if film.dog else [])
 
 

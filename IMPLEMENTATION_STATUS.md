@@ -25,6 +25,14 @@ story shape for the AI writer and faster cuts. Checked with unit tests and rende
 shape was tried once with a real Llama 3.2 3B: it kept the order (rule, strangers, storyteller, clues, twist), but the twist made
 little sense, so expect to rewrite the ending or use a bigger model.
 
+## Story videos: life in the background, 2026-12-26
+
+Passers-by, traffic, pupils, customers and neighbours come by themselves where people would be (`story_life.py`, rules in
+`story_logic.bystanders`). A crowd needs words that explain it (`around` in `storyPlan.ts`); it stands around the event and looks at it.
+Whoever would hide a character or bump into the camera is left out of the whole shot. Characters have shaped bodies, hands and cloth
+(`story_body.py`). Checked: all unit tests, type check, production build, stills of 24 places and all scenes of one story, short motion
+previews. Limits: homes, the belfry, the woods and scenes at night in closed places stay empty on purpose; bystanders do not blink or talk with their mouths.
+
 ## Story videos, 2026-12-25
 
 New page `/story` (see STORY_VIDEOS.md) with the actions `story.render` and `story.assemble`. Run from the page in a

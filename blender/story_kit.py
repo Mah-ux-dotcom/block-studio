@@ -631,7 +631,7 @@ class Person:
                     m["kit"] = True
                     K.finish(m, next(n for n in m.node_tree.nodes if n.type == "BSDF_PRINCIPLED").outputs[0])
         head = bpy.data.objects[name + "_Head"]
-        self.features, self.halo, self.wings = None, None, []
+        self.features, self.halo, self.wings, self.neck = None, None, [], 0.0
         if live:  # an animated face instead of the painted one
             head.data.materials[0] = K.flat(skin, 0.5)
         else:
@@ -660,12 +660,11 @@ class Person:
         if live:
             self.features = Face(K, name, skin, eye, U, centre, lambda a, b, k: tuple(x + (y - x) * k for x, y in zip(a, b)), zombie, cruel=cruel, looks=looks)
             self.add(self.features.obj, "Head")
-            for side in ("Left", "Right"):  # round joints, so that bent arms and legs stay in one piece
-                for bone, up, r in (("LowerArm", "UpperArm", 0.485), ("LowerLeg", "UpperLeg", 0.485), ("UpperArm", "UpperArm", 0.47)):
-                    j = Vector(A.JOINTS[side + bone]) * U
-                    q = Parts()
-                    q.cyl(j, r * U, 0.93 * U, bpy.data.objects[f"{name}_{side}{up}"].data.materials[0], (0, 90, 0), seg=28)
-                    self.add(q.build(f"{name}_{side}{bone}Joint"), side + up)
+            from story_body import NECK, features, wear_body
+            self.neck = NECK
+            for joint, bone in wear_body(K, name, skin, top, bottom, shoes, sleeves, legs):
+                self.add(joint, bone)
+            self.add(features(Parts(), head.data.materials[0], centre, U).build(name + "_Ears"), "Head")
             self.rig.pose.bones["Head"].scale = (head_size,) * 3
         self.mood = None
         self.face("smile")
@@ -764,6 +763,7 @@ class Person:
         for b in C.R15_PARENTS:
             turn = Euler([math.radians(x) for x in p.get(b, (0, 0, 0))]).to_matrix()
             self.rig.pose.bones[b].rotation_euler = (self.rest[b].inverted() @ turn @ self.rest[b]).to_euler("XYZ")
+        self.rig.pose.bones["Head"].location = self.rest["Head"].inverted() @ Vector((0, 0, self.neck * A.STUD))
         self.rig.pose.bones["LowerTorso"].location = self.rest["LowerTorso"].inverted() @ (Vector(p.get("root", (0, 0, 0))) * A.STUD)
         return self
 

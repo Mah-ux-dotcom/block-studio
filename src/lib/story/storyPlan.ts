@@ -38,7 +38,7 @@ export interface StoryCharacter { name: string; age: keyof typeof AGES; skin: st
 export interface StoryPet { name: string; fur: string; collar: string }
 export interface StoryLine { text: string; who: string[]; pet: boolean; place: Place; time: Time; action: Action; mood: Mood; prop: Prop | null; glow: boolean; memory: boolean;
  /** optional extras, used by hand-made storyboards */
- behind?: string[]; crowd?: boolean | "people" | "kneel" | "rise"; fx?: string[]; /** the storyteller, in the front of a picture of a place */ host?: string; /** whose mouth moves, or "none" */ say?: string; drive?: boolean; drop?: boolean; framing?: typeof FRAMINGS[number]; view?: number; sound?: string; pause?: number }
+ behind?: string[]; /** the people around; nothing: passers-by, where people would be */ crowd?: boolean | "people" | "kneel" | "rise" | "notice" | "none"; fx?: string[]; /** the storyteller, in the front of a picture of a place */ host?: string; /** whose mouth moves, or "none" */ say?: string; drive?: boolean; drop?: boolean; framing?: typeof FRAMINGS[number]; view?: number; sound?: string; pause?: number }
 export interface Story { cast: StoryCharacter[]; pet: StoryPet | null; lines: StoryLine[]; /** the character who tells the story */ narrator?: string; pace?: keyof typeof PACES }
 
 export const MAX_LINES = 80, MAX_CAST = 12, MAX_LINE = 220;
@@ -185,8 +185,21 @@ const MOOD_RULES: [RegExp, Mood][] = [
 const ZOMBIE = /\b(zombies?|undead|horde|groan(?:s|ed|ing)?|moan(?:s|ed|ing)?)\b/i;
 const PROP_RULES: [RegExp, Prop][] = [[/\b(gift|present)\b/i, "gift"], [/\b(letter|note|envelope)\b/i, "letter"], [/\b(phone|text message)\b/i, "phone"], [/\b(book|diary|notebook)\b/i, "book"], [/\b(cake|cupcake)\b/i, "cake"], [/\bkeys?\b/i, "key"], [/\b(photo|photograph|picture)\b/i, "photo"], [/\bball\b/i, "ball"], [/\bhammer\b/i, "hammer"], [/\b(wrench|spanner)\b/i, "wrench"], [/\bhandsaw\b/i, "saw"], [/\b(shovel|spade)\b/i, "shovel"], [/\baxe?\b/i, "axe"], [/\b(flashlight|torch)\b/i, "torch"], [/\blantern\b/i, "lantern"], [/\bmagnifying glass\b/i, "magnifier"], [/\bcamera\b/i, "camera"], [/\bumbrella\b/i, "umbrella"], [/\balarm clock\b/i, "alarm"], [/\b(?:hand|little|small) ?bell\b/i, "handbell"], [/\bpencil\b/i, "pencil"], [/\bbroom\b/i, "broom"], [/\bguitar\b/i, "guitar"], [/\bscissors\b/i, "scissors"], [/\blunch ?box\b/i, "lunchbox"], [/\b(mug|cup)\b/i, "cup"]];
 const GLOW = /\b(magic(?:al)?|glow(?:s|ed|ing)?|angel|ghost|shining|shone|miracle|golden light|wish(?:es)?)\b/i;
-/** The street fills with people. */
-const CROWD = /\b(crowd(?:s|ed)?|every(?:one|body)|the (?:whole|entire) (?:town|city|street)|townspeople|hundreds of people)\b/i;
+/** Passers-by always have their own lives and come by themselves (bystanders in story_logic.py). Only words that explain it change that:
+ * people come together, people stop and look, or nobody is there. "Everybody knows" alone is no reason for a crowd. */
+const ALL = "(?:every(?:one|body)|(?:the )?(?:whole|entire) (?:town|city|street|school|class)|(?:the )?(?:people|townspeople|neighbou?rs|students|kids|strangers))";
+const NOT_THERE = /\b(alone|deserted|abandoned|empty (?:street|streets|town|road|hallway|corridor|park|classroom|school|shop|store|caf[eé]|office)|(?:street|streets|town|road|hallway|corridor|park|classroom|school|shop|store|caf[eé]|office) (?:was|were|is|are|looked) (?:completely |totally )?empty|(?:nobody|no one|no-one) (?:else )?(?:was|is) (?:there|around|outside|here|left)|every(?:one|body) (?:was|had|has|is) (?:gone|left|vanished|disappeared|asleep))\b/i;
+const GATHER = new RegExp("\\b(?:crowds?\\b|gather(?:s|ed)?\\b|hundreds of people|" + ALL + " (?:\\w+ )?(?:came|comes?|cheer(?:s|ed)|clap(?:s|ped)|surround(?:s|ed)|celebrat(?:es|ed)|watch(?:es|ed)))", "i");
+const NOTICE = new RegExp("\\b" + ALL + " (?:\\w+ )?(?:star(?:es?|ed)|look(?:s|ed)?|turn(?:s|ed)?|stop(?:s|ped)?|gasp(?:s|ed)?|laugh(?:s|ed)?|point(?:s|ed)?|hears?|heard|freez(?:es)?|froze|knows?|knew)\\b", "i");
+export const PUBLIC: readonly Place[] = ["town", "home", "park", "tower", "hallway", "classroom", "cafe", "shop", "office", "bakery"];
+/** Where a crowd has room to come together. */
+export const SQUARES: readonly Place[] = ["town", "park", "tower"];
+export const AROUND = { auto: "People go about their day", notice: "People stop and look", people: "A crowd gathers around", none: "Nobody else around" } as const;
+/** What the words say about the people around, or null when they say nothing. */
+export function around(text: string, place: Place): "people" | "notice" | "none" | null {
+ if (!PUBLIC.includes(place)) return null;
+ return NOT_THERE.test(text) ? "none" : GATHER.test(text) && SQUARES.includes(place) ? "people" : NOTICE.test(text) || GATHER.test(text) ? "notice" : null;
+}
 const MEMORY = /\b(years ago|used to|i remember|remembered when|when (?:i|he|she|we) (?:was|were) (?:little|young|a kid|kids))\b/i;
 
 const RAN = "(?:ran|run|runs|chas(?:e|es|ed)|rush(?:es|ed)|rac(?:es|ed)|sprint(?:s|ed)|bolt(?:s|ed)|dash(?:es|ed))";
@@ -256,7 +269,8 @@ export function planStory(text: string, known?: { cast: StoryCharacter[]; pet: S
    const turned = (who.length ? who : cast.map(c => c.name)).filter(n => !isMe(n)).slice(0, 3).map(n => n + ":zombie");
    return { text: s, who: turned, pet: petHere, place, time: time === "day" ? "sunset" : time, action: turned.length ? "zombie" : "place", mood: "zombie", prop: null, glow: false, memory: false, crowd: true, sound: "groan:2" };
   }
-  return { text: s, who: who.slice(0, 3), pet: petHere, place, time, action, mood, prop: prop && who.length ? prop : null, glow: GLOW.test(s), memory: MEMORY.test(s), ...(behind.length ? { behind } : {}), ...(place === "town" && !behind.length && action !== "run" && CROWD.test(s) ? { crowd: "people" as const } : {}) };
+  const crowd = around(s, place);
+  return { text: s, who: who.slice(0, 3), pet: petHere, place, time, action, mood, prop: prop && who.length ? prop : null, glow: GLOW.test(s), memory: MEMORY.test(s), ...(behind.length ? { behind } : {}), ...(crowd && !behind.length && (action !== "run" || crowd === "none") ? { crowd } : {}) };
  }).map(openingLine);
  return { cast, pet, lines: lines.slice(0, MAX_LINES), ...(self && cast.some(c => c.name === self) ? { narrator: self } : {}) };
 }
@@ -286,7 +300,7 @@ export function cleanStory(raw: unknown): Story {
   const extra: Partial<StoryLine> = {};
   const behind = [...new Set((Array.isArray(l.behind) ? l.behind : []).map(String))].filter(n => cast.some(c => c.name === baseName(n)) && !who.includes(n)).slice(0, 3);
   if (behind.length) extra.behind = behind;
-  if (l.crowd === true || l.crowd === "people" || l.crowd === "kneel" || l.crowd === "rise") extra.crowd = l.crowd;
+  if (l.crowd === true || l.crowd === "people" || l.crowd === "kneel" || l.crowd === "rise" || l.crowd === "notice" || l.crowd === "none") extra.crowd = l.crowd;
   if (typeof l.host === "string" && cast.some(c => c.name === baseName(l.host as string)) && !who.includes(l.host)) extra.host = l.host;
   if (typeof l.say === "string" && (l.say === "none" || cast.some(c => c.name === baseName(l.say as string)))) extra.say = l.say;
   if (l.drive === true) extra.drive = true;

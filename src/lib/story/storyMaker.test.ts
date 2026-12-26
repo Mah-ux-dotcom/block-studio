@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
-import { ACTIONS, EFFECTS, EXTRAS, OUTFITS, MOODS, PLACES, PROPS, TIMES, VARIANTS, cleanStory, effectsFor, findCast, planStory } from "./storyPlan";
+import { PUBLIC, SQUARES, around, ACTIONS, EFFECTS, EXTRAS, OUTFITS, MOODS, PLACES, PROPS, TIMES, VARIANTS, cleanStory, effectsFor, findCast, planStory } from "./storyPlan";
 import { PRESETS, STARTERS, openStarter } from "./starters";
 import { coverLine, postKit, postText } from "./storyPost";
 import { describe, readWritten, withHook, writerPrompt } from "./storyWriter";
@@ -51,6 +51,14 @@ test("a story that opens with a town's rule shows the whole town, then strangers
  assert.equal(s.narrator,"Milo");assert.deepEqual(s.lines[4].who,["Milo"]);assert.equal(s.lines[6].place,"skyview");assert.equal(s.pace,"fast");
  assert.ok(!planStory("I'm Milo.\nI ran home.").cast.some(c=>/Townsperson/.test(c.name)));assert.equal(findCast("I'm Sorry, Mom.").cast.some(c=>c.name==="Sorry"),false);
  assert.match(writerPrompt("x","mystery","medium",[],"town"),/In this town,/);assert.doesNotMatch(writerPrompt("x","mystery","medium",[]),/In this town,/);
+});
+test("people around need a reason: a crowd only when the words say so, nobody where the story is lonely",()=>{
+ assert.equal(around("One lie, and everybody knows.","town"),"notice");assert.equal(around("Everybody has tried.","town"),null);assert.equal(around("The whole town came to watch.","town"),"people");
+ assert.equal(around("A crowd gathered.","hallway"),"notice");assert.equal(around("I was all alone.","park"),"none");assert.equal(around("The street was empty.","town"),"none");assert.equal(around("Everybody cheered.","kitchen"),null);
+ assert.equal(planStory("I'm Milo.\nI walked down the street.").lines[1].crowd,undefined);assert.equal(planStory("I'm Milo.\nI walked down the street, alone.").lines[1].crowd,"none");
+ assert.equal(cleanStory({cast:[],lines:[{text:"a",place:"town",crowd:"none"}]}).lines[0].crowd,"none");
+ const py=fs.readFileSync("blender/story_logic.py","utf8"),list=(re:RegExp)=>[...re.exec(py)![1].matchAll(/"(\w+)"(?=[:,)])/g)].map(m=>m[1]).filter(x=>x!=="usual").sort();
+ assert.deepEqual([...PUBLIC].sort(),list(/^PUBLIC = \{(.*)\}/m));assert.deepEqual([...SQUARES].sort(),list(/^SQUARES = (\(.*\))/m));
 });
 test("the AI's answer is cleaned, and a useless one is refused",()=>{
  const raw='Sure! {"title":"**The Bell**","hooks":["Nobody ever rang it.","1. It rang at night."],"lines":["1. The bell rang.","Kofi ran. Lena screamed.","The bell rang.",{"text":"They hid 😀 in the woods."},"It stopped."]} bye';

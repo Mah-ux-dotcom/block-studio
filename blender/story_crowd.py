@@ -1,7 +1,7 @@
 """Clothes, and a whole town of different people (runs inside Blender).
 
-Bystanders are two light meshes each, body and head, but everyone gets their own skin, hair, face, mood, clothes, hat, build
-and way of standing. Lengths are in studs, like the characters: feet at 0, neck at 4, the front toward -Y."""
+Bystanders are made of ten light pieces with joints (story_body.Folk), and everyone gets their own skin, hair, face, clothes,
+hat, build and way of standing. Lengths are in studs, like the characters: feet at 0, neck at 4, the front toward -Y."""
 from __future__ import annotations
 
 import math
@@ -14,6 +14,7 @@ import anim_logic as A
 from story_face import Face, traits
 from story_hats import SHELLS, wear
 from story_kit import Parts, link, sculpt_hair
+from story_body import chest, cloth, dark, features, hand, hips, loft, lower_arm, mesh, shaped, shin, shoe, thigh, upper_arm
 from story_shapes import absorb, plate, tube, turned
 
 U = A.STUD
@@ -24,14 +25,19 @@ LEGS = ((0.20, 0.30, 0.50), (0.12, 0.14, 0.22), (0.62, 0.52, 0.38), (0.34, 0.36,
 HAIRS = ((0.08, 0.06, 0.07), (0.20, 0.11, 0.06), (0.36, 0.20, 0.10), (0.55, 0.30, 0.13), (0.85, 0.64, 0.28), (0.64, 0.22, 0.10), (0.78, 0.78, 0.80))
 SHOES = ((0.95, 0.95, 0.95), (0.10, 0.10, 0.12), (0.45, 0.28, 0.16), (0.85, 0.20, 0.20), (0.20, 0.40, 0.80))
 IRIS = ((0.42, 0.24, 0.10), (0.20, 0.42, 0.70), (0.22, 0.50, 0.28), (0.45, 0.30, 0.14), (0.15, 0.10, 0.08), (0.40, 0.46, 0.52))
-MOODS = ("smile", "look", "grin", "laugh", "worried", "look", "smile", "shock", "sad", "peace", "angry", "smile")
+MOODS = ("smile", "look", "look", "smile", "grin", "look", "smile")  # people minding their own business
 STYLES = ("short", "long", "curly", "bob", "buzz", "ponytail", "spiky", "afro", "bun", "short", "bald")
 HATS = (None, None, "cap", None, "glasses", None, "beanie", None, None, "strawhat", "headphones", None, "hat", None, "beard", None, None, "bow", "glasses", None, "hardhat", "moustache", None, None)
-POSES = ("stand", "walk", "hips", "wave", "stand", "phone", "crossed", "walk", "cheer", "pockets")
+POSES = ("stand", "hips", "stand", "phone", "crossed", "stand", "pockets", "stand")
 
 
 def contrast(c):
     return (0.95, 0.94, 0.90) if 0.3 * c[0] + 0.6 * c[1] + 0.1 * c[2] < 0.6 else (0.16, 0.19, 0.30)
+
+
+def band(q, z, high, mat):
+    """A stripe woven around the chest; shaped() bends it with the rest."""
+    return loft(q, [(z + high * k / 4, 1.006, 0.506) for k in (-2, -1, 0, 1, 2)], mat, 32, 0.42)
 
 
 def outfit(K, q, style, top, legs, number=7):
@@ -40,7 +46,7 @@ def outfit(K, q, style, top, legs, number=7):
     s, t, b = f(second, 0.75), f(top, 0.8), f(tuple(x * 0.72 for x in top), 0.8)
     if style == "stripes":
         for z in (3.62, 3.18, 2.74):
-            q.box((0, 0, z), (2.01, 1.02, 0.20), s)
+            band(q, z, 0.20, s)
     elif style == "hoodie":
         tube(q, [(-0.72, -0.30, 3.98), (-0.66, 0.36, 4.06), (0.0, 0.62, 4.08), (0.66, 0.36, 4.06), (0.72, -0.30, 3.98)], [0.13, 0.20, 0.25, 0.20, 0.13], t, 12)
         q.box((0, 0.56, 3.72), (1.15, 0.22, 0.62), t, (-8, 0, 0), bevel=0.09)
@@ -60,7 +66,7 @@ def outfit(K, q, style, top, legs, number=7):
             q.box((x, -0.515, 3.70), (0.20, 0.06, 0.64), d).box((x, 0, 4.005), (0.20, 1.08, 0.04), d).box((x, 0.52, 3.40), (0.20, 0.05, 1.25), d).cyl((x, -0.565, 3.38), 0.075, 0.04, f((1, 0.80, 0.3), 0.25), (90, 0, 0), seg=16)
     elif style == "number":
         q.text(str(number), (0, -0.503, 3.24), 1.15, s)
-        q.box((0, 0, 3.94), (2.01, 1.02, 0.10), s).box((0, 0, 2.46), (2.01, 1.02, 0.10), s)
+        band(q, 2.60, 0.10, s)
     elif style == "star":
         plate(q, [(math.sin(k * math.pi / 5) * (0.46 if k % 2 == 0 else 0.20), 3.26 + math.cos(k * math.pi / 5) * (0.46 if k % 2 == 0 else 0.20)) for k in range(10)], 0.03, s, (0, -0.505, 0))
     elif style == "shirt":  # collar and buttons
@@ -84,62 +90,40 @@ def scaled(q):
     return q._paint(list(q.bm.verts), q.mats[0], Matrix.Scale(U, 4), None)
 
 
-def _limb(q, joint, turn, pieces):
-    """Boxes hanging from a joint: [(from, to, width, mat)] measured down the limb, turned (forward, out) in degrees."""
-    m = Matrix.Translation(joint) @ Matrix.Rotation(math.radians(-turn[0]), 4, "X") @ Matrix.Rotation(math.radians(turn[1]), 4, "Y")
-    for a, b, w, mat in pieces:
-        old = set(q.bm.verts)
-        q.box((0, 0, -(a + b) / 2), (w, w, b - a), mat, bevel=0.05)
-        q._paint([v for v in q.bm.verts if v not in old], mat, m, None)
-    return m @ Vector((0, 0, -pieces[-1][1]))
-
-
-def _arm(q, side, upper, lower, sleeve, skin, short, w=0.74):
-    """An arm bent at the elbow; upper and lower are (forward, out toward its own side)."""
-    j = Vector((side * 1.36, 0, 3.90))
-    elbow = _limb(q, j, (upper[0], -side * upper[1]), [(-0.08, 1.0, w, sleeve)])
-    q.ball(elbow, w * 0.52, skin if short else sleeve, sub=2)
-    _limb(q, elbow, (lower[0], -side * lower[1]), [(0.0, 0.55, w * 0.97, skin if short else sleeve), (0.55, 0.88, w * 0.95, skin)])
-
-
-def body(K, name, look, pose, zombie=False):
-    f, q = K.flat, Parts()
-    pattern = ("noise", 3, 0.35) if zombie else ()
-    top, legs, skin, shoe = f(look["top"], 0.8, *pattern), f(look["legs"], 0.85, *pattern), f(look["skin"], 0.6), f(look["shoes"], 0.5)
-    stride = 17 if pose == "walk" else 0
-    dress = look["outfit"] == "dress"
-    for s in (-1, 1):
-        low = skin if look["shorts"] or dress else legs
-        _limb(q, (s * 0.5, 0, 2.0), (s * stride, 0), [(0.0, 1.0, 0.97, legs if not dress else skin), (0.98, 1.74, 0.955, low), (1.72, 2.0, 1.0, shoe)])
-    q.box((0, 0, 2.2), (1.98, 0.98, 0.42), legs if not dress else top, bevel=0.04).box((0, 0, 3.2), (1.98, 0.98, 1.6), top, bevel=0.05)
+def pieces(K, name, look, zombie=False):
+    """The meshes of one bystander, each around its own joint; see story_body.JOINT."""
+    worn = 0.7 if zombie else 0.0
+    skin, feet = K.flat(look["skin"], 0.55), K.flat(look["shoes"], 0.5)
+    top, legs = cloth(K, look["top"], worn=worn), cloth(K, look["legs"], 0.9, worn=worn)
+    sole, dress, short, bare = K.flat((0.90, 0.90, 0.87), 0.7), look["outfit"] == "dress", look["short"], look["shorts"] or look["outfit"] == "dress"
+    q = shaped(outfit(K, Parts(), look["outfit"], look["top"], look["legs"], look["number"])) if not dress else Parts()
+    chest(q, top, skin), hips(q, top if dress else legs, cloth(K, dark(look["top"] if dress else look["legs"]), 0.7))
     if dress:
         turned(q, [(1.0, 2.55), (1.10, 2.2), (1.36, 1.25), None, (1.28, 1.25)], top, seg=32, square=0.62, size=(1, 0.72, 1))
-        q.box((0, 0, 2.5), (2.02, 1.02, 0.18), f(contrast(look["top"]), 0.6))
-    else:
-        outfit(K, q, look["outfit"], look["top"], look["legs"], look["number"])
-    arms = {"stand": ((4, 5), (12, 3)), "walk": None, "hips": ((-18, 42), (22, -52)), "crossed": ((38, 6), (92, -68)), "pockets": ((-10, 10), (22, -6)), "cheer": ((165, 22), (172, 10))}
-    for s in (-1, 1):
-        if zombie:
-            a, b = (74 + 9 * s, 3), (84 + 14 * s, 2)
-        elif pose == "walk":
-            a, b = (-s * 24, 5), (-s * 24 + 22, 2)
-        elif pose == "wave":
-            a, b = ((20, 125), (0, 165)) if s < 0 else ((4, 6), (14, 3))
-        elif pose == "phone":
-            a, b = ((30, 8), (112, -14)) if s < 0 else ((4, 6), (14, 3))
-        else:
-            a, b = arms.get(pose, arms["stand"])
-        _arm(q, s, a, b, top, skin, look["short"])
-    if pose == "phone" and not zombie:
-        q.box((-1.10, -1.16, 3.42), (0.42, 0.07, 0.82), f((0.07, 0.07, 0.10), 0.2), (-22, 0, 0), bevel=0.02)
     if look["bag"]:
-        c = f(look["bag"], 0.7)
+        c = K.flat(look["bag"], 0.7)
         q.box((0, 0.80, 3.15), (1.30, 0.62, 1.35), c, bevel=0.14).box((0, 1.12, 2.90), (0.90, 0.16, 0.62), c, bevel=0.05)
-        for x in (-0.62, 0.62):
-            q.box((x, 0, 4.0), (0.20, 1.08, 0.05), c).box((x, -0.52, 3.42), (0.20, 0.06, 1.14), c)
-    o = scaled(q).build(name)
-    o.hide_render = True
-    return o
+        for x in (-0.56, 0.56):
+            q.box((x, 0, 3.97), (0.20, 1.02, 0.05), c).box((x, -0.52, 3.42), (0.20, 0.06, 1.10), c)
+    out = {"Body": mesh(q, name + "Body")}
+    for side, k in (("Left", 1), ("Right", -1)):
+        out[side + "UpperArm"] = mesh(upper_arm(Parts(), top, skin, short), name + side + "Arm")
+        q = lower_arm(Parts().ball((0, 0, 0), 0.375 if short else 0.405, skin if short else top, sub=2), top, skin, short)
+        low = hand(Parts(), skin, k)
+        for v in low.bm.verts:
+            v.co.z -= 0.75
+        if look["pose"] == "phone" and k < 0:
+            low.box((0.13, -0.10, -1.10), (0.07, 0.42, 0.78), K.flat((0.07, 0.07, 0.10), 0.2), bevel=0.02)
+        absorb(q, low.build("CrowdHand"))
+        out[side + "LowerArm"] = mesh(q, name + side + "Hand")
+        out[side + "UpperLeg"] = mesh(thigh(Parts(), skin if dress else legs), name + side + "Leg")
+        q = shin(Parts().ball((0, 0, 0), 0.42 if not dress else 0.36, skin if dress else legs, sub=2), skin if dress else legs, skin, bare and not dress)
+        low = shoe(Parts(), feet, sole)
+        for v in low.bm.verts:
+            v.co.z -= 0.75
+        absorb(q, low.build("CrowdShoe"))
+        out[side + "LowerLeg"] = mesh(q, name + side + "Shin")
+    return out
 
 
 HAIR_MESHES = {}
@@ -150,6 +134,7 @@ def head(K, name, look, mood, zombie=False):
     f, q = K.flat, Parts()
     centre = Vector((0, 0, 0.6 * U))
     q.box((0, 0, 0.6), (1.2, 1.2, 1.2), f(look["skin"], 0.55), bevel=0.16)
+    features(q, f(look["skin"], 0.55), Vector((0, 0, 0.6)))
     scaled(q)
     hat = look["hat"]
     if look["hair"] != "bald":
@@ -171,11 +156,12 @@ def head(K, name, look, mood, zombie=False):
         w._paint(list(w.bm.verts), w.mats[0], Matrix.Translation(centre) @ Matrix.Scale(U, 4), None)
         absorb(q, w.build("CrowdHat"))
     o = q.build(name)
-    o.hide_render = True
-    return o
+    me = o.data
+    bpy.data.objects.remove(o)
+    return me
 
 
-def looks(count, seed=21, zombie=False):
+def looks(count, seed=21, zombie=False, ages=("adult", "adult", "teen", "adult", "kid", "adult", "big")):
     """How each of the count people looks: every list is dealt out like shuffled cards, so neighbours never match."""
     r = random.Random(seed)
 
@@ -186,7 +172,7 @@ def looks(count, seed=21, zombie=False):
             r.shuffle(some)
             hand += some
         return hand
-    dealt = {n: deal(c) for n, c in dict(skin=SKINS, top=TOPS, legs=LEGS, hair=STYLES, hair_colour=HAIRS, shoes=SHOES, iris=IRIS, hat=HATS, mood=MOODS, pose=POSES, outfit=(*OUTFITS, *OUTFITS, "dress", "dress"), build=("adult", "adult", "teen", "adult", "kid", "adult", "big")).items()}
+    dealt = {n: deal(c) for n, c in dict(skin=SKINS, top=TOPS, legs=LEGS, hair=STYLES, hair_colour=HAIRS, shoes=SHOES, iris=IRIS, hat=HATS, mood=MOODS, pose=POSES, outfit=(*OUTFITS, *OUTFITS, "dress", "dress"), build=ages).items()}
     out = []
     for i in range(count):
         c = {n: v[i] for n, v in dealt.items()}
@@ -212,10 +198,17 @@ def looks(count, seed=21, zombie=False):
     return out
 
 
-def people(K, count, seed=21, zombie=False):
-    """[(body, head, size)]: count different people."""
-    size = {"adult": (1.0, 1.0), "teen": (0.90, 0.92), "kid": (0.76, 0.76), "big": (1.13, 1.02)}
-    return [(body(K, f"Folk{seed}_{i}", c, c["pose"], zombie), head(K, f"FolkHead{seed}_{i}", c, c["mood"], zombie), size[c["build"]]) for i, c in enumerate(looks(count, seed, zombie))]
+SIZE = {"adult": (1.0, 1.0), "teen": (0.90, 0.92), "kid": (0.76, 0.76), "big": (1.13, 1.02)}
+
+
+def people(K, count, seed=21, zombie=False, **how):
+    """[(meshes, size, how they stand)]: count different people."""
+    out = []
+    for i, c in enumerate(looks(count, seed, zombie, **how)):
+        meshes = pieces(K, f"Folk{seed}_{i}", c, zombie)
+        meshes["Head"] = head(K, f"FolkHead{seed}_{i}", c, c["mood"], zombie)
+        out.append((meshes, SIZE[c["build"]], c["pose"]))
+    return out
 
 
 __all__ = ["OUTFITS", "contrast", "outfit", "people", "looks", "scaled"]

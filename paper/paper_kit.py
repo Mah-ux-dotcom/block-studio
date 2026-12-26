@@ -576,10 +576,11 @@ def mouth(c, x, y, w, kind, t=0):
 
 
 def folk(c, x, y, s, t, seed=0, age="child", phase=None, way=1, mood="smile", look=(0.3, 0), brow=0.0, trance=0.0, shut=None,
-         left=None, right=None, dance=0.0, hat=None, cloth=None, girl=None, hair=None, skin=None, wide=0.0, flat=None, back=False, lean=0.0, belly=0.0, dress="tunic", mask=False, hat_col=None, beard=True, stride=None, rest=0.0, raised=1.0):
+         left=None, right=None, dance=0.0, hat=None, cloth=None, girl=None, hair=None, skin=None, wide=0.0, flat=None, back=False, lean=0.0, belly=0.0, dress="tunic", mask=False, hat_col=None, beard=True, stride=None, rest=0.0, raised=1.0, elbow=None):
     """A person. `dress` is tunic, coat (1700s to today) or robe (to the ankles); returns both hands' places on the page.
     `phase` is the walk (None stands): use walk(pixels travelled, stride) and give the same `stride`, or the feet slide; `left`/`right` are hand places from the shoulder.
-    `rest` 0..1 brings a walk to a stand and `raised` 0..1 moves the hands to `left`/`right`, so that nothing snaps."""
+    `rest` 0..1 brings a walk to a stand and `raised` 0..1 moves the hands to `left`/`right`, so that nothing snaps.
+    `elbow` 0 keeps the elbow low during the whole move, 1 underneath a raised hand; left out, it follows the hand."""
     r = random.Random(seed * 77 + 5)
     cloth, skin, hair = cloth or r.choice(CLOTH), skin or r.choice(SKIN), hair or r.choice(HAIR)
     rg = r.random() < 0.5
@@ -628,6 +629,7 @@ def folk(c, x, y, s, t, seed=0, age="child", phase=None, way=1, mood="smile", lo
                 target = hang if target is None else (lerp(hang[0], target[0], raised), lerp(hang[1], target[1], raised))
             # a low hand has its elbow out, a raised one has it underneath; in between it turns over, it never jumps
             up = ramp(-target[1], -n * 0.85, -n * 0.45) * ramp(target[0] * side, -n * 0.2, n * 0.1)
+            up = up if elbow is None else elbow
             ex, ey, hx, hy = joint(ax, ay, ax + target[0], ay + target[1], n, n, -side)
             ux, uy, _, _ = joint(ax, ay, ax + target[0], ay + target[1], n, n, side)
             ex, ey = lerp(ex, ux, up), lerp(ey, uy, up)

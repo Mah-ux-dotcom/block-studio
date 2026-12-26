@@ -271,7 +271,7 @@ def s_burn(c, t, T):
     with layer(c, (0, 0, 1.05 + 0.08 * v / (T - cutaway)), 1):
         c.drawRect(skia.Rect(-300, -300, 1400, 2300), ink(shader=radial(330, 900, 1300, ["#7a5a5a", "#30283c", "#15111e"])))
         up = ramp(t, cue(2, cutaway + 0.4), cue(2, cutaway + 0.4) + 1.0)
-        hand = folk(c, 540, 2230, 4.3, t, 8, age="adult", girl=False, dress="robe", hat="", hair="#5a3420", beard=False, cloth="#d8d2c8", skin="#dccfc6", mood="flat", brow=-1, shut=1 if up > 0.85 else 0.35, look=(0.1, 0.7), left=(-10, 160), right=(lerp(20, -14, up), lerp(60, -13, up)))[1]
+        hand = folk(c, 540, 2230, 4.3, t, 8, age="adult", girl=False, dress="robe", hat="", hair="#5a3420", beard=False, cloth="#d8d2c8", skin="#dccfc6", mood="flat", brow=-1, shut=1 if up > 0.85 else 0.35, look=(0.1, 0.7), elbow=0, left=(-10, 160), right=(lerp(20, -14, up), lerp(60, -13, up)))[1]
         with at(c, hand[0] - 30, hand[1] - 10, 1.7, turn=-34 * up):
             cut(c, smooth([(-52, -48), (52, -48), (44, 34), (0, 46), (-44, 34)]), "#8a7a60")
             c.drawOval(skia.Rect(-52, -60, 52, -36), ink("#2a2228"))

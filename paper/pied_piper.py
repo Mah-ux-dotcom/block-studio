@@ -3,14 +3,8 @@
 python pied_piper.py OUT.mp4            the whole film
 python pied_piper.py OUT.jpg --stills   two pictures of every shot
 """
-import multiprocessing
-import subprocess
-import sys
-from pathlib import Path
-
+from paper_film import run
 from paper_kit import *
-
-FPS = 30
 
 
 def quad(c, src_w, src_h, pts):
@@ -850,64 +844,5 @@ FILM = [(s_alley, 8.5), (s_town, 5.0), (s_kitchen, 7.0), (s_gate, 7.0), (s_deal,
 BLACK = {0: (0.7, 0), 9: (0, 0.35), 14: (0, 0.5), 15: (0.5, 0.4), 16: (0.5, 0.4), 17: (0.5, 0.0)}  # fades from and to black
 
 
-def frame(c, i, t, n):
-    shot, T = FILM[i]
-    c.save()
-    c.clear(0xFF000000)
-    shot(c, t, T)
-    c.restore()
-    finish(c, n)
-    a, b = BLACK.get(i, (0, 0))
-    k = max(1 - t / a if a else 0, (t - (T - b)) / b if b else 0, 0)
-    if k > 0:
-        c.drawRect(skia.Rect(0, 0, W, H), ink("#000000", ease(k)))
-
-
-def spans():
-    out, n = [], 0
-    for i, (_, T) in enumerate(FILM):
-        k = round(T * FPS)
-        out.append((i, n, k))
-        n += k
-    return out
-
-
-def render(job):
-    path, i, start, count, a, b = job
-    surface = skia.Surface(W, H)
-    c = surface.getCanvas()
-    p = subprocess.Popen(["ffmpeg", "-v", "error", "-y", "-f", "rawvideo", "-pix_fmt", "bgra", "-s", f"{W}x{H}", "-r", str(FPS), "-i", "-", "-c:v", "libx264", "-preset", "veryfast", "-crf", "16", "-threads", "1", "-pix_fmt", "yuv420p", path], stdin=subprocess.PIPE)
-    for k in range(a, b):
-        frame(c, i, k / FPS, start + k)
-        p.stdin.write(surface.makeImageSnapshot().toarray(colorType=skia.kBGRA_8888_ColorType).tobytes())
-    p.stdin.close()
-    if p.wait():
-        raise RuntimeError(f"ffmpeg failed on {path}")
-    return path
-
-
-def main():
-    out = Path(sys.argv[1]).resolve()
-    if "--stills" in sys.argv:
-        at_ = [float(v) for v in sys.argv[sys.argv.index("--stills") + 1:]] or [0.3, 0.85]
-        s = skia.Surface(W, H)
-        big = skia.Surface(270 * len(FILM) // 2 + 270, 480 * len(at_) * 2)
-        for i, n, k in spans():
-            for j, u in enumerate(at_):
-                frame(s.getCanvas(), i, FILM[i][1] * u, n)
-                x, y = i % 10 * 270, (i // 10 * len(at_) + j) * 480
-                big.getCanvas().drawImageRect(s.makeImageSnapshot(), skia.Rect(x, y, x + 270, y + 480), skia.SamplingOptions(skia.FilterMode.kLinear, skia.MipmapMode.kLinear))
-        big.makeImageSnapshot().save(str(out), skia.kJPEG)
-        return
-    tmp = out.parent / (out.stem + "_parts")
-    tmp.mkdir(parents=True, exist_ok=True)
-    jobs = [(str(tmp / f"{i:02d}_{a:04d}.mp4"), i, n, k, a, min(k, a + 60)) for i, n, k in spans() for a in range(0, k, 60)]
-    with multiprocessing.get_context("spawn").Pool(multiprocessing.cpu_count()) as pool:
-        for done, _ in enumerate(pool.imap_unordered(render, jobs), 1):
-            print(f"{done}/{len(jobs)}", flush=True)
-    (tmp / "list.txt").write_text("".join(f"file '{j[0]}'\n" for j in jobs))
-    subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "concat", "-safe", "0", "-i", str(tmp / "list.txt"), "-c", "copy", "-movflags", "+faststart", str(out)], check=True)
-
-
 if __name__ == "__main__":
-    main()
+    run(FILM, BLACK, __file__)

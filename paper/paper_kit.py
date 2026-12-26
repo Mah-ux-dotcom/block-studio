@@ -281,7 +281,7 @@ def hills(c, y, amp, col, seed=1, step=170, low=None):
 
 
 def pine(c, x, y, s, col, sway=0.0):
-    limb(c, x, y, x, y - 40 * s, 7 * s, 6 * s, dark("#4a3020", 0.4))
+    limb(c, x, y, x, y - 40 * s, 7 * s, 6 * s, dark(col, 0.35))
     for i, w in enumerate((58, 46, 32)):
         b = y - (24 + i * 44) * s
         dx = sway * (i + 1) * 3 * s
@@ -545,8 +545,9 @@ def mouth(c, x, y, w, kind, t=0):
 
 
 def folk(c, x, y, s, t, seed=0, age="child", phase=None, way=1, mood="smile", look=(0.3, 0), brow=0.0, trance=0.0, shut=None,
-         left=None, right=None, dance=0.0, hat=None, cloth=None, girl=None, hair=None, skin=None, wide=0.0, flat=None, back=False, lean=0.0, belly=0.0):
-    """A townsperson. `phase` is the walk (None stands); `left`/`right` are hand places from the shoulder."""
+         left=None, right=None, dance=0.0, hat=None, cloth=None, girl=None, hair=None, skin=None, wide=0.0, flat=None, back=False, lean=0.0, belly=0.0, dress="tunic", mask=False, hat_col=None, beard=True):
+    """A person. `dress` is tunic, coat (1700s to today) or robe (to the ankles); returns both hands' places on the page.
+    `phase` is the walk (None stands); `left`/`right` are hand places from the shoulder."""
     r = random.Random(seed * 77 + 5)
     cloth, skin, hair = cloth or r.choice(CLOTH), skin or r.choice(SKIN), hair or r.choice(HAIR)
     rg = r.random() < 0.5
@@ -560,6 +561,7 @@ def folk(c, x, y, s, t, seed=0, age="child", phase=None, way=1, mood="smile", lo
         shut = 1.0 if (t + f) % 3.4 < 0.12 and trance < 0.5 else 0.0
     if flat:
         cloth = skin = hair = flat
+    hands = {}
     lo = dark(mix(cloth, "#4a3426", 0.6), 0.2) if not flat else flat
     with at(c, x, y, way * s, s, turn=way * (lean + (7 * math.sin(phase) * dance if phase is not None else 0))):
         hip, sh = -legs + bob, -legs - body + bob
@@ -575,7 +577,7 @@ def folk(c, x, y, s, t, seed=0, age="child", phase=None, way=1, mood="smile", lo
             limb(c, kx, ky, fx, fy - 6, 11, 9, lo)
             cut(c, smooth([(fx - 14, fy - 15), (fx + 6, fy - 17), (fx + 27, fy - 5), (fx + 25, fy + 1), (fx - 14, fy + 1)]), flat or "#3a251c")
         w0, w1 = (25, 47) if age == "child" else (40 + belly * 0.5, 66 + belly)
-        low = hip + (16 if not girl else legs * 0.45)
+        low = hip + (legs * 0.78 if dress == "robe" else 16 if not girl else legs * 0.45)
         sway = 5 * math.sin((phase or t * 1.4) + 1)
 
         def arm(side, target):
@@ -584,10 +586,11 @@ def folk(c, x, y, s, t, seed=0, age="child", phase=None, way=1, mood="smile", lo
             if target is None:
                 sw = math.sin((phase or 0) + (0 if side > 0 else math.pi)) * n * 0.7 if phase is not None else 6 * math.sin(t * 1.5 + side)
                 target = (side * n * 0.26 + sw, n * 1.92 - abs(sw) * 0.4)
-            ex, ey, hx, hy = joint(ax, ay, ax + target[0], ay + target[1], n, n, side if target[1] < n * 0.8 else -side)
+            ex, ey, hx, hy = joint(ax, ay, ax + target[0], ay + target[1], n, n, -side if target[1] >= n * 0.8 or target[0] * side < 0 else side)
             limb(c, ax, ay, ex, ey, 13, 12, dark(cloth, 0.14) if not flat else flat)
             limb(c, ex, ey, hx, hy, 12, 10, dark(cloth, 0.08) if not flat else flat)
             c.drawCircle(hx, hy, 11.5, ink(skin))
+            hands[side] = (x + way * s * hx, y + s * hy)
 
         arm(-1, left)
         tunic = smooth([(-w0, sh + 6), (0, sh - 4), (w0, sh + 6), (w1 * 0.86 + belly * 0.4, lerp(sh, low, 0.6)), (w1 + sway, low), (0, low + 7), (-w1 + sway, low), (-w1 * 0.86, lerp(sh, low, 0.6))])
@@ -597,8 +600,17 @@ def folk(c, x, y, s, t, seed=0, age="child", phase=None, way=1, mood="smile", lo
             c.clipPath(tunic, True)
             c.drawRect(skia.Rect(-120, sh - 20, -w0 * 0.3, low + 20), ink("#06040c", 0.13))
             by = lerp(sh, low, 0.62)
-            c.drawRect(skia.Rect(-140, by, 140, by + 12), ink("#3a2418"))
-            if girl:
+            if dress == "tunic":
+                c.drawRect(skia.Rect(-140, by, 140, by + 12), ink("#3a2418"))
+            elif dress == "coat" and not back:
+                c.drawPath(poly([(-w0 * 0.42, sh - 6), (w0 * 0.62, sh - 6), (w0 * 0.12, sh + (low - sh) * 0.34)]), ink("#e8e0d0"))
+                c.drawLine(w0 * 0.12, sh + (low - sh) * 0.34, w0 * 0.12, low + 10, ink(dark(cloth, 0.6), stroke=3.5))
+                for k in range(3):
+                    c.drawCircle(w0 * 0.12 + 9, sh + (low - sh) * (0.46 + k * 0.17), 3.6, ink("#d6b46a"))
+            elif dress == "robe":
+                c.drawRect(skia.Rect(-140, low - 13, 140, low - 4), ink(light(cloth, 0.45), 0.8))
+                c.drawPath(smooth([(-w0 * 0.6, sh), (4, sh + 30), (w0 * 0.7, sh)], False), ink(light(cloth, 0.45), 0.8, stroke=7))
+            if girl and dress == "tunic" and not back:
                 c.drawPath(smooth([(-w0 * 0.55, by + 8), (w0 * 0.75, by + 8), (w1 * 0.6, low + 4), (-w1 * 0.4, low + 4)]), ink("#ece0c6", 0.92))
             c.restore()
         # head
@@ -619,15 +631,20 @@ def folk(c, x, y, s, t, seed=0, age="child", phase=None, way=1, mood="smile", lo
                 c.drawCircle(dx + k * head * 0.52, hy + head * 0.36, head * 0.13, ink("#e0705a", 0.28))
             c.drawPath(smooth([(dx + 1, hy + 7), (dx + 9, hy + 20), (dx - 1, hy + 21)], False), ink(dark(skin, 0.4), stroke=3.4))
             mouth(c, dx, hy + head * 0.52, head * 0.26, mood, t)
-            if age == "adult" and not girl:
+            if age == "adult" and not girl and beard:
                 cut(c, smooth([(-head * 0.62, hy + head * 0.34), (dx, hy + head * 0.72), (head * 0.82, hy + head * 0.34), (head * 0.6, hy + head * 0.95), (dx, hy + head * 1.35), (-head * 0.5, hy + head * 0.95)]), hair)
                 mouth(c, dx, hy + head * 0.6, head * 0.22, mood if mood != "flat" else "sad", t)
         if not back:
             fringe = [(-head * 0.94, hy + 6), (-head * 0.9, hy - head * 0.6), (-head * 0.3, hy - head * 1.08), (head * 0.45, hy - head * 1.02), (head * 0.94, hy - head * 0.5), (head * 0.92, hy - 4), (head * 0.7, hy - head * 0.36), (head * 0.3, hy - head * 0.52), (-head * 0.15, hy - head * 0.42), (-head * 0.62, hy - head * 0.3)]
             cut(c, smooth(fringe), hair, lit=0.2, shade=0.1)
+        if mask and not flat and not back:
+            mx = head * 0.13
+            for k in (-1, 1):
+                c.drawLine(mx + k * head * 0.5, hy + head * 0.3, k * head * 0.84, hy + head * 0.02, ink("#dfe6ea", stroke=3.5))
+            cut(c, smooth([(mx - head * 0.54, hy + head * 0.2), (mx, hy + head * 0.12), (mx + head * 0.54, hy + head * 0.2), (mx + head * 0.44, hy + head * 0.74), (mx, hy + head * 0.88), (mx - head * 0.48, hy + head * 0.74)]), "#eef3f5", shade=0.12)
         top = hy - head * 0.78
         kind = hat if hat is not None else r.choice(["cap", "", "hood", "", "coif"])
-        hc = flat or r.choice(CLOTH)
+        hc = flat or (hat_col or r.choice(CLOTH))
         if kind == "cap":
             cut(c, smooth([(-head * 0.98, top + 14), (-head * 0.6, top - head * 0.55), (head * 0.3, top - head * 0.6), (head * 0.98, top + 12), (0, top + 4)]), hc)
             c.drawPath(smooth([(-head, top + 14), (0, top + 3), (head, top + 12)], False), ink(dark(hc, 0.3), stroke=12))
@@ -636,6 +653,15 @@ def folk(c, x, y, s, t, seed=0, age="child", phase=None, way=1, mood="smile", lo
             cut(c, for_hood, hc)
         elif kind == "coif":
             cut(c, smooth([(-head * 0.98, hy + 4), (-head * 0.8, hy - head * 0.85), (0, hy - head * 1.18), (head * 0.8, hy - head * 0.85), (head * 0.98, hy - 6), (head * 0.6, hy - head * 0.5), (0, hy - head * 0.62), (-head * 0.62, hy - head * 0.44)]), flat or "#e8dfca")
+        elif kind in ("wide", "tricorn", "school"):
+            h0, br = {"wide": (0.62, 1.5), "tricorn": (0.42, 1.42), "school": (0.55, 1.2)}[kind]
+            cut(c, smooth([(-head * 0.8, top + 10), (-head * 0.68, top - head * h0), (head * 0.6, top - head * h0), (head * 0.8, top + 10)]), hc)
+            lift = 26 if kind == "tricorn" else 0
+            cut(c, smooth([(-head * br, top + 4 - lift), (-head * 0.6, top - 2), (0, top - 8 + lift * 0.2), (head * 0.6, top - 2), (head * br, top + 4 - lift), (head * 0.6, top + 17), (0, top + 15), (-head * 0.6, top + 17)]), dark(hc, 0.15))
+        elif kind == "turban":
+            cut(c, smooth([(-head * 0.98, top + 16), (-head * 1.02, top - head * 0.35), (0, top - head * 0.75), (head * 1.02, top - head * 0.35), (head * 0.98, top + 14), (0, top + 6)]), hc)
+            for k in (0, 1, 2):
+                c.drawPath(smooth([(-head * 0.95, top + 8 - k * 14), (0, top - 6 - k * 17), (head * 0.95, top - 4 - k * 14)], False), ink(dark(hc, 0.3), 0.6, stroke=3))
         elif kind == "mayor":
             cut(c, smooth([(-head * 1.35, top + 6), (-head * 1.15, top - head * 0.6), (0, top - head * 0.95), (head * 1.2, top - head * 0.55), (head * 1.35, top + 8), (0, top - 4)]), "#5c1f38")
             c.drawPath(smooth([(-head * 1.1, top + 12), (0, top), (head * 1.1, top + 12)], False), ink("#cfa04a", stroke=15))
@@ -644,6 +670,7 @@ def folk(c, x, y, s, t, seed=0, age="child", phase=None, way=1, mood="smile", lo
             c.drawPath(smooth([(-w0 * 0.7, sh + 6), (6, sh + 62), (w0 * 0.8, sh + 6)], False), ink("#e2b04f", stroke=9))
             c.drawCircle(6, sh + 68, 15, ink("#f0c566"))
         arm(1, right)
+    return hands.get(-1), hands.get(1)
 
 
 PIED = ("#a8322e", "#d39b35", "#2f6f73", "#6b3d74", "#5f7a3c", "#c8653a", "#31508a")
@@ -861,6 +888,90 @@ def piper_face(c, x, y, s, t, smile=0.2, eyes=0.5, play=False, coat="pied", look
         c.drawPath(smooth(fea, False), ink("#c8453a" if coat == "pied" else "#e8dcc0", stroke=48))
         c.drawPath(smooth(fea, False), ink("#24121a", 0.7, stroke=5))
         cut(c, smooth([(-440, -120 + br), (-250, -212), (0, -240), (250, -212), (440, -120 - br), (250, -158), (0, -176), (-250, -158)]), dark(hc, 0.18), lit=0.12)
+
+
+def snow(c, t, n=90, seed=3, speed=120, a=0.8, y1=H):
+    r = random.Random(seed)
+    for _ in range(n):
+        z, f = r.uniform(0.35, 1), r.uniform(0, TAU)
+        x = (r.uniform(0, W + 200) - t * 34 * z + 24 * math.sin(t + f)) % (W + 200) - 100
+        y = (r.uniform(0, y1) + t * speed * z) % y1
+        c.drawCircle(x, y, 1.5 + 4.6 * z, ink("#eef3ff", a * z))
+
+
+def rain(c, t, n=110, seed=3, a=0.3, col="#c8d6ff"):
+    r = random.Random(seed)
+    for _ in range(n):
+        z = r.uniform(0.4, 1)
+        x, y = (r.uniform(0, W + 300) - t * 200 * z) % (W + 300) - 100, (r.uniform(0, H + 200) + t * 1500 * z) % (H + 200) - 100
+        c.drawLine(x, y, x - 9 * z, y + 62 * z, ink(col, a * z, stroke=2.6 * z))
+
+
+def bare_tree(c, x, y, s, col="#1c1826", seed=1, t=0.0):
+    r = random.Random(seed)
+
+    def grow(ax, ay, ang, ln, w, d):
+        a = ang + 0.012 * math.sin(t * 1.4 + d) * (6 - d)
+        bx, by = ax + math.cos(a) * ln, ay + math.sin(a) * ln
+        limb(c, ax, ay, bx, by, w, w * 0.68, col, edge=0)
+        if d:
+            for k in (-1, 1):
+                grow(bx, by, a + k * r.uniform(0.25, 0.62), ln * r.uniform(0.62, 0.82), w * 0.64, d - 1)
+
+    grow(x, y, -math.pi / 2, 170 * s, 23 * s, 5)
+
+
+def tombstone(c, x, y, s, col="#8a8fa4", kind=0, snowy=True, lean=0):
+    with at(c, x, y, s, turn=lean):
+        if kind == 1:
+            cut(c, poly([(-13, 0), (-13, -92), (-48, -92), (-48, -118), (-13, -118), (-13, -160), (13, -160), (13, -118), (48, -118), (48, -92), (13, -92), (13, 0)]), col)
+            top = [(-48, -119), (48, -119)]
+        else:
+            p = skia.Path()
+            p.addRoundRect(skia.Rect(-52, -138, 52, 60), 46, 46)
+            c.save()
+            c.clipRect(skia.Rect(-80, -160, 80, 0))
+            cut(c, p, col)
+            c.restore()
+            for k in range(3):
+                c.drawLine(-28 + 5 * k, -88 + k * 21, 28 - 5 * k, -88 + k * 21, ink(dark(col, 0.45), 0.7, stroke=4))
+            top = [(-38, -128), (0, -141), (38, -128)]
+        if snowy:
+            c.drawPath(smooth(top, False), ink("#eef3ff", stroke=15))
+            c.drawOval(skia.Rect(-74, -11, 74, 13), ink("#dfe8fb"))
+
+
+def bones(c, x, y, s, turn=0, col="#e4dcc6"):
+    """A skeleton lying down, head at the top."""
+    with at(c, x, y, s, turn=turn):
+        for k in (-1, 1):
+            limb(c, k * 34, 75, k * 54, 190, 8, 7, col)
+            limb(c, k * 54, 190, k * 22, 262, 7, 6, col)
+            limb(c, k * 20, 262, k * 26, 400, 11, 9, col)
+            limb(c, k * 26, 400, k * 24, 520, 9, 7, col)
+        limb(c, 0, 40, 0, 250, 8, 8, col)
+        for i in range(6):
+            w = 46 - abs(i - 2) * 5
+            c.drawPath(smooth([(-w, 104 + i * 21), (-w * 0.7, 84 + i * 21), (0, 80 + i * 21), (w * 0.7, 84 + i * 21), (w, 104 + i * 21)], False), ink(dark(col, 0.12), stroke=8))
+        cut(c, smooth([(-42, 258), (0, 240), (42, 258), (26, 290), (0, 280), (-26, 290)]), col)
+        cut(c, smooth([(-44, -22), (-34, -62), (0, -76), (34, -62), (44, -22), (28, 10), (22, 36), (-22, 36), (-28, 10)]), col)
+        for k in (-1, 1):
+            c.drawOval(skia.Rect(k * 18 - 12, -30, k * 18 + 12, -2), ink("#231a22"))
+        c.drawPath(poly([(-6, 12), (0, 0), (6, 12)]), ink("#231a22"))
+        for k in range(-2, 3):
+            c.drawLine(k * 8, 22, k * 8, 35, ink("#4a3a3a", stroke=2.4))
+
+
+def fire(c, x, y, s, t, reach=600):
+    for k, (col, w) in enumerate((("#d8481e", 1.0), ("#f49a2c", 0.7), ("#ffe48a", 0.38))):
+        h = 190 * s * w * (1 + 0.12 * math.sin(t * 11 + k))
+        q = [20 * s * w * math.sin(t * 9 + k * 2 + j) for j in range(3)]
+        c.drawPath(smooth([(x - 74 * s * w, y), (x - 66 * s * w, y - h * 0.42), (x - 26 * s * w + q[0], y - h * 0.62), (x + q[1], y - h), (x + 28 * s * w + q[2], y - h * 0.58), (x + 68 * s * w, y - h * 0.4), (x + 74 * s * w, y)]), ink(col))
+    glow(c, x, y - 70 * s, reach * (1 + 0.04 * math.sin(t * 10)), "#ff9a3a", 0.7)
+    r = random.Random(4)
+    for i in range(14):
+        u = (t * r.uniform(0.3, 0.7) + i / 14) % 1
+        c.drawCircle(x + 60 * s * math.sin(u * 7 + i), y - 60 * s - 460 * s * u, 4 * (1 - u) + 1, ink("#ffc86a", 1 - u, mode=skia.BlendMode.kScreen))
 
 
 # ---------- finish ----------

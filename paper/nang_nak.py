@@ -225,6 +225,7 @@ def s_lime(c, t, T):
         limes(c, rx, min(y, 1640) if v > 0 else 860)
         limes(c, 570, 790)
         limes(c, 545, 786)
+    fog(c, t * 1.6, 1600, "#a8c0b0", 0.2 * k)
 
 
 def s_arm(c, t, T):

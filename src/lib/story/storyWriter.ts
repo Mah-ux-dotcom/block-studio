@@ -6,6 +6,20 @@ import { splitStory } from "./storyPlan";
 
 export const GENRES = { adventure: "Adventure", scary: "Scary", funny: "Funny", sad: "Sad, then hopeful", mystery: "Mystery", fantasy: "Gods and magic" } as const;
 export const LENGTHS = { short: { label: "Short, about 40 seconds", lines: 12 }, medium: { label: "Medium, about a minute", lines: 18 }, long: { label: "Long, about 2 minutes", lines: 34 } } as const;
+/** The shape of the story. */
+export const SHAPES = { town: "In this town… (a secret rule, then a twist)", free: "Any way that fits" } as const;
+export type Shape = keyof typeof SHAPES;
+const SHAPE = `
+Build the story in this order:
+1. The first line starts with "In this town," and gives one strange rule that everybody there lives with.
+2. Two or three very short lines that say how the rule works.
+3. Two quick examples of strangers it happened to, one or two lines each. Use "a boy", "a woman", "a shopkeeper" or "an old man".
+4. "I'm" with the storyteller's first name and age, and one person they love.
+5. Three small odd things about their normal days. They look unimportant.
+6. Something goes wrong because of the rule. It is the most exciting part.
+7. The twist: the rule was about the storyteller or the person they love all along.
+8. Go back to the three odd things, one short line each, and show what they really meant.
+9. One last short line that makes the first line mean something new.`;
 export type Genre = keyof typeof GENRES; export type Length = keyof typeof LENGTHS;
 export interface Written { title: string; hooks: string[]; lines: string[] }
 
@@ -20,9 +34,9 @@ Rules:
 - Do not write camera notes, headings, numbers or emoji.
 Answer with JSON only: {"title": "2 to 6 words", "hooks": ["three other full sentences that could open this story, each 6 to 14 words, like: My shadow came home before I did."], "lines": ["every sentence of the story, one per item"]}`;
 
-export function writerPrompt(idea: string, genre: Genre, length: Length, cast: string[]) {
+export function writerPrompt(idea: string, genre: Genre, length: Length, cast: string[], shape: Shape = "free") {
  const n = LENGTHS[length].lines;
- return `Idea: ${idea}\nKind of story: ${GENRES[genre]}\nLength: ${n} lines, never fewer than ${Math.round(n * 0.8)}.` + (cast.length ? `\nThe main characters are, with exactly these names: ${cast.join("; ")}.` : "");
+ return `Idea: ${idea}\nKind of story: ${GENRES[genre]}\nLength: ${n} lines, never fewer than ${Math.round(n * 0.8)}.` + (cast.length ? `\nThe main characters are, with exactly these names: ${cast.join("; ")}.` : "") + (shape === "town" ? SHAPE : "");
 }
 
 const tidy = (v: unknown) => String(v ?? "").replace(/[\p{Extended_Pictographic}*_#]/gu, "").replace(/^\s*(?:\d+[.)]|-|line \d+:|narrator:)\s*/i, "").replace(/\s+/g, " ").trim();

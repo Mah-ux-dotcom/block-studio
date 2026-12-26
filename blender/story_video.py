@@ -437,7 +437,7 @@ class Film:
         self.world = World(self.K, sorted({x["place"] for x in self.lines}), int(cfg.get("seed", 11)),
                            star and {"skin": rgb(star.get("skin"), (0.9, 0.7, 0.55)), "hair": rgb(star.get("hairColour"), (0.2, 0.1, 0.1)), "top": rgb(star.get("top"), (0.9, 0.4, 0.5))})
         self.world.make_magic({f for x in self.lines for f in x["fx"]})
-        if any(x["crowd"] in G.CROWDS for x in self.lines):
+        if any(x["crowd"] in G.CROWDS or x["place"] == "skyview" for x in self.lines):
             self.world.make_people(234)
         self.people = {}
         used = {n for x in self.lines for n in (*x["who"], *x["behind"], *([x["host"]] if x["host"] else []))}
@@ -564,9 +564,11 @@ class Film:
         self.now = shot["start"] + t, t if shot["part"] == 0 else 9.0
         self.hide_cast(line)
         place = self.world.use(line["place"], line["time"], line["action"] != "place")
-        self.world.ring(line["action"], t, u)
+        self.world.ring("ring" if line["action"] == "place" and line["sound"].startswith("bell") else line["action"], t, u)
         if line["place"] == "wall":
             self.world.crowd([(x, y - (1.6 * u if line["view"] else 0), z, turn) for x, y, z, turn in self.world.field()], t, 1.0 if line["view"] else ease((u - 0.25) / 0.6))
+        elif line["place"] == "skyview":
+            self.world.crowd(self.world.live(t + 7.0 * line["view"] + shot["start"] * 0.2), t, 0.9, self.world.folk)
         elif line["crowd"] == "people":
             r = random.Random(5)  # they fill the whole street
             self.world.crowd([(*place.world(-6.6 + 0.92 * (k % 9) + r.uniform(-0.25, 0.25), -11 + 1.05 * (k // 9) + r.uniform(-0.3, 0.3)), r.uniform(-14, 14)) for k in range(234)], t, 0.75, self.world.folk)
@@ -582,7 +584,7 @@ class Film:
             self.world.crowd([(*place.world(-5.2 + 6.2 * r.random(), 1.6 + k * 0.42 + 0.5 * (0.5 - u)), 0) for k in range(26)], t, 0.9)
         elif self.world.horde:
             self.world.crowd([], t, 0)
-        if self.world.folk and line["crowd"] not in G.CROWDS:
+        if self.world.folk and line["crowd"] not in G.CROWDS and line["place"] != "skyview":
             self.world.crowd([], t, 0, self.world.folk)
         for o in self.world.reels:
             o.rotation_euler = (0, t * 1.9, 0)
@@ -1064,7 +1066,7 @@ def main():
     try:
         film = Film(cfg)
         engine = setup(cfg, cfg.get("engine", "auto"))
-        shots = G.plan_shots(film.lines, cfg["cues"])
+        shots = G.plan_shots(film.lines, cfg["cues"], max_shot=G.PACES[film.story["pace"]])
         fps = int(cfg["fps"])
         ranges = G.frame_ranges(shots, fps)
         if cfg.get("stills"):

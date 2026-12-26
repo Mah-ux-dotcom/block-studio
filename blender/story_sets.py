@@ -140,6 +140,122 @@ class World(Gods):
         self.doorway.append(q.build("Doorway"))
         self.places["home"] = Place((6.5, 1.4, 0.12), -90, 5.6, 2.4, 0, [((-3.6, -3.4, 1.8), (-2.6, -2.6, 1.9), (9.2, 0.4, 3.3), 27), ((2.6, 3.6, 1.4), (3.3, 3.0, 1.45), (8.8, 1.2, 1.8), 30)])
 
+    def _skyview(self):
+        """The whole town from the air: an avenue with traffic, side streets, blocks of houses, shops, people, and the clock
+        tower on the square at the end."""
+        K, rng, p = self.K, random.Random(self.rng.randrange(99)), Parts()
+        road, walk = K.flat((0.24, 0.27, 0.36), 0.85, "noise", 2.5, 0.25), K.flat((0.70, 0.71, 0.76), 0.9, "noise", 1.6, 0.18)
+        white, yellow = K.flat((0.94, 0.94, 0.94)), K.flat((0.95, 0.8, 0.25))
+        p.box((0, 60, -0.3), (520, 520, 0.5), self.grass)
+        for x, w in ((0, 9.6), (-52, 6.4), (52, 6.4)):
+            p.box((x, 40, 0.0), (w + 5.2, 250, 0.08), walk).box((x, 40, 0.03), (w, 250, 0.1), road)
+            for k in range(-20, 40):
+                p.box((x, k * 4.0, 0.09), (0.18, 1.8, 0.02), yellow)
+        for y in (-8, 40, 88):
+            p.box((0, y, 0.02), (230, 11.6, 0.09), walk).box((0, y, 0.05), (230, 6.4, 0.1), road)
+            for s in (-1, 1):
+                for i in range(6):
+                    p.box((-3.9 + i * 1.55, y + s * 4.4, 0.12), (0.8, 2.0, 0.02), white)
+        p.cyl((0, 128, 0.06), 19, 0.2, walk, seg=48)
+        p.build("Ground")
+        walls = [(0.93, 0.78, 0.45), (0.45, 0.62, 0.78), (0.86, 0.50, 0.45), (0.92, 0.90, 0.84), (0.50, 0.68, 0.52), (0.72, 0.58, 0.80), (0.95, 0.66, 0.42)]
+        roofs = [(0.62, 0.22, 0.17), (0.27, 0.30, 0.40), (0.50, 0.26, 0.20), (0.22, 0.42, 0.44)]
+        kinds = [house(K, f"SkyHouse{i}", (0, 0, -60), 0, w, (0.92, 0.92, 0.9) if i % 2 else (0.16, 0.36, 0.62), ((0.15, 0.30, 0.85), (0.8, 0.15, 0.15), (0.10, 0.50, 0.42))[i % 3], roofs[i % 4], rng) for i, w in enumerate(walls)]
+
+        def copy(o, at, turn, k=1.0):
+            c = link(bpy.data.objects.new(o.name, o.data))
+            c.location, c.rotation_euler, c.scale = at, (0, 0, math.radians(turn)), (k, k, k)
+            return c
+        shops = [self._corner_shop(f"SkyShop{i}", c, a) for i, (c, a) in enumerate((((0.72, 0.30, 0.24), (0.12, 0.52, 0.30)), ((0.90, 0.84, 0.70), (0.85, 0.20, 0.18)), ((0.42, 0.55, 0.72), (0.95, 0.70, 0.15))))]
+        n = 0
+        for x, turn in ((14.2, -90), (-14.2, 90), (39, 90), (-39, -90), (64.5, -90), (-64.5, 90), (90, 90), (-90, -90)):
+            for y in [-46, -34, -22, *range(4, 34, 12), *range(52, 82, 12), *range(100, 125, 12)]:
+                n += 1
+                if abs(x) < 20 and y in (4, 28, 52):
+                    copy(shops[n % 3], (x, y, 0), turn)
+                elif not (abs(x) < 20 and y > 99):
+                    copy(kinds[(n * 3 + rng.randrange(3)) % 7], (x, y + rng.uniform(-0.6, 0.6), 0), turn)
+        q = Parts()
+        round_tree(K, q, 0, 0, 1.0, rng)
+        tree = q.build("SkyTree", (0, 0, -60))
+        q = Parts()
+        pine(K, q, 0, 0, 1.0)
+        fir = q.build("SkyPine", (0, 0, -60))
+        for x in (7.9, -7.9, 26, -26, 47, -47, 77, -77):
+            for y in range(-50, 124, 12):
+                if min(abs(y - c) for c in (-8, 40, 88)) > 6.5:
+                    copy(tree, (x + rng.uniform(-0.3, 0.3) * (abs(x) > 8), y + 6 if abs(x) > 8 else y - 2 if min(abs(y - 2 - c) for c in (-8, 40, 88)) > 6.5 else y, 0), rng.uniform(0, 360), rng.uniform(0.7, 0.95) if abs(x) < 8 else rng.uniform(0.9, 1.4))
+        for _ in range(230):
+            y = rng.uniform(-60, 230)
+            x = rng.uniform(-170, 170) if y > 152 else rng.choice((-1, 1)) * rng.uniform(102, 170)
+            copy(fir, (x, y, 0), rng.uniform(0, 360), rng.uniform(1.7, 3.2))
+        lamp = lamp_post(K, "SkyLamp", (0, 0, -60), "Lamp")
+        for y in range(-44, 120, 16):
+            for s in (-1, 1):
+                if min(abs(y + 4 * s - c) for c in (-8, 40, 88)) > 6:
+                    copy(lamp or bpy.data.objects["SkyLamp"], (s * 5.9, y + 4 * s, 0.1), 0)
+        # the clock tower on the square
+        stone, trim, p = K.flat((0.58, 0.55, 0.56), 0.9, "brick", 0.8), K.flat((0.74, 0.71, 0.68), 0.8), Parts()
+        p.box((0, 128, 11), (8, 8, 22), stone).box((0, 128, 0.8), (9.4, 9.4, 1.6), trim).box((0, 128, 22.3), (9.4, 9.4, 0.7), trim).box((0, 128, 14.5), (8.5, 8.5, 0.5), trim)
+        for sx in (-1, 1):
+            for sy in (-1, 1):
+                p.box((sx * 3.4, 128 + sy * 3.4, 25.2), (1.3, 1.3, 5.6), stone)
+        p.box((0, 128, 28.1), (9.4, 9.4, 0.7), trim).cyl((0, 128, 32), 7.0, 7.2, K.flat((0.42, 0.18, 0.20), 0.8), (0, 0, 45), r2=0.08, seg=4)
+        self._clock(p, (0, 123.9, 18.4), 2.7)
+        p.build("SkyTower")
+        self._bell_mesh("SkyBell", 2.1).location = (0, 128, 27.6)
+        # traffic: [object, lane x or None, street y or None, direction, speed, start]
+        paints = ((0.85, 0.15, 0.15), (0.15, 0.35, 0.85), (0.95, 0.75, 0.15), (0.2, 0.6, 0.35), (0.92, 0.92, 0.94), (0.55, 0.25, 0.65), (0.95, 0.50, 0.15))
+        models = [car(K, f"SkyCar{i}", (0, 0, -60), 0, c, "Parked") for i, c in enumerate(paints)] + [self._bus("SkyBus")]
+        self.traffic = []
+        for lane, way in ((2.4, 1), (-2.4, -1)):  # they drive on the right
+            at = -58.0 + (4 if way > 0 else 0)
+            while at < 112:
+                i = 7 if len(self.traffic) in (3, 15) else rng.randrange(7)
+                self.traffic.append((copy(models[i], (0, 0, 0), 180 if way > 0 else 0), lane, None, way, 4.2 if way > 0 else 5.0, at))
+                at += rng.uniform(7.5, 11.5) + (4 if i == 7 else 0)
+        for x in (52, -52):
+            for k in range(5):
+                self.traffic.append((copy(models[rng.randrange(7)], (0, 0, 0), 180 if k % 2 else 0), x + (1.6 if k % 2 else -1.6), None, 1 if k % 2 else -1, 5.0, -50 + k * 34 + rng.uniform(-6, 6)))
+        self.places["skyview"] = Place((0, 0, 0), 0, 9, 0, 0, [
+            ((-3.2, -62, 29), (-1.6, -47, 25.5), (0.6, 34, -1.0), 27),
+            ((26, -30, 21), (19, -20, 19), (-5, 46, 0), 27),
+            ((-1.2, -36, 11.5), (0.2, -20, 10.5), (0.4, 60, 6.5), 28)])
+
+    def live(self, t):
+        """Traffic and people of the town from above, t seconds in. Returns where the people are."""
+        for o, lane, _, way, speed, start in self.traffic:
+            o.location = (lane, -60 + (start + 60 + way * speed * t) % 178, 0.08)
+        out, r = [], random.Random(8)
+        for k in range(110):
+            s, way, speed = r.choice((-1, 1)), r.choice((-1, 1)), r.uniform(0.9, 1.6)
+            x = s * (r.uniform(6.6, 7.3) if k % 5 else r.uniform(9, 11))
+            out.append((x, -50 + (r.uniform(0, 150) + way * speed * t) % 150, 0.1, 180 if way > 0 else 0))
+        return out
+
+    def _corner_shop(self, name, wall, awning):
+        K, p = self.K, Parts()
+        white, cloth = K.flat((0.95, 0.95, 0.93)), K.flat(awning)
+        p.box((0, 0, 2.6), (9, 7, 5.2), K.flat(wall, 0.85, "brick", 1.6)).box((0, 0, 5.3), (9.5, 7.5, 0.35), K.flat((0.60, 0.61, 0.65), 0.9)).box((2.4, 1.4, 6.0), (1.6, 1.4, 1.2), K.flat((0.6, 0.62, 0.66)))
+        p.box((-1.2, -3.5, 1.7), (5.2, 0.16, 2.3), K.glow("Window", (0.55, 0.66, 0.78), 0.5)).box((3.0, -3.5, 1.4), (1.4, 0.16, 2.6), cloth)
+        for i in range(9):
+            p.box((-4.0 + i, -4.3, 3.25), (1.0, 1.9, 0.12), cloth if i % 2 else white, (24, 0, 0))
+        p.box((0, -3.6, 4.5), (4.6, 0.2, 0.8), cloth)
+        return p.build(name, (0, 0, -60))
+
+    def _bus(self, name):
+        K, p = self.K, Parts()
+        y, black, glass = K.flat((0.98, 0.72, 0.08), 0.35), K.flat((0.06, 0.06, 0.07), 0.6), K.flat((0.16, 0.2, 0.26), 0.1)
+        p.box((0, 0.6, 1.75), (2.4, 8.0, 2.5), y, bevel=0.15).box((0, -4.1, 1.15), (2.2, 1.7, 1.2), y, bevel=0.12).box((0, 0.6, 3.02), (2.1, 7.6, 0.12), K.flat((0.95, 0.95, 0.93)))
+        p.box((0, -3.44, 2.2), (2.0, 0.1, 0.9), glass)
+        for s in (-1, 1):
+            p.box((s * 1.2, 0.6, 1.2), (0.06, 7.9, 0.14), black)
+            for k in range(6):
+                p.box((s * 1.2, -2.5 + k * 1.2, 2.2), (0.06, 0.9, 0.75), glass)
+            for q in (-3.6, 3.0):
+                p.cyl((s * 1.05, q, 0.5), 0.5, 0.35, black, (0, 90, 0))
+        return p.build(name, (0, 0, -60))
+
     def _woods(self):
         K, r = self.K, random.Random(5)
         p = Parts()
@@ -631,6 +747,8 @@ class World(Gods):
         self.sun.data.color, self.sun.data.energy, self.sun.hide_render = sun_col, sun_power, False
         if place == "woods" and time == "fog":
             density *= 0.7
+        elif place == "skyview":  # seen from far away
+            density *= 0.35
         self.K.set_fog(fog, 0 if indoor else density)
         lit = time in DARK
         if "Window" in self.K.mats:

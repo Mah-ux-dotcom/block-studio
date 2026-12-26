@@ -20,6 +20,11 @@ and looked at; one was made into a complete silent draft video with its cover. T
 behind a stand-in for Ollama's web address; **Ollama itself, Windows and a real graphics card were not tested**. Stories from such
 a small model are first drafts and often need editing.
 
+"In this town…" stories: a new place (the whole town from above, with moving traffic and people), strangers for the opening, a
+story shape for the AI writer and faster cuts. Checked with unit tests and rendered pictures of every scene of one story. The
+shape was tried once with a real Llama 3.2 3B: it kept the order (rule, strangers, storyteller, clues, twist), but the twist made
+little sense, so expect to rewrite the ending or use a bigger model.
+
 ## Story videos, 2026-12-25
 
 New page `/story` (see STORY_VIDEOS.md) with the actions `story.render` and `story.assemble`. Run from the page in a

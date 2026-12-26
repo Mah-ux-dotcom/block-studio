@@ -17,6 +17,13 @@ Open BlockTales and click **★ Video maker**.
 6. **AI story writer (optional).** Install [Ollama](https://ollama.com/download) and run `ollama pull llama3.2` once. It runs on your
    computer and is free. Without it, use one of the ready-made stories or write your own.
 
+## The "In this town…" pattern
+Stories that open with *In this town,* and a strange rule get this treatment by themselves:
+the whole town from above with traffic and people, then a different stranger in each picture until the storyteller says "I'm …".
+**How it is told** asks the AI writer for that shape: rule, two examples, the storyteller, three small clues, trouble, the twist,
+the clues again with their real meaning, one last line. *The Bell That Hears Lies* is a ready-made example.
+**How fast the pictures change** is set to fast cuts: about one new picture every 1.6 seconds in that story.
+
 ## Making a video
 1. **Your idea.** One sentence, the kind of story and the length. The AI writes a first draft: read it and change what you do not like.
    Or pick a ready-made story, which comes with its scenes already set.

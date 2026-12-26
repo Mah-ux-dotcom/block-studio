@@ -4,7 +4,7 @@ import { PageShell, card, fileUrl, input, label, primary } from "@/components/ui
 import { CastShelf, PostStep, StoryIdea, Tips, forgetCharacter, saveCharacter } from "@/components/StoryMaker";
 import { withHook } from "@/lib/story/storyWriter";
 import { coverLine } from "@/lib/story/storyPost";
-import { EFFECTS, WINGS, effectsFor, ACTIONS, AGES, EXTRAS, HAIR, MAX_CAST, MAX_LINES, MOODS, PLACES, PROPS, TIMES, baseName, cleanStory, findCast, guessSeconds, newCharacter, planStory, type Story, type StoryCharacter, type StoryLine, type StoryPet } from "@/lib/story/storyPlan";
+import { EFFECTS, WINGS, effectsFor, ACTIONS, AGES, EXTRAS, HAIR, MAX_CAST, MAX_LINES, MOODS, PACES, PLACES, PROPS, TIMES, baseName, cleanStory, findCast, guessSeconds, newCharacter, planStory, type Story, type StoryCharacter, type StoryLine, type StoryPet } from "@/lib/story/storyPlan";
 
 const EXAMPLE=`My brother Sam was my best friend.
 Every day we played in the park with our puppy, Biscuit.
@@ -34,7 +34,7 @@ export default function StoryPage(){
  const [text,setText]=useState(""),[cast,setCast]=useState<StoryCharacter[]>([]),[pet,setPet]=useState<StoryPet|null>(null);
  const [edits,setEdits]=useState<Record<string,Partial<StoryLine>>>({}),[ownCast,setOwnCast]=useState(false);
  const [quality,setQuality]=useState("standard"),[aspect,setAspect]=useState("vertical"),[voice,setVoice]=useState("lively"),[captions,setCaptions]=useState(false),[music,setMusic]=useState(false),[fixed,setFixed]=useState<StoryLine[]|null>(null),[narrator,setNarrator]=useState<string|undefined>();
- const [silent,setSilent]=useState(false),[title,setTitle]=useState(""),[coverTitle,setCoverTitle]=useState(true),[coverAt,setCoverAt]=useState(""),[hooks,setHooks]=useState<string[]>([]),[saved,setSaved]=useState<StoryCharacter[]>([]);
+ const [silent,setSilent]=useState(false),[title,setTitle]=useState(""),[coverTitle,setCoverTitle]=useState(true),[coverAt,setCoverAt]=useState(""),[pace,setPace]=useState<keyof typeof PACES>("fast"),[hooks,setHooks]=useState<string[]>([]),[saved,setSaved]=useState<StoryCharacter[]>([]);
  const [ready,setReady]=useState<{voices:Record<string,string>;problems:string[]}|null>(null),[message,setMessage]=useState(""),[busy,setBusy]=useState(false);
  const [job,setJob]=useState<Job|null>(null),[pictures,setPictures]=useState<{files:string[];of:string}|null>(null);const jobKind=useRef<{stills:boolean;of:string}>({stills:false,of:""});
 
@@ -67,7 +67,7 @@ export default function StoryPage(){
   try{
    const steps:{action:string;title:string;params:Record<string,unknown>}[]=[];
    if(!stills&&voice&&!silent)steps.push({action:"tts.lines",title:"Record the narrator",params:{lines:story.lines.map(l=>({speaker:"Narrator",text:l.text})),...(voice==="piper"?{lengthScale:0.95}:{lively:voice})}},{action:"audio.assemble",title:"Put the narration together",params:{gapSeconds:voice==="piper"?0.35:0.2}});
-   steps.push({action:"story.render",title:stills?"Render a picture of every line":"Render the story",params:{story,aspect,stills,music}});
+   steps.push({action:"story.render",title:stills?"Render a picture of every line":"Render the story",params:{story:{...story,pace},aspect,stills,music}});
    if(!stills)steps.push({action:"story.assemble",title:"Finish the video and its cover",params:{captions,silent,cover:{line:story.lines[Number(coverAt)]&&coverAt!==""?Number(coverAt):coverLine(story),title:coverTitle?title:""}}});
    const post=async(url:string,body:unknown)=>{const r=await fetch(url,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)});const d=await r.json();if(!r.ok)throw new Error(d.error);return d;};
    const d=await post("/api/jobs/direct",{mode:"roblox",quality,summary:(stills?"Story pictures: ":"Story video: ")+story.lines[0].text.slice(0,80),prompt:text,steps});
@@ -135,6 +135,7 @@ export default function StoryPage(){
     <label className={label}>Shape<select value={aspect} onChange={e=>setAspect(e.target.value)} className={input}><option value="vertical">Vertical (TikTok, Shorts, Reels)</option><option value="wide">Wide (YouTube)</option></select></label></div>
    <label className={label+" mt-3"}>Narrator<select value={voice} onChange={e=>setVoice(e.target.value)} className={input}>{Object.entries(ready?.voices||{}).map(([k,v])=><option key={k} value={k}>{v}</option>)}<option value="">No voice</option></select></label>
    {ready&&!Object.keys(ready.voices).length&&<p className="mt-1 text-xs text-tungsten">For a voice, turn on Piper under <a className="underline" href="/?tab=integrations">Studios &amp; integrations</a> and set the lively narrator folder or a voice model. STORY_VIDEOS.md has the steps.</p>}
+   <label className={label+" mt-3"}>How fast the pictures change<select value={pace} onChange={e=>setPace(e.target.value as keyof typeof PACES)} className={input}>{Object.entries(PACES).map(([k,v])=><option key={k} value={k}>{v}</option>)}</select></label>
    <label className="mt-2 flex items-center gap-2 text-sm"><input type="checkbox" checked={captions} onChange={e=>setCaptions(e.target.checked)}/> Words on the video, one at a time</label>
    <label className="mt-2 flex items-center gap-2 text-sm"><input type="checkbox" checked={silent} onChange={e=>setSilent(e.target.checked)}/> No sound at all (to add your own voice and music later)</label>
    <label className={label+" mt-3"}>Scene for the cover picture<select value={story.lines[Number(coverAt)]?coverAt:""} onChange={e=>setCoverAt(e.target.value)} className={input}><option value="">Choose for me (scene {coverLine(story)+1})</option>{story.lines.map((l,i)=><option key={i} value={i}>{i+1}. {l.text.slice(0,70)}</option>)}</select></label>

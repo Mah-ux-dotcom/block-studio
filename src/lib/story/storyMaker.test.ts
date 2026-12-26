@@ -22,7 +22,7 @@ test("a storyteller who says their name is one person, not two",()=>{
 test("every ready-made story makes a valid storyboard with people in it",()=>{
  for(const st of STARTERS){const o=openStarter(st),s=cleanStory(JSON.parse(JSON.stringify(o)));
   assert.ok(Object.keys(st.scenes||{}).every(n=>Number(n)>=1&&Number(n)<=s.lines.length),st.id+" "+s.lines.length);assert.deepEqual(s.lines.map(l=>[l.who,l.fx]),o.lines.map(l=>[l.who,l.fx]),st.id+": nothing impossible in it");
-  assert.ok(s.lines.length>=12&&s.cast.length>=1&&s.cast.length<=6,st.id+" "+s.cast.map(c=>c.name));assert.ok(!s.cast.some(c=>c.name==="Me"&&/my name is/i.test(st.text)),st.id);
+  assert.ok(s.lines.length>=12&&s.cast.length>=1&&s.cast.filter(c=>!c.name.startsWith("Townsperson")).length<=7&&s.cast.length<=12,st.id+" "+s.cast.map(c=>c.name));assert.ok(!s.cast.some(c=>c.name==="Me"&&/my name is/i.test(st.text)),st.id);
   assert.ok(s.lines.filter(l=>l.who.length||l.pet).length>=s.lines.length*0.6,st.id);}
  assert.equal(cleanStory({cast:PRESETS,lines:[{text:"x"}]}).cast.length,PRESETS.length);
 });
@@ -32,6 +32,14 @@ test("gods, effects and the storyteller survive the check; impossible effects do
  assert.deepEqual([s.cast[0].age,s.cast[0].wings,s.cast[0].cruel,s.cast[0].cape,s.cast[0].eyes],["giant",6,true,"#112233",undefined]);
  assert.deepEqual(s.lines[0].fx,["souls","crack"]);assert.deepEqual(s.lines[1].fx,["embers"]);assert.equal(s.lines[1].host,"Wren");assert.equal(s.lines[0].crowd,"kneel");assert.equal(s.narrator,"Wren");
  assert.ok(!effectsFor({place:"town",who:[]}).includes("three"));
+});
+test("a story that opens with a town's rule shows the whole town, then strangers, then its storyteller",()=>{
+ const text="In this town, nobody can whistle.\nYou just can't.\nEverybody has tried.\nA boy tried at school.\nI'm Milo, and I'm ten.\nMy sister Nora laughed.\nIn this town, people whistle now.";
+ const s=cleanStory({...planStory(text),pace:"fast"});
+ assert.deepEqual([s.lines[0].place,s.lines[0].action,s.lines[0].who],["skyview","place",[]]);assert.equal(s.lines[1].who.length,1);assert.equal(s.lines[2].who.length,3);assert.deepEqual(s.lines[3].who,["Boy"]);
+ assert.equal(s.narrator,"Milo");assert.deepEqual(s.lines[4].who,["Milo"]);assert.equal(s.lines[6].place,"skyview");assert.equal(s.pace,"fast");
+ assert.ok(!planStory("I'm Milo.\nI ran home.").cast.some(c=>/Townsperson/.test(c.name)));assert.equal(findCast("I'm Sorry, Mom.").cast.some(c=>c.name==="Sorry"),false);
+ assert.match(writerPrompt("x","mystery","medium",[],"town"),/In this town,/);assert.doesNotMatch(writerPrompt("x","mystery","medium",[]),/In this town,/);
 });
 test("the AI's answer is cleaned, and a useless one is refused",()=>{
  const raw='Sure! {"title":"**The Bell**","hooks":["Nobody ever rang it.","1. It rang at night."],"lines":["1. The bell rang.","Kofi ran. Lena screamed.","The bell rang.",{"text":"They hid 😀 in the woods."},"It stopped."]} bye';

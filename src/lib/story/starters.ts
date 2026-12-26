@@ -8,6 +8,44 @@ export interface Starter { id: string; title: string; genre: Genre; text: string
  /** by line number, from 1: what the words alone cannot tell */
  scenes?: Record<number, Partial<StoryLine>> }
 export const STARTERS: Starter[] = [
+ { id: "bell", title: "The Bell That Hears Lies", genre: "mystery", text: `In this town, a bell rings every time somebody lies.
+You can't trick it.
+You can't hide from it.
+One lie, and everybody knows.
+Last week, a boy said he did his homework.
+The bell rang.
+A shopkeeper said the bread was fresh.
+The bell rang again.
+I'm Milo, and I'm ten.
+My mom has never told a lie.
+Every night she says, "Dad is coming home soon."
+And the bell stays quiet.
+So I believed her.
+I waited at the door in the rain.
+I waited at the door in the snow.
+I saved him a seat at every dinner.
+Three years went by.
+Then a kid at school said, "Your dad is never coming back!"
+And the bell rang so loud that the windows shook.
+That night, I climbed the tower.
+I wanted to know who rings the bell.
+A man was holding the rope.
+"Dad?"
+He said, "Somebody has to stay up here and listen."
+"If I leave, the bell stops forever."
+Then I understood.
+My mom did lie, every single night.
+He heard her every time.
+And he could never ring it.
+So I cut the rope.
+In the morning, Mom opened the door.
+In this town, people can lie again.
+But my mom doesn't have to.`,
+  cast: { Milo: { hair: "curly", top: "#e0492f", skin: "#e3b088", hairColour: "#4d2a14" }, Mom: { hair: "long", top: "#e86aa6", skin: "#e3b088", hairColour: "#4d2a14" }, Dad: { hair: "short", top: "#2f6fdb", bottom: "#3a3d47", extra: "glasses", skin: "#e3b088", hairColour: "#4d2a14" }, Rook: { age: "teen", hair: "spiky", top: "#e8b71a" }, Teacher: { age: "adult", hair: "bob", top: "#8e4fd0", extra: "glasses" } },
+  scenes: { 2: { mood: "grin" }, 3: { action: "scared", mood: "worried" }, 4: { action: "point", mood: "shock" }, 5: { who: ["Boy", "Teacher"], say: "Boy", mood: "grin", action: "talk" }, 6: { place: "belfry", who: [], action: "place", sound: "bell" }, 7: { place: "bakery", action: "hold", prop: "bread", mood: "grin" }, 8: { place: "tower", who: [], action: "place", view: 1, sound: "bell" },
+   9: { place: "home", action: "wave", mood: "smile" }, 10: { place: "kitchen", who: ["Milo", "Mom"], action: "hug", mood: "peace" }, 11: { place: "bedroom", who: ["Mom", "Milo"], time: "night", action: "talk", say: "Mom", mood: "smile" }, 12: { place: "tower", who: [], time: "night", action: "place" }, 13: { place: "bedroom", who: ["Milo"], time: "night", action: "look_up", mood: "smile" }, 14: { mood: "worried", framing: "wide" }, 15: { mood: "sad", action: "sad", framing: "medium" }, 16: { place: "kitchen", time: "night", who: ["Milo", "Mom"], action: "stand", mood: "sad" }, 17: { place: "skyview", who: [], time: "sunset", action: "place", view: 2 },
+   18: { place: "hallway", time: "day", who: ["Rook", "Milo"], action: "laugh", say: "Rook", mood: "laugh" }, 19: { place: "belfry", who: [], time: "storm", action: "place", view: 1, sound: "bell:2" }, 20: { place: "tower", who: ["Milo"], action: "run", mood: "worried" }, 21: { place: "belfry", who: ["Milo"], action: "look_up", mood: "worried" }, 22: { place: "belfry", who: ["Dad"], action: "ring", mood: "sad" }, 23: { place: "belfry", who: ["Milo"], action: "stand", mood: "shock", framing: "close", say: "Milo" }, 24: { place: "belfry", who: ["Dad", "Milo"], action: "talk", say: "Dad", mood: "sad" }, 25: { place: "belfry", who: ["Dad"], action: "talk", say: "Dad", mood: "sad", framing: "close" },
+   26: { place: "belfry", who: ["Milo"], mood: "shock", framing: "close" }, 27: { place: "bedroom", who: ["Mom"], time: "night", action: "cry", mood: "cry", memory: true, say: "none" }, 28: { place: "belfry", who: ["Dad"], time: "night", action: "sad", mood: "sad", memory: true, framing: "close" }, 29: { place: "belfry", who: ["Dad"], action: "cry", mood: "cry", framing: "side" }, 30: { place: "belfry", who: ["Milo"], action: "cut", prop: "scissors", mood: "angry", framing: "medium" }, 31: { place: "home", who: ["Mom", "Dad"], action: "hug", mood: "peace" }, 32: { place: "skyview", action: "place", view: 1 }, 33: { place: "home", who: ["Dad", "Milo", "Mom"], action: "stand", mood: "grin", framing: "medium" } } },
  { id: "knock", title: "The Third Knock", genre: "scary", text: `Our house has one rule: never open the door on the third knock.
 My name is Theo, and I broke that rule.
 That night, there was a storm.
@@ -132,7 +170,7 @@ export const PRESETS: Preset[] = [
 
 /** One short piece of advice list per step. */
 export const TIPS = {
- idea: ["Start with something that makes no sense yet, like a rule, a secret or a warning. People stay to find out why.", "Read your first line out loud. If you could stop there without wondering anything, change it.", "Take a normal day and break one thing in it: a bell that rings by itself, a phone call from yourself.", "End on a short line that changes how the start feels."],
+ idea: ["Open with 'In this town…' and one strange rule. Show it happening to two strangers before you say who you are.", "Hide three small clues in the normal part. At the twist, go back to each of them.", "Start with something that makes no sense yet, like a rule, a secret or a warning. People stay to find out why.", "Read your first line out loud. If you could stop there without wondering anything, change it.", "Take a normal day and break one thing in it: a bell that rings by itself, a phone call from yourself.", "End on a short line that changes how the start feels."],
  cast: ["Two or three characters are enough for a one-minute video.", "Give each one a colour nobody else wears, so they are easy to tell apart on a phone.", "Save the ones people like and bring them back: a series is easier to follow than one-off videos."],
  scenes: ["Change the place or the weather when the feeling changes.", "Use a shocked or crying face only when it matters, so it hits harder.", "Look at every preview picture and ask: does it show what the sentence says?"],
  post: ["Watch the first three seconds on your phone with the sound off. Would you keep watching?", "Do not give away the ending in the caption.", "Post on a steady rhythm and look at where people stop watching. That line is the one to fix next time."],

@@ -100,5 +100,17 @@ class StoryLogic(unittest.TestCase):
             self.assertEqual(set(re.findall(r"(\w+): \"", body)), set(known), name)
 
 
+class Pace(unittest.TestCase):
+    def test_fast_stories_change_the_picture_sooner_and_the_town_flight_stays_whole(self):
+        base = {"text": "x", "who": ["A"], "action": "stand", "place": "park"}
+        story = G.clean({"cast": [{"name": "A"}], "pace": "fast", "lines": [{"text": "In this town", "place": "skyview"}, base, base]})
+        cues = [{"start": 0.3, "end": 3.4}, {"start": 3.7, "end": 6.7}, {"start": 7.0, "end": 8.0}]
+        calm, fast = (G.plan_shots(story["lines"], cues, max_shot=G.PACES[p]) for p in ("calm", "fast"))
+        self.assertEqual(story["pace"], "fast")
+        self.assertGreater(len(fast), len(calm))
+        self.assertEqual([s["line"] for s in fast].count(0), 1)
+        self.assertEqual(G.clean({"cast": [], "lines": [{"text": "x"}]})["pace"], "calm")
+
+
 if __name__ == "__main__":
     unittest.main()

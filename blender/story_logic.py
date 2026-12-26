@@ -5,7 +5,7 @@ This turns lines plus their voice timing into camera shots, and picks the framin
 """
 from __future__ import annotations
 
-PLACES = ("town", "home", "woods", "bedroom", "living_room", "kitchen", "classroom", "hallway", "park", "shop", "cafe", "office", "rooftop", "tower", "belfry", "wall", "portraits", "lab", "ward", "radio", "temple", "heavens", "bakery", "cellar", "ashes")
+PLACES = ("skyview", "town", "home", "woods", "bedroom", "living_room", "kitchen", "classroom", "hallway", "park", "shop", "cafe", "office", "rooftop", "tower", "belfry", "wall", "portraits", "lab", "ward", "radio", "temple", "heavens", "bakery", "cellar", "ashes")
 INDOOR = ("bakery", "cellar", "portraits", "lab", "ward", "radio", "bedroom", "living_room", "kitchen", "classroom", "hallway", "shop", "cafe", "office")
 TIMES = ("day", "sunset", "night", "storm", "snow", "fog", "eerie", "red", "ash")
 ACTIONS = ("place", "stand", "talk", "walk", "run", "wave", "cheer", "laugh", "sad", "cry", "scared", "angry", "point", "look_up", "hug", "sleep", "jump", "kneel", "hold", "zombie", "ring", "cut", "eat", "push", "give", "sit", "tie", "fall", "throw", "catch")
@@ -16,7 +16,8 @@ VARIANTS = ("zombie", "muddy", "headphones", "suit", "grey", "bitten", "hat", "b
 EFFECTS = ("souls", "return", "few", "burst", "embers", "fire", "halos", "three", "sunball", "caught", "crack", "dim")
 CROWDS = ("people", "kneel", "rise")  # "Leo:zombie" is Leo, turned
 
-MAX_SHOT = 3.4  # a longer line is cut into two framings, so the picture changes every few seconds
+PACES = {"calm": 3.4, "fast": 1.9}  # seconds before a line gets another picture
+MAX_SHOT = PACES["calm"]  # a longer line is cut into two framings, so the picture changes every few seconds
 TAIL = 2.6      # picture after the last word
 
 # framings that suit an action, best first; the planner avoids repeating the previous one
@@ -88,7 +89,7 @@ def clean(story):
         })
     if not lines:
         raise ValueError("The story has no lines.")
-    return {"cast": cast, "pet": story.get("pet") or None, "lines": lines, "narrator": story.get("narrator") or ("Me" if "Me" in known else None)}
+    return {"cast": cast, "pet": story.get("pet") or None, "lines": lines, "pace": story.get("pace") if story.get("pace") in PACES else "calm", "narrator": story.get("narrator") or ("Me" if "Me" in known else None)}
 
 
 def plan_shots(lines, cues, tail=TAIL, max_shot=MAX_SHOT):
@@ -109,8 +110,8 @@ def plan_shots(lines, cues, tail=TAIL, max_shot=MAX_SHOT):
         else:
             max_shot_here = max_shot
         parts = 1 if spoken <= max_shot_here else min(3, 1 + int(spoken // max_shot_here))
-        if line["action"] == "place":
-            parts = min(parts, 2)
+        if line["action"] == "place":  # the first look at a whole town is one long flight
+            parts = 1 if line["place"] == "skyview" and spoken < 4.5 else min(parts, 2)
         if line["action"] == "sleep" and line["place"] == "bedroom":  # one bed after the other
             parts = max(1, len(line["who"]))
         window = "three" in line.get("fx", ())  # the lights come on one by one in the window: no cut, and nobody in front of it

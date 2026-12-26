@@ -2,7 +2,7 @@
 import { useEffect, useState } from "react";
 import { card, fileUrl, input, label } from "@/components/ui";
 import { PRESETS, STARTERS, TIPS, openStarter } from "@/lib/story/starters";
-import { GENRES, LENGTHS, describe, type Genre, type Length, type Written } from "@/lib/story/storyWriter";
+import { GENRES, LENGTHS, SHAPES, describe, type Genre, type Length, type Shape, type Written } from "@/lib/story/storyWriter";
 import { postKit, postText } from "@/lib/story/storyPost";
 import type { Story, StoryCharacter } from "@/lib/story/storyPlan";
 
@@ -14,21 +14,22 @@ const send=async(url:string,method:string,body?:unknown)=>{const r=await fetch(u
 /** Step 1: one sentence becomes a story, or start from a ready-made one. */
 export function StoryIdea({cast,onStory}:{cast:StoryCharacter[];onStory:(text:string,title:string,hooks:string[],ready?:Story)=>boolean}){
  const [idea,setIdea]=useState(""),[genre,setGenre]=useState<Genre>("adventure"),[length,setLength]=useState<Length>("medium"),[ai,setAi]=useState<{available:boolean;running:boolean;models:string[]}|null>(null),[model,setModel]=useState("");
- const [busy,setBusy]=useState(false),[error,setError]=useState(""),[use,setUse]=useState<string[]>([]);
+ const [shape,setShape]=useState<Shape>("town"),[busy,setBusy]=useState(false),[error,setError]=useState(""),[use,setUse]=useState<string[]>([]);
  const look=()=>fetch("/api/story/write").then(r=>r.json()).then(d=>{setAi(d);setModel((m:string)=>d.models?.includes(m)?m:d.models?.[0]||"");}).catch(()=>setAi({available:false,running:false,models:[]}));
  useEffect(()=>{look();},[]);
  async function write(){
   setBusy(true);setError("");
-  try{const d=await send("/api/story/write","POST",{idea,genre,length,model,cast:cast.filter(c=>use.includes(c.name)).map(describe)}) as {story:Written};onStory(d.story.lines.join("\n"),d.story.title,d.story.hooks);}
+  try{const d=await send("/api/story/write","POST",{idea,genre,length,shape,model,cast:cast.filter(c=>use.includes(c.name)).map(describe)}) as {story:Written};onStory(d.story.lines.join("\n"),d.story.title,d.story.hooks);}
   catch(e){setError(e instanceof Error?e.message:String(e));look();}finally{setBusy(false);}
  }
  return <section className={card+" mt-7"}>
   <h2 className="text-lg font-semibold">1. Your idea</h2>
   <label className={label+" mt-2"}>Say it in one sentence. The AI on your computer writes the story, and you can change every word.
    <textarea value={idea} onChange={e=>setIdea(e.target.value)} rows={2} maxLength={1000} placeholder="A boy finds a phone that only gets calls from tomorrow" className={input+" text-base"}/></label>
-  <div className="mt-3 grid gap-3 sm:grid-cols-3">
+  <div className="mt-3 grid gap-3 sm:grid-cols-2">
    <label className={label}>Kind of story<select value={genre} onChange={e=>setGenre(e.target.value as Genre)} className={input}>{Object.entries(GENRES).map(([k,v])=><option key={k} value={k}>{v}</option>)}</select></label>
    <label className={label}>Length<select value={length} onChange={e=>setLength(e.target.value as Length)} className={input}>{Object.entries(LENGTHS).map(([k,v])=><option key={k} value={k}>{v.label}</option>)}</select></label>
+   <label className={label}>How it is told<select value={shape} onChange={e=>setShape(e.target.value as Shape)} className={input}>{Object.entries(SHAPES).map(([k,v])=><option key={k} value={k}>{v}</option>)}</select></label>
    {!!ai?.models.length&&<label className={label}>AI writer<select value={model} onChange={e=>setModel(e.target.value)} className={input}>{ai.models.map(m=><option key={m}>{m}</option>)}</select></label>}
   </div>
   {!!cast.length&&<div className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-mist-300"><span className="text-mist-500">Put in my characters:</span>{cast.map(c=><label key={c.name} className="flex items-center gap-1"><input type="checkbox" checked={use.includes(c.name)} onChange={e=>setUse(u=>e.target.checked?[...u,c.name].slice(-6):u.filter(n=>n!==c.name))}/>{c.name}</label>)}</div>}

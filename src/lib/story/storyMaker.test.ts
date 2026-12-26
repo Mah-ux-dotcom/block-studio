@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
-import { ACTIONS, EFFECTS, MOODS, PLACES, PROPS, TIMES, VARIANTS, cleanStory, effectsFor, findCast, planStory } from "./storyPlan";
+import { ACTIONS, EFFECTS, EXTRAS, OUTFITS, MOODS, PLACES, PROPS, TIMES, VARIANTS, cleanStory, effectsFor, findCast, planStory } from "./storyPlan";
 import { PRESETS, STARTERS, openStarter } from "./starters";
 import { coverLine, postKit, postText } from "./storyPost";
 import { describe, readWritten, withHook, writerPrompt } from "./storyWriter";
@@ -12,6 +12,17 @@ test("the page offers exactly what the renderer knows",()=>{
  const list=(n:string)=>[...new RegExp("^"+n+" = \\((.*)\\)","m").exec(py)![1].matchAll(/"([\w]+)"/g)].map(m=>m[1]).sort();
  for(const [n,set] of [["PLACES",PLACES],["TIMES",TIMES],["ACTIONS",ACTIONS],["MOODS",MOODS],["PROPS",PROPS],["EFFECTS",EFFECTS]] as const)assert.deepEqual(Object.keys(set).sort(),list(n),n);
  assert.deepEqual([...VARIANTS].sort(),list("VARIANTS"));
+ const worn=/^WORN = \{([\s\S]*?)\}/m.exec(fs.readFileSync("blender/story_hats.py","utf8"))![1];
+ assert.deepEqual(Object.keys(EXTRAS).filter(k=>k!=="none").sort(),[...worn.matchAll(/"(\w+)":/g)].map(m=>m[1]).sort());
+ assert.deepEqual(Object.keys(OUTFITS).sort(),[.../^OUTFITS = \((.*)\)/m.exec(fs.readFileSync("blender/story_crowd.py","utf8"))![1].matchAll(/"(\w+)"/g)].map(m=>m[1]).sort());
+ // everything that can be held says how, except what stands on the floor
+ const grip=/^GRIP = \{([\s\S]*?)^\}/m.exec(fs.readFileSync("blender/story_props.py","utf8"))![1];for(const k of Object.keys(PROPS))assert.ok(["chair","board"].includes(k)||grip.includes('"'+k+'"'),"no grip for "+k);
+});
+test("strangers differ from story to story, and stay the same in one",()=>{
+ const look=(t:string)=>JSON.stringify(findCast(t).cast.filter(c=>c.name.startsWith("Townsperson")).map(({name:_,...c})=>c));
+ const a="In this town, nobody sleeps.\nYou can't hide.\nI'm Milo.",b="In this town, every door is locked.\nYou can't hide.\nI'm Milo.";
+ assert.equal(look(a),look(a));assert.notEqual(look(a),look(b));
+ assert.equal(planStory("I'm Milo.\nI picked up the hammer.").lines[1].prop,"hammer");
 });
 test("a storyteller who says their name is one person, not two",()=>{
  const s=planStory('Our house has one rule.\nMy name is Theo, and I broke it.\nI ran to the door.\nMy sister Nora cried.\nI hugged her.');

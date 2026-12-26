@@ -7,10 +7,12 @@ export const PLACES = { skyview: "Whole town from above", town: "Street", home: 
 export const TIMES = { day: "Day", sunset: "Sunset", night: "Night", storm: "Storm", snow: "Snow", fog: "Fog", eerie: "Eerie green night", red: "Red sky", ash: "Falling ash" } as const;
 export const ACTIONS = { place: "Show the place", stand: "Stand", talk: "Talk", walk: "Walk", run: "Run", wave: "Wave", cheer: "Cheer", laugh: "Laugh", sad: "Look down, sad", cry: "Cry", scared: "Scared", angry: "Angry", point: "Point", look_up: "Look up", hug: "Hug", sleep: "Sleep", jump: "Jump", kneel: "Kneel", hold: "Hold something", zombie: "Zombie walk", ring: "Ring the bell", cut: "Cut the rope", eat: "Eat what they hold", give: "Hand it over", push: "Push it away", sit: "Sit at a desk", tie: "Straighten the tie", fall: "Fall from the sky", throw: "Throw", catch: "Catch" } as const;
 export const MOODS = { smile: "Smile", grin: "Big smile", look: "Calm", laugh: "Laughing", sleep: "Asleep", peace: "Peaceful", sad: "Sad", worried: "Worried", cry: "Crying", shock: "Shocked", angry: "Angry", zombie: "Zombie" } as const;
-export const PROPS = { ball: "Ball", gift: "Gift", letter: "Letter", phone: "Phone", book: "Book", cake: "Cake", key: "Key", photo: "Photo", spoon: "Spoon", scissors: "Scissors", jaw: "Zombie jaw", fingers: "Zombie fingers", test0: "Test: 0", testF: "Test: F", testFF: "Two tests: F", test91: "Test: 91", test100: "Test: 100", note: "Note: Ask her for help", contract: "Contract", lunchbox: "Lunchbox", syringe: "Needle", cup: "Cup of water", vials: "Tray of medicine", sample: "Blood sample", walkie: "Radio", chair: "Chair", board: "Blackboard", raincloud: "Small rain cloud", light: "Ball of light", halo: "Halo", apron: "Apron", bread: "Bread", plate: "Plate" } as const;
+export const PROPS = { ball: "Ball", gift: "Gift", letter: "Letter", phone: "Phone", book: "Book", cake: "Cake", key: "Key", photo: "Photo", spoon: "Spoon", scissors: "Scissors", jaw: "Zombie jaw", fingers: "Zombie fingers", test0: "Test: 0", testF: "Test: F", testFF: "Two tests: F", test91: "Test: 91", test100: "Test: 100", note: "Note: Ask her for help", contract: "Contract", lunchbox: "Lunchbox", syringe: "Needle", cup: "Cup of water", vials: "Tray of medicine", sample: "Blood sample", walkie: "Radio", chair: "Chair", board: "Blackboard", raincloud: "Small rain cloud", light: "Ball of light", halo: "Halo", apron: "Apron", bread: "Bread", plate: "Plate", hammer: "Hammer", wrench: "Wrench", saw: "Saw", shovel: "Shovel", axe: "Axe", torch: "Flashlight", lantern: "Lantern", magnifier: "Magnifying glass", camera: "Camera", umbrella: "Umbrella", alarm: "Alarm clock", handbell: "Hand bell", pencil: "Pencil", broom: "Broom", guitar: "Guitar" } as const;
 export const HAIR = { short: "Short", curly: "Curly", spiky: "Spiky", long: "Long", ponytail: "Ponytail", bob: "Bob", bun: "Buns", afro: "Afro", buzz: "Buzz cut", bald: "Bald" } as const;
 export const AGES = { kid: "Kid", teen: "Teen", adult: "Adult", giant: "Giant" } as const;
-export const EXTRAS = { none: "Nothing", cap: "Cap", bow: "Bow", headphones: "Headphones", officer: "Police cap", moustache: "Moustache", glasses: "Glasses", goggles: "Goggles", helmet: "Helmet", clown: "Red nose", sun: "Sun crown" } as const;
+export const EXTRAS = { none: "Nothing", cap: "Cap", bow: "Bow", headphones: "Headphones", officer: "Police cap", moustache: "Moustache", glasses: "Glasses", beard: "Beard", goggles: "Goggles", helmet: "Army helmet", hardhat: "Builder's helmet", beanie: "Woolly hat", hat: "Hat", strawhat: "Straw hat", clown: "Red nose", sun: "Sun crown" } as const;
+/** Details on the shirt; the shirt and trouser colours stay as chosen. */
+export const OUTFITS = { plain: "Plain", stripes: "Stripes", hoodie: "Hoodie", jacket: "Open jacket", overalls: "Overalls", number: "Sports shirt", star: "Star shirt", shirt: "Shirt with collar", vest: "Vest and tie" } as const;
 /** Wings show the rank of an angel or god; every rank has its own kind of wing, and as many wings as its number. */
 export const WINGS = { 0: "No wings", 1: "Rank 1: cloud", 2: "Rank 2: butterfly", 3: "Rank 3: moons", 4: "Rank 4: ice", 5: "Rank 5: swords", 6: "Rank 6: feathers (cruel: dragon)" } as const;
 /** Effects for a scene. `in`: only works at that place; `people`: needs somebody in the picture. */
@@ -30,7 +32,7 @@ export const baseName = (n: string) => { const k = n.lastIndexOf(":"); return k 
 
 export type Place = keyof typeof PLACES; export type Time = keyof typeof TIMES; export type Action = keyof typeof ACTIONS;
 export type Mood = keyof typeof MOODS; export type Prop = keyof typeof PROPS;
-export interface StoryCharacter { name: string; age: keyof typeof AGES; skin: string; hair: keyof typeof HAIR; hairColour: string; top: string; bottom: string; extra: keyof typeof EXTRAS; /** wears a tie; is the framed picture in the principal's office */ tie?: boolean; portrait?: boolean;
+export interface StoryCharacter { name: string; age: keyof typeof AGES; skin: string; hair: keyof typeof HAIR; hairColour: string; top: string; bottom: string; extra: keyof typeof EXTRAS; outfit?: keyof typeof OUTFITS; sleeves?: "short"; /** wears a tie; is the framed picture in the principal's office */ tie?: boolean; portrait?: boolean;
  /** gods and angels */
  halo?: boolean; wings?: number; cruel?: boolean; cape?: string; eyes?: string }
 export interface StoryPet { name: string; fur: string; collar: string }
@@ -78,7 +80,7 @@ const BOTTOMS = ["#35507a", "#efe6d8", "#3a3d47", "#5b4a86", "#6b4a32"], HAIRS =
 
 const escapeRe = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 export function newCharacter(name: string, i: number, base: Partial<StoryCharacter> = {}): StoryCharacter {
- return { name, age: "kid", skin: SKINS[i % SKINS.length], hair: (["curly", "ponytail", "short", "long", "spiky", "bob"] as const)[i % 6], hairColour: HAIRS[i % HAIRS.length], top: TOPS[i % TOPS.length], bottom: BOTTOMS[i % BOTTOMS.length], extra: "none", ...base };
+ return { name, age: "kid", skin: SKINS[i % SKINS.length], hair: (["curly", "ponytail", "short", "long", "spiky", "bob"] as const)[i % 6], hairColour: HAIRS[i % HAIRS.length], top: TOPS[i % TOPS.length], bottom: BOTTOMS[i % BOTTOMS.length], extra: "none", outfit: (["hoodie", "stripes", "jacket", "star", "overalls", "shirt", "number", "vest", "plain"] as const)[i % 9], ...base };
 }
 
 /** "In this town, ...": stories that open with a rule everybody lives by. The lines before the storyteller comes in show strangers. */
@@ -142,7 +144,13 @@ export function findCast(text: string): { cast: StoryCharacter[]; pet: StoryPet 
  const more = (name: string, base: Partial<StoryCharacter>) => { if (cast.length < MAX_CAST && !cast.some(c => c.name === name)) cast.push(newCharacter(name, cast.length + 2, base)); };
  if (opening.length) {
   let said = opening.join("\n"); for (const [re, name, base] of EXTRA_PEOPLE) if (re.test(said)) { more(name, base); said = said.replace(new RegExp(re.source, "gi"), " "); }
-  STRANGERS.forEach((n, i) => more(n, { age: i === 1 ? "kid" : "adult", hair: (["bob", "curly", "buzz"] as const)[i], extra: (["none", "cap", "glasses"] as const)[i] }));
+  // other people in every story, but always the same ones for the same story
+  let luck = 7; for (const ch of text) luck = (luck * 31 + ch.charCodeAt(0)) >>> 0;
+  const deal = <T,>(cards: readonly T[]) => { luck = (Math.imul(luck, 1664525) + 1013904223) >>> 0; return cards[(luck >>> 8) % cards.length]; };
+  STRANGERS.forEach((n, i) => {
+   const [hairs, extras] = ([[["bob", "long", "ponytail", "bun"], ["none", "strawhat", "glasses", "bow"]], [["curly", "spiky", "short", "afro"], ["cap", "headphones", "beanie", "none"]], [["buzz", "short", "bald", "afro"], ["beard", "hat", "moustache", "glasses"]]] as const)[i];
+   more(n, { age: i === 1 ? "kid" : "adult", hair: deal<StoryCharacter["hair"]>(hairs), extra: deal<StoryCharacter["extra"]>(extras), skin: deal(SKINS), hairColour: deal(HAIRS), top: TOPS[(luck + i * 3) % TOPS.length], bottom: deal(BOTTOMS), outfit: deal(Object.keys(OUTFITS) as (keyof typeof OUTFITS)[]) });
+  });
  }
  return { cast, pet };
 }
@@ -175,8 +183,10 @@ const MOOD_RULES: [RegExp, Mood][] = [
  [/\b(sad|died|missed|miss|sorry|lonely|goodbye|broke(?:n)?|hurt|gone)\b/i, "sad"], [/\b(angry|mad|furious|hate)\b/i, "angry"], [/\b(laugh|funny|joke)/i, "laugh"], [/\b(won|best day|amazing|surprise|birthday|excited|yay|love[ds]?)\b/i, "grin"], [/\b(happy|smil(?:e|ed|ing)|friends?|home|safe|together|proud|thank)\b/i, "smile"],
 ];
 const ZOMBIE = /\b(zombies?|undead|horde|groan(?:s|ed|ing)?|moan(?:s|ed|ing)?)\b/i;
-const PROP_RULES: [RegExp, Prop][] = [[/\b(gift|present)\b/i, "gift"], [/\b(letter|note|envelope)\b/i, "letter"], [/\b(phone|text message)\b/i, "phone"], [/\b(book|diary|notebook)\b/i, "book"], [/\b(cake|cupcake)\b/i, "cake"], [/\bkeys?\b/i, "key"], [/\b(photo|photograph|picture)\b/i, "photo"], [/\bball\b/i, "ball"]];
+const PROP_RULES: [RegExp, Prop][] = [[/\b(gift|present)\b/i, "gift"], [/\b(letter|note|envelope)\b/i, "letter"], [/\b(phone|text message)\b/i, "phone"], [/\b(book|diary|notebook)\b/i, "book"], [/\b(cake|cupcake)\b/i, "cake"], [/\bkeys?\b/i, "key"], [/\b(photo|photograph|picture)\b/i, "photo"], [/\bball\b/i, "ball"], [/\bhammer\b/i, "hammer"], [/\b(wrench|spanner)\b/i, "wrench"], [/\bhandsaw\b/i, "saw"], [/\b(shovel|spade)\b/i, "shovel"], [/\baxe?\b/i, "axe"], [/\b(flashlight|torch)\b/i, "torch"], [/\blantern\b/i, "lantern"], [/\bmagnifying glass\b/i, "magnifier"], [/\bcamera\b/i, "camera"], [/\bumbrella\b/i, "umbrella"], [/\balarm clock\b/i, "alarm"], [/\b(?:hand|little|small) ?bell\b/i, "handbell"], [/\bpencil\b/i, "pencil"], [/\bbroom\b/i, "broom"], [/\bguitar\b/i, "guitar"], [/\bscissors\b/i, "scissors"], [/\blunch ?box\b/i, "lunchbox"], [/\b(mug|cup)\b/i, "cup"]];
 const GLOW = /\b(magic(?:al)?|glow(?:s|ed|ing)?|angel|ghost|shining|shone|miracle|golden light|wish(?:es)?)\b/i;
+/** The street fills with people. */
+const CROWD = /\b(crowd(?:s|ed)?|every(?:one|body)|the (?:whole|entire) (?:town|city|street)|townspeople|hundreds of people)\b/i;
 const MEMORY = /\b(years ago|used to|i remember|remembered when|when (?:i|he|she|we) (?:was|were) (?:little|young|a kid|kids))\b/i;
 
 const RAN = "(?:ran|run|runs|chas(?:e|es|ed)|rush(?:es|ed)|rac(?:es|ed)|sprint(?:s|ed)|bolt(?:s|ed)|dash(?:es|ed))";
@@ -246,7 +256,7 @@ export function planStory(text: string, known?: { cast: StoryCharacter[]; pet: S
    const turned = (who.length ? who : cast.map(c => c.name)).filter(n => !isMe(n)).slice(0, 3).map(n => n + ":zombie");
    return { text: s, who: turned, pet: petHere, place, time: time === "day" ? "sunset" : time, action: turned.length ? "zombie" : "place", mood: "zombie", prop: null, glow: false, memory: false, crowd: true, sound: "groan:2" };
   }
-  return { text: s, who: who.slice(0, 3), pet: petHere, place, time, action, mood, prop: prop && who.length ? prop : null, glow: GLOW.test(s), memory: MEMORY.test(s), ...(behind.length ? { behind } : {}) };
+  return { text: s, who: who.slice(0, 3), pet: petHere, place, time, action, mood, prop: prop && who.length ? prop : null, glow: GLOW.test(s), memory: MEMORY.test(s), ...(behind.length ? { behind } : {}), ...(place === "town" && !behind.length && action !== "run" && CROWD.test(s) ? { crowd: "people" as const } : {}) };
  }).map(openingLine);
  return { cast, pet, lines: lines.slice(0, MAX_LINES), ...(self && cast.some(c => c.name === self) ? { narrator: self } : {}) };
 }
@@ -258,7 +268,7 @@ export function cleanStory(raw: unknown): Story {
  const colour = (v: unknown, f: string) => typeof v === "string" && /^#[0-9a-f]{6}$/i.test(v) ? v : f;
  const cast = (Array.isArray(o.cast) ? o.cast : []).slice(0, MAX_CAST).map((c: Record<string, unknown>, i) => {
   const d = newCharacter(String(c?.name ?? "").trim().slice(0, 30), i);
-  return { name: d.name, age: pick(AGES, c?.age, "kid"), hair: pick(HAIR, c?.hair, d.hair), extra: pick(EXTRAS, c?.extra, "none"), skin: colour(c?.skin, d.skin), hairColour: colour(c?.hairColour, d.hairColour), top: colour(c?.top, d.top), bottom: colour(c?.bottom, d.bottom), ...(c?.tie === true ? { tie: true } : {}), ...(c?.portrait === true ? { portrait: true } : {}),
+  return { name: d.name, age: pick(AGES, c?.age, "kid"), hair: pick(HAIR, c?.hair, d.hair), extra: pick(EXTRAS, c?.extra, "none"), outfit: pick(OUTFITS, c?.outfit, "plain"), ...(c?.sleeves === "short" ? { sleeves: "short" } : {}), skin: colour(c?.skin, d.skin), hairColour: colour(c?.hairColour, d.hairColour), top: colour(c?.top, d.top), bottom: colour(c?.bottom, d.bottom), ...(c?.tie === true ? { tie: true } : {}), ...(c?.portrait === true ? { portrait: true } : {}),
    ...(c?.halo === true ? { halo: true } : {}), ...(Number.isInteger(c?.wings) && (c.wings as number) > 0 ? { wings: Math.min(6, c.wings as number) } : {}), ...(c?.cruel === true ? { cruel: true } : {}), ...(colour(c?.cape, "") ? { cape: c.cape as string } : {}), ...(colour(c?.eyes, "") ? { eyes: c.eyes as string } : {}) } as StoryCharacter;
  });
  if (cast.some(c => !c.name)) throw new Error("Every character needs a name.");

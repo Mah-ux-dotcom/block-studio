@@ -29,10 +29,20 @@ MOODS = {
 }
 EYE_X, EYE_Z, MOUTH_Z = 0.245, 0.030, -0.335
 N = 21
+# how one face differs from the next: eye size, eye height, distance between the eyes, brow thickness, brow slant, nose, mouth width, mouth height, freckles
+PLAIN = {"eye": 1.0, "tall": 1.0, "gap": 1.0, "brow": 1.0, "slant": 0.0, "nose": 1.0, "mouth": 1.0, "low": 0.0, "freckles": False}
+
+
+def traits(luck, strong=1.0):
+    """A face of its own. luck: random.Random; strong: how far it may be from the plain one."""
+    u = lambda a: 1 + strong * luck.uniform(-a, a)
+    return {"eye": u(0.10), "tall": u(0.13), "gap": u(0.05), "brow": 1 + strong * luck.uniform(-0.35, 0.75), "slant": strong * luck.uniform(-0.022, 0.022), "nose": 1 + strong * luck.uniform(-0.25, 0.9),
+            "mouth": u(0.15), "low": strong * luck.uniform(-0.022, 0.022), "freckles": luck.random() < 0.2}
 
 
 class Face:
-    def __init__(self, K, name, skin, eye, U, centre, lin_mix, zombie=False, cruel=False):
+    def __init__(self, K, name, skin, eye, U, centre, lin_mix, zombie=False, cruel=False, looks=None):
+        self.looks = {**PLAIN, **(looks or {})}
         self.zombie, self.cruel, self.key = zombie, cruel, name
         self.U, self.centre = U, centre
         f = K.flat
@@ -71,6 +81,8 @@ class Face:
             strip("brow" + s, ink, 7)
             strip("tear" + s, tear, 7)
         strip("nose", shade, 1)
+        for i in range(8 if self.looks["freckles"] else 0):
+            strip(f"spot{i}", f(lin_mix(skin, (0.45, 0.20, 0.10), 0.40), 0.6), 1)
         strip("lips", ink, 1), strip("inside", dark, 2), strip("tongue", f((0.90, 0.32, 0.36), 0.5), 3), strip("teeth", f((0.98, 0.97, 0.90) if not zombie else (0.88, 0.84, 0.60), 0.3), 4)
         self.co = np.zeros((verts, 3), np.float32)
         for _, a, layer in self.strips:
@@ -125,7 +137,7 @@ class Face:
 
         for s, side in (("L", -1), ("R", 1)):
             big = 1.0 if not self.zombie else 1.05 if side < 0 else 0.78
-            cx, cz, rx, rz = side * EYE_X, EYE_Z, 0.150 * big, 0.192 * big
+            cx, cz, rx, rz = side * EYE_X * self.looks["gap"], EYE_Z, 0.150 * big * self.looks["eye"], 0.192 * big * self.looks["tall"]
             lid = v["eye"] * (1.0 if not self.zombie or side < 0 else 0.55)
             x = cx + rx * e
             floor = cz - rz * 0.92 * dome
@@ -146,12 +158,12 @@ class Face:
             else:
                 disc("spark" + s, gx - 0.038, gz + 0.060, 0.036 * big, 1.15)
                 disc("dot" + s, gx + 0.044, gz - 0.060, 0.018 * big)
-            wing = 1.08
+            wing, thick = 1.08, self.looks["brow"]
             put("lash" + s, cx + rx * wing * e, np.interp(x, x, ceil) - 0.006, ceil + 0.026 + 0.012 * (side * e + 1) / 2)
             put("under" + s, cx + rx * 0.7 * e, floor[N // 2] - 0.004 + 0.25 * rz * (1 - dome), floor[N // 2] + 0.006 + 0.25 * rz * (1 - dome))
-            tilt = v["inner"] * (-side * e + 1) / 2 - 0.012 * np.abs(e) ** 2
+            tilt = (v["inner"] + self.looks["slant"]) * (-side * e + 1) / 2 - 0.012 * np.abs(e) ** 2
             base = cz + rz + 0.070 + v["brow"] + (0.02 if self.zombie and side < 0 else 0)
-            put("brow" + s, cx + side * 0.008 + rx * 1.02 * e, base + tilt - 0.021 * (0.5 + 0.5 * dome), base + tilt + 0.021 * (0.5 + 0.5 * dome))
+            put("brow" + s, cx + side * 0.008 + rx * 1.02 * e, base + tilt - 0.021 * thick * (0.5 + 0.5 * dome), base + tilt + 0.021 * thick * (0.5 + 0.5 * dome))
             put("ring" + s, cx + rx * 1.28 * e, cz - rz * (1.22 if self.zombie else 0) * dome, cz + rz * (1.22 if self.zombie else 0) * dome)
             put("cheek" + s, side * 0.40 + 0.075 * e, -0.225 - 0.042 * dome, -0.225 + 0.042 * dome)
             if v["tear"] > 0.3:
@@ -161,10 +173,14 @@ class Face:
                 put("tear" + s, tx, drop - 0.035 * dome, np.maximum(drop + 0.035 * dome, np.where(np.abs(e) < 0.55, top, drop)))
             else:
                 put("tear" + s, cx, cz, cz)
-        put("nose", 0.028 * e, -0.165 - 0.012 * dome, -0.165 + 0.010 * dome)
-        w, o, c = 1.28 * v["wide"], 1.30 * v["open"], 1.15 * v["curve"]
+        nose = self.looks["nose"]
+        put("nose", 0.028 * nose * e, -0.165 - 0.012 * nose * dome, -0.165 + 0.010 * dome)
+        for i in range(8 if self.looks["freckles"] else 0):
+            x0, z0 = (-1 if i % 2 else 1) * (0.13 + 0.055 * (i // 2) + 0.012 * (i % 3)), -0.185 - 0.028 * (i * 5 % 3)
+            put(f"spot{i}", x0 + 0.011 * e, z0 - 0.011 * dome, z0 + 0.011 * dome)
+        w, o, c = 1.28 * self.looks["mouth"] * v["wide"], 1.30 * v["open"], 1.15 * v["curve"]
         x = w * e
-        mid = MOUTH_Z + c * (e * e - 0.5) * 1.3 + (0.03 * e if self.zombie or self.cruel else 0)
+        mid = MOUTH_Z + self.looks["low"] + c * (e * e - 0.5) * 1.3 + (0.03 * e if self.zombie or self.cruel else 0)
         top, low = mid + o * 0.42 * dome, mid - o * 1.0 * dome
         put("lips", (w + 0.012) * e, low - 0.0165 * (0.35 + 0.65 * dome), top + 0.0165 * (0.35 + 0.65 * dome))
         put("inside", x * 0.985, low, top)

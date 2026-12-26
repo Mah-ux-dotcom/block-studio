@@ -27,12 +27,17 @@ import clip_logic as C  # noqa: E402
 import roblox_animation as R  # noqa: E402
 import scene_builder as SB  # noqa: E402
 import story_logic as G  # noqa: E402
+import story_props  # noqa: E402
 import story_sound  # noqa: E402
+from story_crowd import OUTFITS, outfit, scaled  # noqa: E402
+from story_face import traits  # noqa: E402
 from story_gods import ring_mesh, wing  # noqa: E402
+from story_hats import WORN  # noqa: E402
 from story_kit import HAIR, Dog, Look, Parts, Person, disc, set_halo  # noqa: E402
 from story_lips import drift, pretend, read_wav, rnd, speaker, track  # noqa: E402
 from story_plate import Plate  # noqa: E402
-from story_sets import World, hide  # noqa: E402
+from story_props import make_props  # noqa: E402
+from story_sets import PULL, World, hide  # noqa: E402
 
 SIZES = {"kid": 0.80, "teen": 0.92, "adult": 1.05, "giant": 1.70}
 HEAD = 1.50  # head centre of a size 1 avatar, metres
@@ -50,202 +55,6 @@ def rgb(value, fallback):
 def ease(x):
     x = max(0.0, min(1.0, x))
     return x * x * (3 - 2 * x)
-
-
-def cap(colour):
-    def make(K, p, c, U):
-        m = K.flat(colour, 0.5)
-        p.ball(c + Vector((0, 0.05, 0.52)) * U, 0.74 * U, m, (1, 1, 0.72)).box(c + Vector((0, -0.8, 0.5)) * U, (0.95 * U, 0.75 * U, 0.08 * U), m)
-    return make
-
-
-def headphones(K, p, c, U):
-    m, pad = K.flat((0.10, 0.11, 0.14), 0.3), K.flat((0.95, 0.25, 0.2), 0.45)
-    for k in range(15):
-        a = math.radians(-8 + 196 * k / 14)
-        p.ball(c + Vector((math.cos(a) * 0.82, 0.02, 0.12 + math.sin(a) * 0.86)) * U, 0.085 * U, m, sub=2)
-    for s in (-1, 1):
-        p.cyl(c + Vector((s * 0.76, 0.0, 0.0)) * U, 0.3 * U, 0.2 * U, pad, (0, 90, 0)).cyl(c + Vector((s * 0.88, 0.0, 0.0)) * U, 0.22 * U, 0.1 * U, m, (0, 90, 0))
-
-
-def officer(K, p, c, U):
-    m = K.flat((0.10, 0.14, 0.32), 0.5)
-    p.cyl(c + Vector((0, 0.02, 0.62)) * U, 0.70 * U, 0.34 * U, m).cyl(c + Vector((0, 0.0, 0.90)) * U, 0.74 * U, 0.26 * U, m, r2=0.92 * U)
-    p.box(c + Vector((0, -0.78, 0.50)) * U, (0.95 * U, 0.42 * U, 0.07 * U), K.flat((0.05, 0.05, 0.07), 0.2), (12, 0, 0)).ball(c + Vector((0, -0.80, 0.84)) * U, 0.13 * U, K.flat((1, 0.8, 0.25), 0.2), (1, 0.4, 1.1), 2)
-
-
-def moustache(K, p, c, U):
-    m = K.flat((0.88, 0.88, 0.90), 0.7)
-    for s in (-1, 1):
-        p.ball(c + Vector((s * 0.16, -0.64, -0.17)) * U, 0.17 * U, m, (1.25, 0.5, 0.62), 3).ball(c + Vector((s * 0.62, 0.15, 0.05)) * U, 0.2 * U, m, (0.5, 1.4, 1.2), 3)
-
-
-def helmet(K, p, c, U):
-    m = K.flat((0.30, 0.36, 0.22), 0.7)
-    p.ball(c + Vector((0, 0.04, 0.46)) * U, 0.80 * U, m, (1, 1.02, 0.80)).cyl(c + Vector((0, 0.02, 0.60)) * U, 0.88 * U, 0.09 * U, m)
-
-
-def glasses(K, p, c, U):
-    m = K.flat((0.08, 0.08, 0.1), 0.3)
-    for s in (-1, 1):
-        for k in range(56):
-            a = k * math.tau / 56
-            p.ball(c + Vector((s * 0.245 + math.cos(a) * 0.215, -0.66, 0.03 + math.sin(a) * 0.215)) * U, 0.026 * U, m, sub=1)
-        p.box(c + Vector((s * 0.62, -0.32, 0.03)) * U, (0.04 * U, 0.66 * U, 0.05 * U), m)
-    p.box(c + Vector((0, -0.66, 0.03)) * U, (0.10 * U, 0.04 * U, 0.04 * U), m)
-
-
-def goggles(K, p, c, U):
-    m, g = K.flat((0.35, 0.22, 0.13), 0.6), K.flat((0.95, 0.65, 0.15), 0.1)
-    p.box(c + Vector((0, 0.02, 0.58)) * U, (1.36 * U, 1.38 * U, 0.13 * U), m)
-    for s in (-1, 1):
-        p.cyl(c + Vector((s * 0.27, -0.76, 0.60)) * U, 0.19 * U, 0.2 * U, m, (90, 0, 0)).cyl(c + Vector((s * 0.27, -0.87, 0.60)) * U, 0.15 * U, 0.04 * U, g, (90, 0, 0))
-
-
-def clown(K, p, c, U):
-    p.ball(c + Vector((0, -0.68, -0.165)) * U, 0.11 * U, K.flat((0.95, 0.12, 0.1), 0.25))
-
-
-def sun_crown(K, p, c, U):
-    """Rays of gold standing around the head."""
-    m = K.flat((1.0, 0.76, 0.22), 0.2)
-    for k in range(13):
-        a = math.radians(-24 + 228 * k / 12)
-        n = 0.62 if k % 2 == 0 else 0.36
-        p.box(c + Vector((math.cos(a) * (0.98 + n / 2), 0.30, 0.12 + math.sin(a) * (0.98 + n / 2))) * U, (0.15 * U, 0.08 * U, n * U), m, (0, 90 - math.degrees(a), 0))
-        p.ball(c + Vector((math.cos(a) * 0.95, 0.30, 0.12 + math.sin(a) * 0.95)) * U, 0.17 * U, m, sub=2)
-
-
-def round_hat(K, p, c, U):
-    m = K.flat((0.42, 0.28, 0.18), 0.8)
-    p.cyl(c + Vector((0, 0.02, 0.66)) * U, 1.15 * U, 0.09 * U, m, seg=36).ball(c + Vector((0, 0.02, 0.70)) * U, 0.80 * U, m, (1, 1, 0.78)).cyl(c + Vector((0, 0.02, 0.80)) * U, 0.805 * U, 0.2 * U, K.flat((0.85, 0.30, 0.24), 0.6), seg=36)
-
-
-EXTRAS = {"sun": lambda _: sun_crown, "hat": lambda _: round_hat, "helmet": lambda _: helmet, "glasses": lambda _: glasses, "goggles": lambda _: goggles, "clown": lambda _: clown, "bow": lambda _: bow, "cap": lambda shirt: cap(tuple(min(1, x * 0.7 + 0.1) for x in shirt)), "headphones": lambda _: headphones, "officer": lambda _: officer, "moustache": lambda _: moustache}
-
-
-def bow(K, p, c, U):
-    m = K.flat((1.0, 0.45, 0.62), 0.4)
-    p.ball(c + Vector((0.22, -0.25, 1.08)) * U, 0.2 * U, m, (1.2, 0.6, 0.9)).ball(c + Vector((-0.12, -0.25, 1.12)) * U, 0.2 * U, m, (1.2, 0.6, 0.9)).ball(c + Vector((0.05, -0.3, 1.08)) * U, 0.1 * U, m)
-
-
-def make_props(K, wanted):
-    """Small things a character can hold, centred on the origin, front toward -Y."""
-    f, out = K.flat, {}
-    for n in wanted:
-        p = Parts()
-        if n == "ball":
-            p.ball((0, 0, 0), 0.2, f((0.95, 0.25, 0.2), 0.3)).ball((0, 0, 0), 0.203, f((1, 1, 1), 0.3), (1, 0.28, 1))
-        elif n == "gift":
-            p.box((0, 0, 0), (0.4, 0.4, 0.34), f((0.85, 0.15, 0.25), 0.4), bevel=0.02).box((0, 0, 0), (0.08, 0.41, 0.35), f((1, 0.85, 0.25), 0.3)).box((0, 0, 0), (0.41, 0.08, 0.35), f((1, 0.85, 0.25), 0.3))
-            p.ball((0.07, 0, 0.21), 0.07, f((1, 0.85, 0.25), 0.3), (1.3, 0.7, 0.8), 2).ball((-0.07, 0, 0.21), 0.07, f((1, 0.85, 0.25), 0.3), (1.3, 0.7, 0.8), 2)
-        elif n == "letter":
-            p.box((0, 0, 0), (0.42, 0.02, 0.28), f((0.98, 0.95, 0.86), 0.8)).ball((0, -0.015, 0), 0.04, f((0.8, 0.1, 0.12), 0.4), (1, 0.4, 1), 2)
-            for s in (-1, 1):
-                p.box((s * 0.1, -0.012, 0.07), (0.25, 0.006, 0.008), f((0.6, 0.55, 0.45)), (0, s * 33, 0))
-        elif n == "phone":
-            p.box((0, 0, 0), (0.2, 0.03, 0.36), f((0.08, 0.08, 0.1), 0.2), bevel=0.012).box((0, -0.017, 0), (0.17, 0.004, 0.31), K.glow("Screen", (0.45, 0.8, 1), 1.4))
-        elif n == "book":
-            p.box((0, 0, 0), (0.34, 0.09, 0.44), f((0.45, 0.2, 0.6), 0.5), bevel=0.01).box((0, -0.05, 0.06), (0.2, 0.01, 0.1), f((1, 0.85, 0.3), 0.4)).box((0.01, 0, -0.005), (0.33, 0.07, 0.45), f((0.97, 0.95, 0.88)))
-        elif n == "cake":
-            p.cyl((0, 0, -0.03), 0.24, 0.18, f((0.98, 0.72, 0.82), 0.6)).cyl((0, 0, 0.08), 0.245, 0.05, f((1, 0.98, 0.95), 0.6)).cyl((0, 0, -0.14), 0.3, 0.03, f((0.9, 0.9, 0.92), 0.3))
-            for k in range(5):
-                a = k * 1.257
-                p.cyl((0.14 * math.cos(a), 0.14 * math.sin(a), 0.16), 0.014, 0.13, f((0.3, 0.6, 0.95)), seg=8).ball((0.14 * math.cos(a), 0.14 * math.sin(a), 0.245), 0.025, K.glow("Flame", (1, 0.7, 0.2), 4), (0.7, 0.7, 1.3), 1)
-        elif n == "key":
-            p.cyl((0, 0, 0.12), 0.09, 0.03, f((1, 0.78, 0.2), 0.2), (90, 0, 0)).box((0, 0, -0.08), (0.035, 0.03, 0.28), f((1, 0.78, 0.2), 0.2)).box((0.05, 0, -0.18), (0.08, 0.03, 0.035), f((1, 0.78, 0.2), 0.2)).box((0.05, 0, -0.11), (0.06, 0.03, 0.035), f((1, 0.78, 0.2), 0.2))
-        elif n == "spoon":
-            p.cyl((0, 0, -0.06), 0.017, 0.3, f((0.85, 0.87, 0.9), 0.2)).ball((0, 0, 0.13), 0.065, f((0.85, 0.87, 0.9), 0.2), (1, 0.4, 1.35), 3)
-        elif n == "scissors":
-            for s in (-1, 1):
-                p.box((s * 0.03, 0, 0.14), (0.045, 0.02, 0.36), f((0.82, 0.85, 0.9), 0.2), (0, s * 12, 0)).cyl((s * 0.09, 0, -0.12), 0.085, 0.035, f((0.9, 0.2, 0.2), 0.4), (90, 0, 0)).cyl((s * 0.09, 0, -0.12), 0.045, 0.04, f((0.15, 0.1, 0.1)), (90, 0, 0))
-        elif n == "jaw":
-            p.box((0, 0, 0), (0.27, 0.2, 0.09), f((0.44, 0.62, 0.36), 0.7), bevel=0.03)
-            for k in range(4):
-                p.box((-0.09 + k * 0.06, -0.08, 0.065), (0.04, 0.03, 0.05), f((0.95, 0.92, 0.75), 0.4))
-        elif n == "fingers":
-            for k in range(3):
-                p.cyl((-0.13 + k * 0.13, 0, 0.02 * (k % 2)), 0.035, 0.22, f((0.44, 0.62, 0.36), 0.7)).ball((-0.13 + k * 0.13, 0, 0.11 + 0.02 * (k % 2)), 0.036, f((0.44, 0.62, 0.36), 0.7), sub=2).box((-0.13 + k * 0.13, -0.034, 0.10), (0.035, 0.008, 0.045), f((0.85, 0.85, 0.65)))
-        elif n in ("test0", "test100", "test91", "testF", "testFF", "note", "contract"):
-            red, ink = f((0.85, 0.08, 0.08), 0.5), f((0.15, 0.13, 0.2), 0.6)
-            p.box((0, 0, 0), (0.42, 0.012, 0.54), f((0.97, 0.95, 0.88), 0.9))
-            if n == "testFF":  # a second one behind it
-                p.box((0.26, 0.03, 0.05), (0.42, 0.012, 0.54), f((0.92, 0.90, 0.84), 0.9), (0, 13, 0)).text("F", (0.36, 0.015, 0.17), 0.22, red)
-            if n == "note":
-                p.text("Ask her\nfor help.", (0, -0.012, 0.02), 0.105, ink)
-            elif n == "contract":
-                p.text("CONTRACT", (0, -0.012, 0.2), 0.068, ink)
-                for k in range(6):
-                    p.box((0, -0.008, 0.12 - k * 0.045), (0.32 if k % 3 < 2 else 0.2, 0.004, 0.012), f((0.45, 0.42, 0.4)))
-                p.box((-0.02, -0.008, -0.2), (0.24, 0.004, 0.008), ink).ball((0.13, -0.01, -0.19), 0.04, red, (1, 0.3, 1), 2)
-            else:
-                p.text("F" if n == "testFF" else n[4:], (0.02, -0.012, 0.1), 0.24 if len(n) < 7 else 0.19, red)
-                for k in range(5):
-                    p.box((0, -0.008, -0.06 - k * 0.042), (0.32, 0.004, 0.01), f((0.5, 0.55, 0.7)))
-        elif n == "lunchbox":
-            p.box((0, 0, 0), (0.44, 0.2, 0.3), f((0.90, 0.22, 0.20), 0.35), bevel=0.04).box((0, 0, 0.03), (0.445, 0.205, 0.025), f((0.95, 0.95, 0.92))).box((0, -0.105, 0.03), (0.07, 0.02, 0.09), f((0.75, 0.75, 0.78), 0.2))
-            p.box((0, 0, 0.2), (0.2, 0.04, 0.03), f((0.15, 0.15, 0.18))).ball((0, -0.1, -0.07), 0.055, f((1, 0.85, 0.2), 0.4), (1, 0.25, 1), 2)
-            for s in (-1, 1):
-                p.box((s * 0.09, 0, 0.17), (0.025, 0.04, 0.06), f((0.15, 0.15, 0.18)))
-        elif n == "syringe":
-            p.cyl((0, 0, 0), 0.05, 0.3, K.glow("Cure", (0.35, 1.0, 0.65), 1.7), (0, 90, 0)).cyl((0.17, 0, 0), 0.052, 0.05, f((0.9, 0.92, 0.95)), (0, 90, 0)).cyl((0.27, 0, 0), 0.006, 0.18, f((0.8, 0.82, 0.86), 0.2), (0, 90, 0), seg=8)
-            p.cyl((-0.17, 0, 0), 0.075, 0.025, f((0.9, 0.92, 0.95)), (0, 90, 0)).cyl((-0.24, 0, 0), 0.018, 0.14, f((0.9, 0.92, 0.95)), (0, 90, 0)).cyl((-0.31, 0, 0), 0.05, 0.02, f((0.9, 0.92, 0.95)), (0, 90, 0))
-        elif n == "cup":
-            p.cyl((0, 0, 0), 0.075, 0.2, f((0.75, 0.85, 0.95), 0.2), r2=0.095).cyl((0, 0, 0.095), 0.085, 0.015, f((0.4, 0.65, 0.95), 0.1))
-        elif n == "vials":
-            p.box((0, 0, -0.09), (0.52, 0.2, 0.09), f((0.35, 0.4, 0.46), 0.4), bevel=0.01)
-            for a in range(6):
-                for b in range(2):
-                    p.cyl((-0.2 + a * 0.08, -0.045 + b * 0.09, 0.03), 0.028, 0.2, K.glow("Cure", (0.35, 1.0, 0.65), 1.7), seg=10).cyl((-0.2 + a * 0.08, -0.045 + b * 0.09, 0.14), 0.03, 0.035, f((0.95, 0.95, 0.95)), seg=10)
-        elif n == "walkie":
-            p.box((0, 0, 0), (0.44, 0.16, 0.30), f((0.45, 0.28, 0.17), 0.5), bevel=0.03).cyl((-0.09, -0.085, 0), 0.105, 0.02, f((0.85, 0.75, 0.55), 0.8), (90, 0, 0)).box((0.12, -0.082, 0.06), (0.13, 0.01, 0.06), K.glow("Dial", (1.0, 0.75, 0.3), 2.0)).cyl((0.12, -0.09, -0.06), 0.035, 0.03, f((0.15, 0.12, 0.1)), (90, 0, 0)).cyl((0.17, 0.03, 0.32), 0.008, 0.4, f((0.8, 0.8, 0.84), 0.2), (0, 14, 0), seg=8)
-        elif n == "sample":
-            p.cyl((0, 0, 0), 0.055, 0.3, K.glow("Blood", (1.0, 0.16, 0.14), 1.5)).cyl((0, 0, 0.17), 0.062, 0.06, f((0.95, 0.95, 0.95))).ball((0, 0, -0.15), 0.055, K.glow("Blood", (1.0, 0.16, 0.14), 1.5), sub=2)
-        elif n == "chair":  # stands on the floor: z 0 is the ground
-            w = f((0.72, 0.45, 0.22), 0.6)
-            p.box((0, 0, 0.42), (0.46, 0.46, 0.06), w, bevel=0.01).box((0, 0.21, 0.78), (0.46, 0.05, 0.34), w, bevel=0.01)
-            for a in (-1, 1):
-                for b in (-1, 1):
-                    p.box((a * 0.19, b * 0.19, 0.2), (0.05, 0.05, 0.4), w)
-                p.box((a * 0.19, 0.21, 0.6), (0.05, 0.05, 0.4), w)
-        elif n == "desk":
-            w, m = f((0.78, 0.52, 0.28), 0.5), f((0.25, 0.27, 0.32), 0.4)
-            p.box((0, 0, 0.60), (0.95, 0.5, 0.05), w, bevel=0.012).box((0, 0.02, 0.52), (0.85, 0.42, 0.1), m)
-            for a in (-1, 1):
-                for b in (-1, 1):
-                    p.box((a * 0.41, b * 0.19, 0.25), (0.045, 0.045, 0.5), m)
-        elif n == "board":
-            p.box((0, 0, 0), (2.5, 0.06, 1.2), f((0.55, 0.36, 0.2), 0.6), bevel=0.02).box((0, -0.02, 0), (2.36, 0.05, 1.06), f((0.10, 0.27, 0.20), 0.9)).text("1/2 + 1/4 = 3/4", (0, -0.052, 0.26), 0.29, f((0.97, 0.97, 0.92), 0.9))
-        elif n == "raincloud":  # a cloud no bigger than a loaf, raining
-            for x, z, k in ((-0.15, 0.10, 0.12), (0.0, 0.16, 0.16), (0.16, 0.10, 0.12), (0.05, 0.07, 0.13), (-0.07, 0.07, 0.12)):
-                p.ball((x, 0, z + 0.10), k, f((0.78, 0.84, 0.92), 0.95), (1.1, 0.9, 0.85), 3)
-            for k in range(13):
-                p.ball((-0.2 + k * 0.034, 0.05 * math.sin(k * 5), -0.03 - 0.09 * (k * 7 % 5) / 2), 0.013, f((0.35, 0.65, 1.0), 0.1), (1, 1, 2.4), 2)
-        elif n == "light":  # somebody's prayer
-            p.ball((0, 0, 0), 0.10, K.glow("Prayer", (1.0, 0.86, 0.45), 5))
-        elif n == "halo":
-            m = K.glow("PropHalo", (1.0, 0.86, 0.45), 3.4)
-            for k in range(28):
-                a = k * math.tau / 28
-                p.cyl((math.cos(a) * 0.21, -0.04, math.sin(a) * 0.21), 0.027, 0.055, m, (0, 90 - math.degrees(a) + 90, 0), seg=10)
-        elif n == "apron":
-            m = f((0.97, 0.95, 0.90), 0.9)
-            p.box((0, 0, 0.13), (0.26, 0.02, 0.20), m, bevel=0.008).box((0, 0, -0.10), (0.42, 0.02, 0.30), m, bevel=0.008).ball((0, -0.015, 0.13), 0.05, f((0.86, 0.55, 0.24), 0.6), (1.2, 0.4, 0.9), 2)
-        elif n == "bread":
-            p.ball((0, 0, 0), 0.17, f((0.86, 0.55, 0.24), 0.65), (1.35, 0.9, 0.72))
-            for k in range(3):
-                p.box((-0.1 + k * 0.1, -0.075, 0.095), (0.018, 0.13, 0.018), f((0.97, 0.80, 0.50), 0.8), (48, 0, 24))
-        elif n == "plate":
-            p.cyl((0, 0, 0), 0.22, 0.025, f((0.95, 0.96, 0.98), 0.12), (90, 0, 0), seg=36).cyl((0, -0.013, 0), 0.14, 0.02, f((0.80, 0.88, 0.95), 0.12), (90, 0, 0), seg=36)
-            for x, z, k in ((0.15, 0.13, 0.05), (0.09, 0.19, 0.035), (-0.17, -0.09, 0.045), (-0.1, -0.16, 0.03)):
-                p.ball((x, -0.03, z), k, f((1, 1, 1), 0.1), sub=3)
-        elif n == "photo":
-            p.box((0, 0, 0), (0.36, 0.03, 0.42), f((0.55, 0.35, 0.18), 0.5), bevel=0.01).box((0, -0.018, 0), (0.29, 0.006, 0.35), f((0.65, 0.82, 0.95)))
-            for x, c in ((-0.06, (0.9, 0.3, 0.3)), (0.07, (0.3, 0.6, 0.35))):
-                p.box((x, -0.023, -0.09), (0.1, 0.006, 0.14), f(c)).ball((x, -0.023, 0.025), 0.045, f((0.95, 0.76, 0.6)), (1, 0.15, 1), 2)
-        out[n] = p.build("Prop_" + n)
-        out[n].hide_render = True
-    return out
 
 
 # ---------------------------------------------------------------- acting
@@ -353,6 +162,16 @@ def act(action, t, u, i, n, side):
     return idle, 0, 0
 
 
+KIN = {"smile": ("smile", "grin", "look"), "grin": ("grin", "laugh", "smile"), "laugh": ("laugh", "grin", "smile"), "look": ("look", "smile", "worried"), "sad": ("sad", "worried", "sad"), "cry": ("cry", "sad", "worried"),
+       "shock": ("shock", "worried", "shock"), "worried": ("worried", "shock", "sad"), "angry": ("angry", "worried", "angry")}
+
+
+def others_mood(mood, name, text):
+    """People in one picture feel the same thing, but nobody shows it the same way."""
+    some = KIN.get(mood, (mood,))
+    return some[random.Random(name + text).randrange(len(some))]
+
+
 GROUP = ("stand", "wave", "talk", "laugh", "sad", "look_up", "fall")  # three people: the middle one a step in front, as in a family photo
 FREE_HANDS = ("talk", "stand", "look_up")  # nothing else for the arms to do: they underline what is said
 
@@ -455,7 +274,7 @@ class Film:
             small = c.get("age") == "giant" and variant in ("bare", "apron")  # what is left of a fallen god
             if small:
                 skin, shirt, trousers = (0.60, 0.60, 0.62), (0.44, 0.44, 0.47), (0.36, 0.36, 0.40)
-            extra = EXTRAS[worn](shirt) if worn in EXTRAS else None
+            extra = worn if worn in WORN else None
             hair = c.get("hair") if c.get("hair") in HAIR else "short"
             if variant == "muddy":
                 trousers = tuple(x * 0.75 + 0.06 for x in trousers)
@@ -465,12 +284,19 @@ class Film:
             if variant == "suit":
                 shirt, trousers = (0.10, 0.11, 0.16), (0.10, 0.11, 0.16)
             shoes = (0.30, 0.19, 0.10) if variant in ("zombie", "muddy") else (0.95, 0.95, 0.95)
+            style = c.get("outfit") if c.get("outfit") in OUTFITS and variant not in ("suit", "apron") else "plain"
+            sleeves = "short" if c.get("sleeves") == "short" else "long"
             self.people[c["name"]] = Person(self.K, f"P{i}", skin, shirt, trousers,
-                                            hair, (0.74, 0.74, 0.77) if small else rgb(c.get("hairColour"), (0.2, 0.12, 0.07)), 0.86 if small else SIZES.get(c.get("age"), 0.92), shoes=shoes, extra=extra, zombie=variant == "zombie",
+                                            hair, (0.74, 0.74, 0.77) if small else rgb(c.get("hairColour"), (0.2, 0.12, 0.07)), 0.86 if small else SIZES.get(c.get("age"), 0.92), shoes=shoes, extra=extra, looks=traits(random.Random(c["name"].partition(":")[0]), 0.8), sleeves=sleeves, zombie=variant == "zombie",
                                             eye=rgb(c.get("eyes"), EYES[i % len(EYES)]), live=True, cruel=c.get("cruel") is True and not small, head_size=1.14)
             self.people[c["name"]].label = c["name"].partition(":")[0]
             who = self.people[c["name"]]
             self.dress(who, c, variant, small)
+            if style != "plain" and not c.get("cape"):
+                q = Parts()
+                outfit(self.K, q, style, shirt, trousers, 1 + sum(map(ord, c["name"])) % 98)
+                if q.mats:
+                    who.add(scaled(q).build(f"Outfit{i}"), "UpperTorso")
             if variant in ("grey", "bitten"):  # a bandage over the bite, a little red showing
                 U = A.STUD
                 at = (Vector(A.JOINTS["LeftLowerArm"]) + Vector(A.PARTS["LeftLowerArm"][2])) * U
@@ -555,7 +381,8 @@ class Film:
             hide(o, True)
         for n, o in self.props.items():
             if n != line["prop"]:
-                hide(o, True)
+                for q in (o, *o.children):
+                    hide(q, True)
 
     def frame(self, shot, t, length):
         """Set the whole scene for one moment, t seconds into the shot."""
@@ -571,7 +398,7 @@ class Film:
             self.world.crowd(self.world.live(t + 7.0 * line["view"] + shot["start"] * 0.2), t, 0.9, self.world.folk)
         elif line["crowd"] == "people":
             r = random.Random(5)  # they fill the whole street
-            self.world.crowd([(*place.world(-6.6 + 0.92 * (k % 9) + r.uniform(-0.25, 0.25), -11 + 1.05 * (k // 9) + r.uniform(-0.3, 0.3)), r.uniform(-14, 14)) for k in range(234)], t, 0.75, self.world.folk)
+            self.world.crowd([(*place.world(-6.6 + 0.92 * (k % 9) + r.uniform(-0.25, 0.25), -11 + 1.05 * (k // 9) + r.uniform(-0.3, 0.3)), r.uniform(-14, 14)) for k in range(234)], t, 0.75, self.world.folk, near=self.clearing(line, place, shot))
         elif line["crowd"] in ("kneel", "rise"):  # before the temple
             k = ease((u - 0.12) / 0.7) if line["crowd"] == "rise" else 0.0
             self.world.crowd(self.world.worshippers(k), t, k, self.world.folk, 26 * (1 - k))
@@ -631,14 +458,85 @@ class Film:
         self.world.weather(line["place"], line["time"], t)
         bpy.context.scene.view_settings.gamma = 1.18 if line["time"] in ("storm", "night") and line["place"] in ("woods", "park") else 1.0
 
-    def show(self, name, line, pose, mood, action=None, toward=0.0):
+    def hands(self, line, i, n, p, action, t, u, side):
+        """What the hands are busy with, as a function of the pose: it bends the arms there and puts the thing in them."""
+        prop, w = line["prop"], self.world
+        if action == "ring" and line["place"] == "belfry":
+            def pull(pose):
+                chest = p.chest(pose).inverted()
+                at = chest @ Vector((*w.rope_at, 1.13 * p.size - PULL * math.sin(t * 6.6)))
+                for s, dx, dz in (("Left", 0.13, 0.17), ("Right", -0.13, -0.10)):
+                    pose.update(p.reach(s, at + Vector((dx, 0.04, dz)))[0])
+            return pull
+        if i > 1 or not prop or prop not in story_props.GRIP or line["place"] == "portraits" and action == "push":
+            return None
+        o, kind = self.props[prop], story_props.GRIP[prop]
+        if action == "cut" and prop == "scissors" and line["place"] == "belfry":
+            if i:
+                return None
+
+            def cut(pose):  # the blades close around the rope
+                shut = 0.5 + 0.5 * math.cos(t * 13) if u < 0.38 else ease((0.44 - u) / 0.06)
+                a, z = story_props.snip(o, shut), min(w.rope_cut, 1.16 * p.size)
+                big = 1.25
+                o.matrix_world = Matrix.Translation((w.rope_at[0] - 0.13 * big, w.rope_at[1], z)) @ Matrix.Rotation(math.radians(90), 4, "Y") @ Matrix.Rotation(-a, 4, "Y") @ Matrix.Scale(big, 4)
+                pose.update(p.reach("Left", p.chest(pose).inverted() @ Vector((w.rope_at[0] - 0.13 * big - 0.24 * big, w.rope_at[1] + 0.13, z)))[0])
+                pose.update(RightUpperArm=C.limb("Right", 14, 14), RightLowerArm=C.elbow(34))
+            return cut
+        if n == 2 and action in ("give", "push"):  # from one to the other
+            if (i == 0) == (action == "push") and not (action == "give" and i == 1 and u > 0.42):
+                return None
+
+            def pass_on(pose):
+                at = self.passing(line, u, p.size)[0]
+                near = p.rig.location - at
+                near.z = 0
+                pose.update(p.reach("Left" if i == 0 else "Right", p.chest(pose).inverted() @ (at + near.normalized() * 0.20 * p.size))[0])
+            return pass_on
+        if i:
+            return None
+
+        def hold(pose):
+            chest, k = p.chest(pose), 1 / p.size  # things keep their size in small hands
+            lift = 0.30 * ease(u / 0.35) if action == "eat" else 0.0
+            if kind[0] == "one":
+                s = "Left" if side > 0 else "Right"
+                x = 0.40 if s == "Left" else -0.40
+                fist = Vector((x if action != "eat" else x * 0.55, -0.44, 1.12 + lift))
+                bones, fist = p.reach(s, fist)
+                pose.update(bones)
+                if action != "eat":  # the other arm hangs
+                    free = "Right" if s == "Left" else "Left"
+                    pose.update({free + "UpperArm": C.limb(free, 6, 7), free + "LowerArm": C.elbow(16)})
+                at = fist - Vector(kind[1:]) * k + Vector((0, -0.10, 0.06))
+            else:
+                at = Vector((0, -0.50, 1.02 + lift))
+                spots = kind[1:] if kind[0] == "pair" else [(sx * (kind[1] + 0.13 * p.size), 0.02, kind[2]) for sx in (1, -1)]
+                for s, spot in zip(("Left", "Right"), spots):
+                    pose.update(p.reach(s, at + Vector(spot) * k)[0])
+            o.matrix_world = chest @ Matrix.Translation(at) @ Matrix.Rotation(math.radians(-10), 4, "X") @ Matrix.Scale(k * (1 - 0.65 * ease((u - 0.4) / 0.5) if action == "eat" else 1), 4)
+            if prop == "scissors":
+                o.rotation_euler.y -= story_props.snip(o, 0.35)
+        return hold
+
+    def passing(self, line, u, size):
+        """Where something is that goes from one hand to another: (place, tilt)."""
+        n, action, place = len(line["who"]), line["action"], self.world.places[line["place"]]
+        k = ease((u - 0.1) / 0.4)
+        between = -0.12 + 0.24 * k if action == "give" else 0.10 - 0.42 * k
+        return place.world(between, -0.36, (0.75 + 0.17 * k if action == "give" else 0.92 + 0.1 * k) * size), 0 if action == "give" else -35 * k
+
+    def show(self, name, line, pose, mood, action=None, toward=0.0, busy=None):
         """Pose somebody, with a living face; the mouth moves if this line is theirs."""
         t, since = self.now
         p, voice = self.people[name], None
         if speaker(line, self.story["narrator"]) == name:
             f = min(len(self.voice[0]) - 1, int(t * self.fps))
             voice = tuple(float(x[f]) for x in self.voice)
-        p.pose(alive(pose, p.label, action or line["action"], t, since, voice, toward))
+        pose = alive(pose, p.label, action or line["action"], t, since, voice, toward)
+        if busy:
+            busy(pose)
+        p.pose(pose)
         p.face(mood, t=t, since=since, voice=voice, look=(0.035 * toward, 0.02 if action == "look_up" else 0.0))
 
     def host(self, line, shot):
@@ -680,7 +578,7 @@ class Film:
         """Where the camera stands (worked out in the place's local frame): position, aim, lens, centre, head height."""
         action, cast = line["action"], [self.people[n] for n in line["who"]]
         n = len(cast)
-        road = -2.9 if action == "run" and line["place"] == "town" else 0.0
+        road = -2.9 if action == "run" and line["place"] == "town" else 0.25 if action == "ring" and line["place"] == "belfry" else 0.0
         gap = 0.5 if action == "hug" else 1.25 if action in ("cheer", "scared", "angry", "jump") else 0.86 if n == 3 and action in GROUP else 1.12
         tall = max([p.size for p in cast], default=0.0) * HEAD
         beside = line["pet"] and cast and not (action in ("hug", "hold") and n == 1)
@@ -690,6 +588,8 @@ class Film:
             "close": (42, 2.7, head + 0.16, head * 0.97, 0.55), "medium": (35, 3.7, head * 0.96, head * 0.78, 0.7), "wide": (28, 4.9, head * 0.9 + 0.6, head * 0.75, 1.2),
             "low": (28, 3.1, 0.5, head * 0.86, 0.6), "side": (36, 3.2, head + 0.05, head * 0.85, 2.2),
             "feet": (46, 1.6, 0.34, 0.10, 0.45), "item": (42, 2.7, head + 0.16, head * 0.97, 0.55)}[framing]
+        if line["crowd"] == "people" and framing in ("wide", "medium"):  # from a little higher, over their heads
+            z += 0.9 if framing == "wide" else 0.5
         if tall > 1.9:  # a giant needs more room
             back *= tall / 1.75
         elif n == 1 and cast[0].wings and framing == "medium":  # room for the wings
@@ -907,9 +807,18 @@ class Film:
         shot["view"] = best[1]
         return best[1]
 
+    @staticmethod
+    def clearing(line, place, shot):
+        """Nobody of the crowd stands before this point: the camera needs room to see."""
+        if line["who"]:
+            return place.world(0, 0.9)
+        a, b, _, _ = place.views[(line["view"] + shot["part"]) % len(place.views)]
+        return (0, max(a[1], b[1]) + 3.2) if a[2] < 4 else None
+
     def scene(self, line, shot, place, t, u, length):
         w, action = self.world, line["action"]
         side, off_scale, closer, less_travel = self.clear_view(line, shot, place, length)
+        side = -1 if action == "ring" and line["place"] == "belfry" else side  # from here the rope hangs beside the face
         cast = [self.people[n] for n in line["who"]]
         n = len(cast)
         speed = SPEED.get(action, 0.0)
@@ -924,6 +833,7 @@ class Film:
             x = (i - (n - 1) / 2) * gap
             acting = "kneel" if alone_with_dog else action
             acting = "stand" if acting == "talk" and talker in line["who"] and line["who"][i] != talker else acting
+            mine = others_mood(line["mood"], line["who"][i], line["text"]) if i and line["who"][i] != talker else line["mood"]
             if line["who"][i] == talker and acting == "stand":
                 acting = "talk"
             pose, turn, up = act(acting, t, u, i, n, side)
@@ -934,10 +844,13 @@ class Film:
             if action == "fall":
                 up = 2.1 - 0.9 * t - 2.2 * t * t - 0.45 * i
             at = place.world(x + road, along + (0.42 if n == 3 and action in GROUP and i != 1 else 0), up)
+            if action == "ring" and line["place"] == "belfry":  # turned toward the rope, so that it never hides the face
+                turn = 34
+                at = Vector((w.rope_at[0] - 0.46 * p.size * math.sin(math.radians(turn)), w.rope_at[1] + 0.46 * p.size * math.cos(math.radians(turn)), at[2]))
             p.at(*at, place.turn + turn)
             other = line["who"].index(talker) if talker in line["who"] and line["who"][i] != talker else (i + 1) % n if n > 1 else i
             toward = 0.0 if n == 1 or action in ("give", "push", "hug", "point", "cheer", "look_up") else (0.5 if line["who"][i] == talker else 1.0) * (1 if other > i else -1)
-            self.show(line["who"][i], line, pose, "peace" if action == "sleep" else line["mood"], acting, toward)
+            self.show(line["who"][i], line, pose, "peace" if action == "sleep" else mine, acting, toward, self.hands(line, i, n, p, action, t, u, side))
         for i, name in enumerate(line["behind"]):  # somebody chasing or following them
             p = self.people[name]
             pose, turn, up = act("zombie" if p.zombie else action, t * 1.8, u, i + n, 9, side)
@@ -964,20 +877,6 @@ class Film:
                 self.dog.items["tail"].rotation_euler.z = 0.55 * math.sin(t * 15)
         if line["prop"] and cast:
             o, p = self.props[line["prop"]], cast[0]
-            x = -(n - 1) / 2 * gap + road
-            if action == "cut":
-                x += 0.44
-            front = action in ("hold", "cut", "sit")
-            if front and action != "cut":
-                x += 0.09 * side * p.size
-            held = action in ("hold", "cut", "walk", "stand", "talk", "look_up", "sad", "cry")
-            o.location = place.world(x + (0 if front else side * 0.42), along - (0.64 if front else 0.5) * p.size, (1.06 - (0.10 if line["prop"].startswith("test") or line["prop"] == "note" else 0.14 if line["prop"] == "raincloud" else 0) if front else 0.88 if held else 0.75) * p.size + (0.02 if action == "sit" else 0) + 0.015 * math.sin(t * 2))
-            o.rotation_euler = (math.radians(-12), 0, math.radians(place.turn + side * 9))
-            if action == "eat":
-                o.location = place.world(-(n - 1) / 2 * gap, along - 0.62 * p.size, (1.08 + 0.30 * ease(u / 0.35)) * p.size)  # to the mouth, then going in bites
-                o.scale = (1 - 0.65 * ease((u - 0.4) / 0.5),) * 3
-            else:
-                o.scale = (1, 1, 1)
             if line["prop"] == "chair":  # dragged up beside them
                 o.location, o.rotation_euler = place.world(-side * (0.75 + 0.9 * (1 - ease(u / 0.6))), along - 0.35, 0), (0, 0, math.radians(place.turn - side * 25))
             elif line["prop"] == "board":
@@ -985,15 +884,14 @@ class Film:
             elif line["place"] == "portraits" and action == "push":  # slides over the desk
                 o.location, o.rotation_euler = place.world(0, -0.42 - 0.34 * ease((u - 0.15) / 0.25), 0.775), (math.radians(-78), 0, math.radians(place.turn))
             elif n == 2 and action in ("give", "push"):
-                k = ease((u - 0.1) / 0.4)
-                between = -0.12 + 0.24 * k if action == "give" else 0.10 - 0.42 * k
-                o.location = place.world(between, along - 0.36, (0.75 + 0.17 * k if action == "give" else 0.92 + 0.1 * k) * p.size)
-                o.rotation_euler = (0, math.radians(0 if action == "give" else -35 * k), math.radians(place.turn))
+                o.location, tilt = self.passing(line, u, p.size)
+                o.rotation_euler, o.scale = (0, math.radians(tilt), math.radians(place.turn)), (1, 1, 1)
             if line["drop"] and u > 0.55:  # it slips out of the hand
                 fall = 4.9 * ((u - 0.55) * length) ** 2
                 o.rotation_euler.y = min(1.6, 5 * fall)
                 o.location.z = max(place.mark[2] + 0.05, o.location.z - fall)
-            hide(o, False)
+            for q in (o, *o.children):
+                hide(q, False)
         if action == "sit":  # a school chair and desk for everybody
             for i, p in enumerate(cast):
                 x = (i - (n - 1) / 2) * gap
@@ -1015,7 +913,7 @@ class Film:
 # ---------------------------------------------------------------- render
 def stands(line, shot):
     """Can the scenery of this shot be rendered once? Only people, pets and props may move in it."""
-    return (line["action"] not in (*SPEED, "place", "ring", "sleep", "fall") and line["place"] not in ("wall", "radio", "tower") and line["time"] not in ("storm", "snow")
+    return (line["action"] not in (*SPEED, "place", "ring", "cut", "sleep", "fall") and line["place"] not in ("wall", "radio", "tower") and line["time"] not in ("storm", "snow")
             and not (line["crowd"] or line["fx"] or line["drive"] or line["glow"] or line["host"] or line["drop"]) and bool(line["who"] or line["pet"]) and shot["framing"] != "item")
 
 

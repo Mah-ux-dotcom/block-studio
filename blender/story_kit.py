@@ -15,6 +15,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import bpy  # type: ignore  # first: it provides bmesh and mathutils
 import bmesh  # type: ignore
+import numpy as np
 from mathutils import Euler, Matrix, Vector  # type: ignore
 
 import anim_logic as A  # noqa: E402
@@ -208,6 +209,8 @@ class Parts:
         k = self.mats.index(mat)
         for v in verts:
             v.co = m @ v.co
+        if smooth is None:  # only move them
+            return self
         for f in {f for v in verts for f in v.link_faces}:
             f.material_index, f.smooth = k, smooth
         return self
@@ -565,10 +568,11 @@ def hair_shape(style):
     return ((0, 0.04, 0.2), (0.67, 0.68, 0.56 if style in ("curly", "short", "spiky", "bun", "ponytail") else 0.6), 0.46, 0.45), locks
 
 
-def sculpt_hair(name, style, material, centre, U):
+def sculpt_hair(name, style, material, centre, U, hat=None, light=0.35):
     """One sculpted, smooth hair piece like the ones in the Roblox shop: strands melted into a single surface."""
     if style == "bald":
         return None
+    from story_hats import press  # it needs this module first
     (at, size, front, square), locks = hair_shape(style)
     verts, faces = [], []
     cap = bmesh.new()
@@ -594,11 +598,18 @@ def sculpt_hair(name, style, material, centre, U):
     m = o.modifiers.new("soften", "SMOOTH")
     m.factor, m.iterations = 0.5, 2
     m = o.modifiers.new("lighten", "DECIMATE")
-    m.ratio = 0.35
+    m.ratio = light
     done = bpy.data.meshes.new_from_object(o.evaluated_get(bpy.context.evaluated_depsgraph_get()))
     o.modifiers.clear()
     o.data = done
     bpy.data.meshes.remove(me)
+    if hat:
+        co = np.empty(len(done.vertices) * 3, np.float32)
+        done.vertices.foreach_get("co", co)
+        co = co.reshape(-1, 3)
+        co = press(hat, (co - np.array(centre)) / U) * U + np.array(centre)
+        done.vertices.foreach_set("co", co.astype(np.float32).ravel())
+        done.update()
     done.materials.clear()
     done.materials.append(material)
     for f in done.polygons:
@@ -607,7 +618,7 @@ def sculpt_hair(name, style, material, centre, U):
 
 
 class Person:
-    def __init__(self, K, name, skin, top, bottom, hair, hair_colour, size=1.0, sleeves="long", shoes=(0.95, 0.95, 0.95), extra=None, legs="long", zombie=False, eye=(0.36, 0.20, 0.10), live=False, cruel=False, head_size=1.0):
+    def __init__(self, K, name, skin, top, bottom, hair, hair_colour, size=1.0, sleeves="long", shoes=(0.95, 0.95, 0.95), extra=None, legs="long", zombie=False, eye=(0.36, 0.20, 0.10), live=False, cruel=False, head_size=1.0, looks=None):
         self.zombie = zombie
         look = {"skin": skin, "top": top, "bottom": bottom, "shoes": shoes, "hair": hair_colour, "hair_length": "bald", "sleeves": sleeves, "legs": legs, "dress": False}
         self.rig, _ = R.build_avatar(name, look, 0)
@@ -627,20 +638,27 @@ class Person:
             self.mat = self._face(K, skin)
             head.data.materials[0] = self.mat
         centre = Vector((0, 0, (A.JOINTS["Head"][2] + 0.6) * U))
-        p = Parts()
-        hm = K.flat(hair_colour, 0.45)
+        hm, on_head = K.flat(hair_colour, 0.45), None
         if extra:
-            extra(K, p, centre, U)
-            on_head = p.build(name + "_Extra")
-        piece = sculpt_hair(name + "_Hair", hair, hm, centre, U)
+            from story_hats import wear
+            if callable(extra):  # something made for one film
+                worn = Parts()
+                extra(K, worn, centre, U)
+                extra = None
+            else:
+                worn = wear(K, extra, top, hair_colour)
+                worn._paint(list(worn.bm.verts), worn.mats[0], Matrix.Translation(centre) @ Matrix.Scale(U, 4), None)
+            on_head = worn.build(name + "_Extra")
+            on_head.visible_shadow = extra not in ("cap", "officer", "hat", "strawhat", "helmet", "hardhat", "goggles")  # a brim must not darken the face
+        piece = sculpt_hair(name + "_Hair", hair, hm, centre, U, extra)
         self.rest = {b: self.rig.data.bones[b].matrix_local.to_3x3() for b in C.R15_PARENTS}
         self.rig.scale = (size,) * 3
         self.size = size
-        for o in (piece, on_head if extra else None):
+        for o in (piece, on_head):
             if o:
                 self.add(o, "Head")
         if live:
-            self.features = Face(K, name, skin, eye, U, centre, lambda a, b, k: tuple(x + (y - x) * k for x, y in zip(a, b)), zombie, cruel=cruel)
+            self.features = Face(K, name, skin, eye, U, centre, lambda a, b, k: tuple(x + (y - x) * k for x, y in zip(a, b)), zombie, cruel=cruel, looks=looks)
             self.add(self.features.obj, "Head")
             for side in ("Left", "Right"):  # round joints, so that bent arms and legs stay in one piece
                 for bone, up, r in (("LowerArm", "UpperArm", 0.485), ("LowerLeg", "UpperLeg", 0.485), ("UpperArm", "UpperArm", 0.47)):
@@ -720,6 +738,26 @@ class Person:
         self.show()
         return self
 
+    def chest(self, p):
+        """Rest-pose coordinates (metres, size 1) to world, as the upper body moves in pose p."""
+        turn = lambda b: Euler([math.radians(x) for x in p.get(b, (0, 0, 0))]).to_matrix().to_4x4()
+        a, b = (Vector(A.JOINTS[k]) * A.STUD for k in ("LowerTorso", "UpperTorso"))
+        world = Matrix.Translation(self.rig.location) @ self.rig.rotation_euler.to_matrix().to_4x4() @ Matrix.Scale(self.size, 4)
+        return world @ Matrix.Translation(a + Vector(p.get("root", (0, 0, 0))) * A.STUD) @ turn("LowerTorso") @ Matrix.Translation(b - a) @ turn("UpperTorso") @ Matrix.Translation(-b)
+
+    @staticmethod
+    def reach(side, to):
+        """({bone: turn} that brings a hand to a point in rest-pose coordinates, the point it really gets to)."""
+        shoulder = Vector(A.JOINTS[side + "UpperArm"]) * A.STUD
+        up, low = 1.0 * A.STUD, 0.88 * A.STUD  # shoulder to elbow, elbow to the palm
+        way = Vector(to) - shoulder
+        far = max(0.45 * A.STUD, min(way.length, (up + low) * 0.995))
+        way = way.normalized() * far
+        bend = math.pi - math.acos(max(-1.0, min(1.0, (up * up + low * low - far * far) / (2 * up * low))))
+        rest = Vector((0, 0, -up)) + Euler((-bend, 0, 0)).to_matrix() @ Vector((0, 0, -low))
+        turn = rest.rotation_difference(way).to_euler("XYZ")
+        return {side + "UpperArm": tuple(math.degrees(x) for x in turn), side + "LowerArm": (-math.degrees(bend), 0, 0)}, shoulder + way
+
     def pose(self, p, **over):
         """p: {bone: (rx, ry, rz)} in the avatar's axes (clip_logic); keyword bones replace entries."""
         p = {**p, **over}
@@ -728,37 +766,6 @@ class Person:
             self.rig.pose.bones[b].rotation_euler = (self.rest[b].inverted() @ turn @ self.rest[b]).to_euler("XYZ")
         self.rig.pose.bones["LowerTorso"].location = self.rest["LowerTorso"].inverted() @ (Vector(p.get("root", (0, 0, 0))) * A.STUD)
         return self
-
-
-def zombie_parts(K, shirt, trousers, person=None):
-    """Light-weight zombie for crowds: (body, head) meshes. The head turns around its own origin, the neck.
-    person: a skin colour makes an ordinary bystander instead."""
-    skin, eye, ink = K.flat(person or (0.42, 0.60, 0.34), 0.8), K.glow("Eyes", (1.0, 0.85, 0.35), 2.2), K.flat((0.07, 0.05, 0.06), 0.6)
-    b, h = Parts(), Parts()
-    top, legs = K.flat(shirt, 0.85, "noise", 5, 0.35), K.flat(trousers, 0.85, "noise", 5, 0.35)
-    for s in (-1, 1):
-        b.box((s * 0.15, 0.03 * s, 0.34), (0.28, 0.28, 0.68), legs, bevel=0.02).box((s * 0.15, 0.03 * s, 0.05), (0.29, 0.30, 0.1), ink)
-        if person:
-            b.box((s * 0.43, 0, 1.06), (0.27, 0.27, 0.46), top, bevel=0.02).box((s * 0.43, 0, 0.76), (0.25, 0.25, 0.16), skin, bevel=0.02)
-            continue
-        b.box((s * 0.43, -0.16, 1.14 + 0.03 * s), (0.27, 0.44, 0.27), top, (6 * s, 0, 0), bevel=0.02).box((s * 0.43, -0.50, 1.12 + 0.05 * s), (0.25, 0.30, 0.25), skin, (6 * s, 0, 0), bevel=0.02)
-    b.box((0, 0, 0.98), (0.57, 0.29, 0.6), top, bevel=0.02)
-    h.box((0, 0, 0.18), (0.36, 0.35, 0.36), skin, bevel=0.06).ball((0, 0.03, 0.30), 0.2 if not person else 0.225, K.flat((0.10, 0.08, 0.07) if not person else tuple(0.15 + 0.4 * x for x in trousers), 0.7), (1, 1, 0.55 if not person else 0.75), 2)
-    if person:
-        for s in (-1, 1):
-            h.ball((s * 0.075, -0.172, 0.2), 0.024, ink, (1, 0.4, 1.6), 2)
-        h.box((0, -0.176, 0.10), (0.09, 0.012, 0.014), ink)
-        out = b.build("PBody"), h.build("PHead")
-        for o in out:
-            o.hide_render = True
-        return out
-    for s in (-1, 1):
-        h.ball((s * 0.085, -0.17, 0.21), 0.042 if s < 0 else 0.032, eye, (1, 0.4, 1), 2)
-    h.box((0.01, -0.176, 0.09), (0.16, 0.012, 0.055), ink, (0, 8, 0))
-    out = b.build("ZBody"), h.build("ZHead")
-    for o in out:
-        o.hide_render = True
-    return out
 
 
 class Dog:

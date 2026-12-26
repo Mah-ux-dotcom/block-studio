@@ -16,9 +16,15 @@ from mathutils import Matrix, Vector  # type: ignore
 
 import set_library as S
 import set_locations as L
-from story_kit import zombie_parts, WARM, Look, Parts, car, disc, house, lamp_post, lin, link, pine, round_tree, set_halo
+from anim_logic import STUD
+from story_crowd import people
+from story_kit import WARM, Look, Parts, car, disc, house, lamp_post, lin, link, pine, round_tree, set_halo
 from story_gods import Gods
 from story_logic import INDOOR
+from story_props import bell, wheel
+from story_shapes import tube
+
+PULL = 0.17  # metres the bell rope moves up and down
 
 
 @dataclass
@@ -284,30 +290,36 @@ class World(Gods):
         self.stars.hide_render = True
 
     def make_people(self, count):
-        """Bystanders, built like the horde."""
-        skins = ((0.95, 0.78, 0.62), (0.48, 0.30, 0.20), (0.78, 0.55, 0.38), (0.90, 0.68, 0.50), (0.35, 0.22, 0.15), (0.98, 0.84, 0.72))
-        shirts = ((0.85, 0.25, 0.2), (0.2, 0.45, 0.8), (0.95, 0.75, 0.2), (0.3, 0.6, 0.35), (0.6, 0.35, 0.7), (0.9, 0.9, 0.88))
-        legs = ((0.2, 0.25, 0.4), (0.3, 0.2, 0.15), (0.25, 0.25, 0.28))
-        self.folk = self._pool([zombie_parts(self.K, shirts[i], legs[i % 3], skins[i]) for i in range(6)], count)
+        """Bystanders: a town of different people, used again and again in a big crowd."""
+        self.folk = self._pool(people(self.K, min(count, 44)), count)
 
     def make_horde(self, count):
-        """Crowd of simple zombies; they share their meshes, so hundreds cost little."""
-        self.horde += self._pool([zombie_parts(self.K, a, b) for a, b in (((0.30, 0.34, 0.45), (0.22, 0.20, 0.22)), ((0.48, 0.24, 0.22), (0.20, 0.24, 0.32)), ((0.42, 0.40, 0.30), (0.26, 0.20, 0.16)), ((0.28, 0.42, 0.42), (0.18, 0.18, 0.22)))], count - len(self.horde))
+        """Crowd of zombies who were all somebody else once; copies share their meshes, so hundreds cost little."""
+        kinds = people(self.K, min(count, 16), 33, True)
+        self.horde += self._pool(kinds, count - len(self.horde))
 
     @staticmethod
     def _pool(kinds, count):
-        out, r = [], random.Random(21)
+        out, r, order = [], random.Random(21), []
         while len(out) < count:
-            body, head = (link(bpy.data.objects.new(o.name, o.data)) for o in kinds[len(out) % len(kinds)])
-            head.parent, head.location = body, (0, 0, 1.28)
-            k = r.uniform(0.92, 1.12)
-            body.scale = (k, k, k * r.uniform(0.95, 1.06))
+            if not order:  # everybody once, then again in another order
+                order = list(kinds)
+                r.shuffle(order) if out else None
+            b, h, (wide, tall) = order.pop()
+            body, head = (link(bpy.data.objects.new(o.name, o.data)) for o in (b, h))
+            head.parent, head.location = body, (0, 0, 4.0 * STUD)
+            k = r.uniform(0.94, 1.04)
+            body.scale = (k * wide, k * wide, k * tall)
+            head.scale = (1, 1, wide / tall)
             body.hide_render = head.hide_render = True
             out.append((body, head, r.random()))
         return out
 
-    def crowd(self, spots, t, lift, who=None, bow=0.0):
-        """spots: [(x, y, z, heading)]; lift 0 = heads hanging, 1 = heads up and staring."""
+    def crowd(self, spots, t, lift, who=None, bow=0.0, near=None):
+        """spots: [(x, y, z, heading)]; lift 0 = heads hanging, 1 = heads up and staring. near: keep free what lies before this
+        point, on the camera's side."""
+        if near:
+            spots = [s for s in spots if s[1] > near[1]]
         for (body, head, luck), (x, y, z, turn) in zip(who or self.horde, spots):
             body.location = (x, y, z + 0.02 * abs(math.sin(t * 3 + luck * 9)))
             body.rotation_euler = (math.radians(4 + bow + 3 * math.sin(t * 1.3 + luck * 7)), math.radians(4 * math.sin(t * 2.1 + luck * 20)), math.radians(turn + 14 * (luck - 0.5)))
@@ -342,11 +354,11 @@ class World(Gods):
         p.box((x, y - 0.19, z + r * 0.36), (r * 0.08, 0.03, r * 0.8), ink).box((x, y - 0.19, z - r * 0.25), (r * 0.12, 0.03, r * 0.56), ink).cyl((x, y - 0.2, z), r * 0.1, 0.05, ink, (90, 0, 0))
 
     def _bell_mesh(self, name, k):
-        gold = self.K.flat((0.86, 0.62, 0.18), 0.25)
-        p = Parts()
-        p.cyl((0, 0, -0.75 * k), 0.62 * k, 0.9 * k, gold, r2=0.36 * k, seg=32).cyl((0, 0, -1.26 * k), 0.82 * k, 0.16 * k, gold, r2=0.62 * k, seg=32).ball((0, 0, -0.32 * k), 0.37 * k, gold, (1, 1, 0.6))
-        p.cyl((0, 0, -0.1 * k), 0.07 * k, 0.3 * k, gold).ball((0, 0, -1.4 * k), 0.15 * k, self.K.flat((0.25, 0.2, 0.15), 0.4), sub=2)
-        return p.build(name)
+        """A bell hanging from its beam, clapper included."""
+        p, clapper = bell(self.K, k)
+        c, o = clapper.build(name + "Clapper"), p.build(name)
+        c.parent = o
+        return o
 
     def _tower(self):
         K, rng, p = self.K, self.rng, Parts()
@@ -374,42 +386,72 @@ class World(Gods):
         self.places["tower"] = Place((0, -1, 0.03), 0, 8, 14, 0, [((1.6, -11, 1.3), (1.1, -9.2, 1.5), (0, 9, 7.6), 25), ((0.7, -2.6, 7.4), (0.35, -0.6, 8.4), (0, 6.4, 9.2), 33)])
 
     def _belfry(self):
+        """The bell in its timber frame: the rope runs from the big wheel over a pulley and down to the ringer."""
         K, p = self.K, Parts()
-        stone, wood = K.flat((0.58, 0.55, 0.56), 0.9, "brick", 1.3), K.flat((0.45, 0.30, 0.19), 0.7, "planks", 1.4)
+        stone, wood, iron = K.flat((0.58, 0.55, 0.56), 0.9, "brick", 1.3), K.flat((0.45, 0.30, 0.19), 0.7, "planks", 1.4), K.flat((0.17, 0.17, 0.20), 0.45)
         p.box((0, 0, -0.15), (7.4, 7.4, 0.3), wood)
         for sx in (-1, 1):
-            p.box((sx * 3.3, 3.3, 2.3), (0.9, 0.9, 4.9), stone).box((sx * 3.5, 0, 0.35), (0.4, 7, 0.7), stone)
-        p.box((0, 3.5, 0.35), (7, 0.4, 0.7), stone).box((0, 0, 5.0), (8, 8, 0.4), wood)
-        for y in (-0.6, 1.7, 3.3):
-            p.box((0, y, 4.65), (7.6, 0.35, 0.4), wood)
+            p.box((sx * 3.3, 3.3, 2.9), (0.9, 0.9, 6.1), stone).box((sx * 3.5, 0, 0.35), (0.4, 7, 0.7), stone)
+        p.box((0, 3.5, 0.35), (7, 0.4, 0.7), stone).box((0, 0, 6.15), (8, 8, 0.4), wood)
+        for y in (-0.85, 3.3):
+            p.box((0, y, 5.82), (7.6, 0.3, 0.36), wood)
+        by, bz, k, wx, wr = 1.7, 4.5, 1.5, 1.42, 0.92  # bell, wheel
+        for sx in (-1, 1):  # the frame it swings in: two beams on posts, with braces
+            x = sx * 1.98
+            p.box((x, 1.7, bz - 0.24), (0.24, 3.6, 0.26), wood, bevel=0.02).box((x, 1.7, bz - 0.07), (0.20, 0.34, 0.10), iron, bevel=0.02)
+            for y in (0.0, 3.4):
+                p.box((x, y, 5.05), (0.22, 0.22, 1.9), wood, bevel=0.02)
+            for y, a in ((0.42, -40), (2.98, 40)):
+                p.box((x, y, 4.72), (0.12, 0.12, 0.95), wood, (a, 0, 0))
+        self.rope_at = rx, ry = 0.46, -0.85
+        top = bz + wr
+        p.box((rx, ry, top + 0.12), (0.05, 0.12, 0.40), iron)
+        for dx in (-0.05, 0.05):
+            p.cyl((rx + dx, ry + 0.09, top - 0.09), 0.14, 0.02, wood, (0, 90, 0), seg=28)
+        p.cyl((rx, ry + 0.09, top - 0.09), 0.10, 0.10, iron, (0, 90, 0), seg=24).cyl((rx, ry + 0.09, top - 0.09), 0.025, 0.22, iron, (0, 90, 0), seg=12)
+        hemp = K.flat((0.86, 0.76, 0.56), 0.95)
+        tube(p, [(wx, by, top), (wx + (rx - wx) * 0.5, by + (ry + 0.09 - by) * 0.5, top - 0.02), (rx, ry + 0.09, top + 0.02), (rx, ry + 0.03, top + 0.0), (rx, ry, top - 0.10)], 0.032, hemp, 10)
         p.build("Belfry")
-        self.bell = self._bell_mesh("Bell", 1.5)
-        self.bell.location = (0, 1.7, 4.5)
-        rope = K.flat((0.82, 0.68, 0.42), 0.95)
-        for name, a, b in (("RopeTop", 1.55, 4.5), ("RopeEnd", 0.12, 1.55)):
-            q = Parts()
-            q.cyl((0, 0, (a + b) / 2), 0.035, b - a, rope, seg=10)
-            if name == "RopeEnd":
-                q.ball((0, 0, 0.16), 0.08, rope, sub=2)
-            o = q.build(name)
-            o.location = (0.46, -0.85, 0)
-            setattr(self, name.lower(), o)
+        self.bell = self._bell_mesh("Bell", k)
+        self.bell.location = (0, by, bz)
+        q = Parts()
+        wheel(q, K, wx, wr)
+        w = q.build("BellWheel")
+        w.parent = self.bell
+        self.clapper = next(c for c in self.bell.children if "Clapper" in c.name)
+        cut = self.rope_cut = 0.95
+        q = Parts()
+        q.cyl((0, 0, (cut + top) / 2), 0.032, top - cut, hemp, seg=12)
+        self.ropetop = q.build("RopeTop", (rx, ry, 0))
+        q = Parts()  # the woolly grip that every bell rope has: the only part whose movement shows
+        colours = [K.flat(c, 0.95) for c in ((0.80, 0.14, 0.16), (0.95, 0.94, 0.90), (0.16, 0.30, 0.70))]
+        for i in range(12):
+            q.cyl((0, 0, 1.36 + 0.055 * i), 0.052 - 0.012 * (i in (0, 11)), 0.056, colours[i % 3], seg=14)
+        self.sally = q.build("Sally", (rx, ry, 0))
+        q = Parts()
+        tube(q, [(0, 0, cut), (0.004, 0, 0.7), (0, 0, 0.30), (0.03, -0.01, 0.09), (0.15, -0.05, 0.035), (0.26, 0.03, 0.03), (0.20, 0.15, 0.03), (0.06, 0.13, 0.03)], 0.032, hemp, 10)
+        self.ropeend = q.build("RopeEnd", (rx, ry, 0))
         o = light("BellLight", "POINT", 0.3)
         o.location, o.data.energy, o.data.color = (-1.7, -1.6, 1.4), 650, (1.0, 0.80, 0.55)
         self._skyline(26, 60, -13, 4)
-        self.places["belfry"] = Place((0, -0.35, 0.0), 0, 5.4, 0, 0, [((1.5, -4.4, 0.9), (0.9, -3.8, 1.1), (0, 1.7, 3.2), 26), ((-1.6, -3.6, 1.6), (-1.2, -2.9, 1.8), (0, 1.7, 3.2), 32)])
+        self.places["belfry"] = Place((0, -0.35, 0.0), 0, 5.4, 0, 0, [((1.5, -4.4, 0.9), (0.9, -3.8, 1.1), (0.2, 1.4, 3.5), 24), ((-1.6, -3.6, 1.6), (-1.2, -2.9, 1.8), (0.2, 1.5, 3.7), 27)])
 
     def ring(self, action, t, u):
-        """Move the bell and its rope for this moment."""
+        """Move the bell, its wheel and its rope for this moment."""
         if "belfry" not in self.sets:
             return
         k = {"ring": 24.0}.get(action, 1.5)
         self.bell.rotation_euler = (math.radians(k * math.sin(t * 6.6)), 0, 0)
-        pull = 0.16 * max(0.0, math.sin(t * 6.6)) if action == "ring" else 0.0
+        self.clapper.rotation_euler = (math.radians(-k * 0.75 * math.sin(t * 6.6 - 0.9)), 0, 0)
+        self.sally.location.z = -PULL * math.sin(t * 6.6) if action == "ring" else 0.0
         fallen = max(0.0, u - 0.42) if action == "cut" else 0.0
-        self.ropetop.location.z = -pull + min(0.5, fallen * 4)
-        self.ropeend.location.z = -pull - min(1.0, 14 * fallen ** 2) * 0.1
-        self.ropeend.rotation_euler = (math.radians(min(84, 900 * fallen ** 2)), 0, math.radians(35))
+        up = min(0.45, fallen * 4)  # the cut rope jumps up
+        self.ropetop.scale.z = 1 - up / (5.42 - self.rope_cut)
+        self.ropetop.location.z = 5.42 * (1 - self.ropetop.scale.z)
+        if action == "cut":
+            self.sally.location.z = up
+        self.ropeend.location.z = -0.02 * min(1.0, 14 * fallen ** 2)
+        self.ropeend.rotation_euler = (math.radians(min(84, 900 * fallen ** 2)), 0, math.radians(35 * min(1.0, 30 * fallen)))
 
     def _rooftop(self):
         K, p = self.K, Parts()

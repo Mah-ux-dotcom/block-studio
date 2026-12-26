@@ -34,7 +34,7 @@ export default function StoryPage(){
  const [text,setText]=useState(""),[cast,setCast]=useState<StoryCharacter[]>([]),[pet,setPet]=useState<StoryPet|null>(null);
  const [edits,setEdits]=useState<Record<string,Partial<StoryLine>>>({}),[ownCast,setOwnCast]=useState(false);
  const [quality,setQuality]=useState("standard"),[aspect,setAspect]=useState("vertical"),[voice,setVoice]=useState("lively"),[captions,setCaptions]=useState(false),[music,setMusic]=useState(false),[fixed,setFixed]=useState<StoryLine[]|null>(null),[narrator,setNarrator]=useState<string|undefined>();
- const [silent,setSilent]=useState(false),[title,setTitle]=useState(""),[coverTitle,setCoverTitle]=useState(true),[hooks,setHooks]=useState<string[]>([]),[saved,setSaved]=useState<StoryCharacter[]>([]);
+ const [silent,setSilent]=useState(false),[title,setTitle]=useState(""),[coverTitle,setCoverTitle]=useState(true),[coverAt,setCoverAt]=useState(""),[hooks,setHooks]=useState<string[]>([]),[saved,setSaved]=useState<StoryCharacter[]>([]);
  const [ready,setReady]=useState<{voices:Record<string,string>;problems:string[]}|null>(null),[message,setMessage]=useState(""),[busy,setBusy]=useState(false);
  const [job,setJob]=useState<Job|null>(null),[pictures,setPictures]=useState<{files:string[];of:string}|null>(null);const jobKind=useRef<{stills:boolean;of:string}>({stills:false,of:""});
 
@@ -47,7 +47,7 @@ export default function StoryPage(){
  useEffect(()=>{const f=findCast(text);
   if(!ownCast){setCast(f.cast.map(c=>saved.find(x=>x.name===c.name)||c));setPet(f.pet);}
  },[text,ownCast,saved]);
- const start=(t:string,name:string,first:string[],ready?:Story)=>{if(text.trim()&&text!==EXAMPLE&&!window.confirm("Replace the story you have now?"))return false;setText(t);setTitle(name);setHooks(first);setFixed(null);setNarrator(undefined);setOwnCast(!!ready);if(ready){setCast(ready.cast);setPet(ready.pet);}setEdits(ready?byWords(ready.lines):{});setPictures(null);return true;};
+ const start=(t:string,name:string,first:string[],ready?:Story)=>{if(text.trim()&&text!==EXAMPLE&&!window.confirm("Replace the story you have now?"))return false;setText(t);setTitle(name);setHooks(first);setCoverAt("");setFixed(null);setNarrator(undefined);setOwnCast(!!ready);if(ready){setCast(ready.cast);setPet(ready.pet);}setEdits(ready?byWords(ready.lines):{});setPictures(null);return true;};
  const keep=(work:Promise<StoryCharacter[]>)=>work.then(setSaved).catch(e=>setMessage(e instanceof Error?e.message:String(e)));
 
  // a change to one line is remembered by its words, so editing another line does not lose it
@@ -68,7 +68,7 @@ export default function StoryPage(){
    const steps:{action:string;title:string;params:Record<string,unknown>}[]=[];
    if(!stills&&voice&&!silent)steps.push({action:"tts.lines",title:"Record the narrator",params:{lines:story.lines.map(l=>({speaker:"Narrator",text:l.text})),...(voice==="piper"?{lengthScale:0.95}:{lively:voice})}},{action:"audio.assemble",title:"Put the narration together",params:{gapSeconds:voice==="piper"?0.35:0.2}});
    steps.push({action:"story.render",title:stills?"Render a picture of every line":"Render the story",params:{story,aspect,stills,music}});
-   if(!stills)steps.push({action:"story.assemble",title:"Finish the video and its cover",params:{captions,silent,cover:{line:coverLine(story),title:coverTitle?title:""}}});
+   if(!stills)steps.push({action:"story.assemble",title:"Finish the video and its cover",params:{captions,silent,cover:{line:story.lines[Number(coverAt)]&&coverAt!==""?Number(coverAt):coverLine(story),title:coverTitle?title:""}}});
    const post=async(url:string,body:unknown)=>{const r=await fetch(url,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)});const d=await r.json();if(!r.ok)throw new Error(d.error);return d;};
    const d=await post("/api/jobs/direct",{mode:"roblox",quality,summary:(stills?"Story pictures: ":"Story video: ")+story.lines[0].text.slice(0,80),prompt:text,steps});
    jobKind.current={stills,of:signature};
@@ -137,6 +137,7 @@ export default function StoryPage(){
    {ready&&!Object.keys(ready.voices).length&&<p className="mt-1 text-xs text-tungsten">For a voice, turn on Piper under <a className="underline" href="/?tab=integrations">Studios &amp; integrations</a> and set the lively narrator folder or a voice model. STORY_VIDEOS.md has the steps.</p>}
    <label className="mt-2 flex items-center gap-2 text-sm"><input type="checkbox" checked={captions} onChange={e=>setCaptions(e.target.checked)}/> Words on the video, one at a time</label>
    <label className="mt-2 flex items-center gap-2 text-sm"><input type="checkbox" checked={silent} onChange={e=>setSilent(e.target.checked)}/> No sound at all (to add your own voice and music later)</label>
+   <label className={label+" mt-3"}>Scene for the cover picture<select value={story.lines[Number(coverAt)]?coverAt:""} onChange={e=>setCoverAt(e.target.value)} className={input}><option value="">Choose for me (scene {coverLine(story)+1})</option>{story.lines.map((l,i)=><option key={i} value={i}>{i+1}. {l.text.slice(0,70)}</option>)}</select></label>
    <label className="mt-2 flex items-center gap-2 text-sm"><input type="checkbox" checked={coverTitle} onChange={e=>setCoverTitle(e.target.checked)}/> Put the title on the cover picture</label>
    <label className="mt-2 flex items-center gap-2 text-sm"><input type="checkbox" checked={music&&!silent} disabled={silent} onChange={e=>setMusic(e.target.checked)}/> Background music made by BlockTales (leave off to add your own in TikTok or CapCut)</label>
    <div className="mt-5 flex flex-wrap gap-3"><button disabled={blocked} onClick={()=>make(false)} className={primary}>Make my video</button><button disabled={blocked} onClick={()=>make(true)} className="rounded border border-monitor px-5 py-3 text-sm text-monitor disabled:opacity-40">Preview the pictures first</button></div>

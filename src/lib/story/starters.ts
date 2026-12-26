@@ -75,7 +75,7 @@ That night, I picked up my phone and I called yesterday.
 I said, "Ivy, do not take the bus tomorrow."`,
   cast: { Ivy: { hair: "bob" }, Jonah: { hair: "afro" } },
   scenes: { 1: { place: "bedroom", time: "night", who: ["Ivy"], action: "hold", prop: "phone", mood: "shock" }, 2: { time: "night", action: "talk", mood: "worried" }, 3: { place: "bedroom", time: "night", action: "hold", prop: "phone", mood: "shock", say: "none" }, 4: { place: "bedroom", time: "night" }, 5: { action: "stand" }, 6: { action: "hold", prop: "phone", mood: "worried" }, 8: { place: "town" }, 9: { mood: "worried" }, 10: { mood: "look", action: "stand" }, 11: { who: ["Jonah"] }, 12: { action: "sad", mood: "sad" }, 13: { mood: "smile" }, 14: { place: "bedroom", action: "hold", prop: "phone", mood: "look" }, 15: { place: "bedroom", action: "talk", mood: "smile", framing: "close" } } },
- { id: "lanterns", title: "The God of Small Things", genre: "fantasy", text: `Every god in the temple was huge, except one.
+ { id: "lanterns", title: "The Smallest God", genre: "fantasy", text: `Every god in the temple was huge, except one.
 Her name was Wren, and she was the god of small things.
 The great god Orrin laughed at her. "Who prays for a lost button?"
 So Wren left heaven, and she walked down to the town.

@@ -46,7 +46,9 @@ async function buildCharacter(context:DriverContext){
  if(!uuid.test(characterId))throw new Error("character.build needs params.characterId (a saved character's id).");
  const specPath=path.join(charactersDir(),characterId+".json");
  if(!await exists(specPath))throw new Error("Character "+characterId+" has no saved specification.");
- const out=await ensureDir(path.join(buildsDir(characterId),context.job.id));
+ // a second build of the same character in one job (e.g. another sculpt) gets a folder of its own
+ const first=context.job.plan.steps.findIndex(s=>s.action==="character.build"&&String(s.params?.characterId||"")===characterId);
+ const out=await ensureDir(path.join(buildsDir(characterId),context.job.id+(first>=0&&first!==context.stepIndex?"-step"+(context.stepIndex+1):"")));
  const options={quality:context.job.plan.quality,pose:p.pose||"relaxed",rig:p.rig||"default",skin:p.skin||"procedural",
   renders:Array.isArray(p.renders)?p.renders:undefined,exports:Array.isArray(p.exports)?p.exports:undefined};
  const optionsPath=path.join(out,"options.json");

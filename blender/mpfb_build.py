@@ -565,6 +565,20 @@ def build(spec: dict, output_dir: str, options: dict | None = None) -> dict:
         mp.TargetService.reapply_macro_details(basemesh)
         st["details"] = {k: round(v, 3) for k, v in macros.items()}
 
+    with Stage(report, "detail_targets") as st:
+        root = mp.LocationService.get_mpfb_data("targets")
+        applied = []
+        sculpt = BL.sculpt_targets(spec)
+        for rel, weight in BL.proportion_target_files(spec.get("proportions", {})) + sculpt:
+            path = os.path.join(root, *rel.split("/"))
+            if not os.path.exists(path):
+                st["missing"].append("target " + rel)
+                continue
+            mp.TargetService.load_target(basemesh, path, weight=weight)
+            applied.append({"target": rel, "weight": weight})
+        st["details"] = {"applied": applied, "sculpt": spec.get("sculpt") or "none"}
+
+    # after the detail targets: the comic sculpt lengthens head, chin and torso, so fitting first overshot
     with Stage(report, "height_fit") as st:
         target = float(spec.get("height", 1.7))
         if spec.get("sculpt") in ("manhwa", "manga", "comic") and not spec.get("heightExact"):
@@ -585,19 +599,6 @@ def build(spec: dict, output_dir: str, options: dict | None = None) -> dict:
         st["details"] = {"target_m": target, "achieved_m": round(final, 3), "height_macro": round(value, 4)}
         if abs(final - target) > 0.03:
             st["missing"].append(f"Height {target} m is outside what MPFB's height slider reaches for this body; got {final:.2f} m.")
-
-    with Stage(report, "detail_targets") as st:
-        root = mp.LocationService.get_mpfb_data("targets")
-        applied = []
-        sculpt = BL.sculpt_targets(spec)
-        for rel, weight in BL.proportion_target_files(spec.get("proportions", {})) + sculpt:
-            path = os.path.join(root, *rel.split("/"))
-            if not os.path.exists(path):
-                st["missing"].append("target " + rel)
-                continue
-            mp.TargetService.load_target(basemesh, path, weight=weight)
-            applied.append({"target": rel, "weight": weight})
-        st["details"] = {"applied": applied, "sculpt": spec.get("sculpt") or "none"}
 
     with Stage(report, "rig") as st:
         rig = mp.HumanService.add_builtin_rig(basemesh, rig_name)

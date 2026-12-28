@@ -68,6 +68,11 @@ async function withStudio<T>(context:DriverContext,fn:(client:McpStdioClient)=>P
  }finally{client.close();}
 }
 
+/** Run fn with the Studio MCP client and its tools (used by obs.record to press Play). */
+export async function withStudioTools(context:DriverContext,fn:(client:McpStdioClient,tools:Awaited<ReturnType<McpStdioClient["listTools"]>>)=>Promise<void>){
+ return withStudio(context,async c=>fn(c,await c.listTools()));
+}
+
 async function runLuau(context:DriverContext,client:McpStdioClient,code:string){
  const tools=await client.listTools();
  const tool=tools.find(t=>t.name==="execute_luau")||tools.find(t=>/luau|execute/i.test(t.name));

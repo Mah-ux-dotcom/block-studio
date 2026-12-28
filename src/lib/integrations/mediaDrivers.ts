@@ -84,7 +84,7 @@ async function ffmpegPaths(){
  const ffprobe=path.dirname(ffmpeg)==="."?"ffprobe":path.join(path.dirname(ffmpeg),path.basename(ffmpeg).replace(/^ffmpeg/i,"ffprobe"));
  return {ffmpeg,ffprobe};
 }
-async function ffmpeg(context:DriverContext,args:string[],opts:{cwd?:string;label:string;timeoutMs?:number}){
+export async function ffmpeg(context:DriverContext,args:string[],opts:{cwd?:string;label:string;timeoutMs?:number}){
  const {ffmpeg:exe}=await ffmpegPaths();
  const r=await runProcess(context,exe,["-hide_banner","-loglevel","error","-y",...args],{cwd:opts.cwd,label:"FFmpeg ("+opts.label+")",timeoutMs:opts.timeoutMs});
  if(r.code!==0)throw new Error("FFmpeg "+opts.label+" failed: "+tail(r.stderr||r.stdout));
@@ -156,8 +156,14 @@ async function assembleAnimation(context:DriverContext,clipsPath:string){
 }
 
 async function assembleVideo(context:DriverContext){
- const p=context.step.params||{};const video=String(p.video||"");
+ const p=context.step.params||{};let video=String(p.video||"");
  const clipsPath=path.join(context.workspace,"animation","clips.json");
+ if(p.recording){ // a recording obs.record made in this job (recordings/<label>.*)
+  const dir=path.join(context.workspace,"recordings");const label=String(p.recording).replace(/[^\w-]/g,"");
+  const hit=(await exists(dir))?(await fs.readdir(dir)).find(f=>path.parse(f).name===label&&!f.endsWith(".json")):undefined;
+  if(!hit)throw new Error("No OBS recording \""+label+"\" in this job (the obs.record step before this one did not save one here).");
+  video=path.join(dir,hit);
+ }
  if(!video&&await exists(clipsPath))return assembleAnimation(context,clipsPath);
  if(!video||!path.isAbsolute(video))throw new Error("video.assemble needs rendered animation clips (an animation.render step) or params.video: the absolute path of a recorded clip (e.g. a Roblox Studio screen recording).");
  if(!await exists(video))throw new Error("Recording not found: "+video);

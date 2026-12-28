@@ -11,6 +11,29 @@ checkpoint. Not available in the container: Windows, the MakeHuman system asset 
 model, Roblox Studio, Clip Studio Paint and Ollama (their download hosts are blocked here). Krita 5.2.2
 (Linux) was installed for the Krita steps and run headless with `kritarunner`.
 
+## OBS Studio and PhotoStage, 2026-12-28
+
+**OBS Studio** (Studios & integrations → OBS Studio; address and password of OBS's built-in WebSocket server, OBS 28+):
+- `obs.record`: starts OBS's recording, waits, stops it and copies the file into the job (`recordings/`). In Roblox jobs
+  the director adds one per scene after `roblox.buildCutscene` (Record the Roblox cutscene = yes, the default), long
+  enough for its lines; it presses Play in Roblox Studio through Studio's MCP server when that offers a play tool
+  (otherwise the log asks you to press F5), and with one scene `video.assemble` adds the voices and subtitles to the
+  recording (`params.recording`).
+- `obs.showcase`: a scene "BlockTales showcase" playing the job's finished video, or its pages as a slideshow, fitted to
+  the canvas (Showcase scene after each job = yes adds it at the end of every job).
+- `obs.status`; the settings page's Test connection logs in and reports OBS's version and recording folder.
+- **Run for real** against OBS Studio 30.0.2 (WebSocket 5.3.4) on this Linux container (virtual display): password login
+  (a wrong password is reported as such), showcase scene with a job's video, a 12 s recording copied into the job, through
+  the app's job queue. **Not run:** pressing Play in Roblox Studio (no Roblox Studio on Linux), OBS on Windows.
+
+**PhotoStage** (NCH; it has no scripting interface, so BlockTales prepares the project):
+- `photostage.prepare` after the pages: the finished pages cut into slides in reading order (each page, then its panels;
+  or one per page), timed from the lettering (2.5 s + about 3.5 words a second), numbered so PhotoStage keeps the order,
+  `slides.txt` with the times and lettering, `dialogue.wav` when there is one, a guide, and with FFmpeg the same sequence as
+  a 1920×1080 preview video (slow push-in, fades through white, `slideshow.mp4`). Optionally opens PhotoStage with the slides.
+- **Run** through the app on a manga job: 7 slides, a 23 s preview made in 20 s. **Not run:** PhotoStage itself (Windows);
+  opening it with the slides as arguments is untested.
+
 ## Manga + manhwa rerun, 2026-12-28
 
 Run through the app (production desk, built-in director, quality draft, the Mara and Kai example prompt, whole plan approved)

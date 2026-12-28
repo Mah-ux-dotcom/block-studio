@@ -3,3 +3,5 @@ import "./blenderDriver";
 import "./mediaDrivers";
 import "./handoffDrivers";
 import "./robloxDriver";
+import "./obsDriver";
+import "./photoStageDriver";

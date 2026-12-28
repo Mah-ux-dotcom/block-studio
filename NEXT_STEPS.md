@@ -62,6 +62,14 @@ Not tested in real Studio yet, so do this before building on it (details: GAME_A
 2. Quality *Draft* → *Make my video*. Listen for the narrator, the music and the rain in the storm.
 3. If it stops, send the message shown on the page. The job log says whether Blender used EEVEE (graphics card) or Cycles.
 
+## 3b. OBS Studio and PhotoStage
+1. OBS Studio 28 or later → Tools → WebSocket Server Settings → Enable WebSocket server → Show Connect Info → copy the password.
+2. In OBS make a scene that captures the Roblox Studio window (Window Capture) and pick MP4 in Settings → Output → Recording.
+3. BlockTales → Studios & integrations → OBS Studio: on, address ws://127.0.0.1:4455, the password, Scene to record Roblox Studio = that scene → Test connection (it shows OBS's version and recording folder).
+4. Roblox job with Roblox Studio open: after the cutscene is built, the log says "OBS is recording"; press F5 if it asks you to. The recording is in the job's `recordings/` folder and, with one scene, `video/final.mp4` has the voices and subtitles on it.
+5. Showcase scene after each job = yes: OBS switches to "BlockTales showcase" playing the result.
+6. PhotoStage: on (executable path optional), then a manga job. Open `data/handoff/photostage/blocktales-…`: watch `slideshow.mp4`, then follow `README-PhotoStage.md` to build the same in PhotoStage and add music or narration.
+
 ## 4. Send back
 - Any failed stage text from the job logs or `character-stage-report.json`.
 - The probe report `data/characters/probes/<job>/character-stage-report.json`.

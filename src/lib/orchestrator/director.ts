@@ -121,7 +121,9 @@ function locationOf(sentence:string):string|null{
  return null;
 }
 
-export function direct(input:{prompt:string;mode:WorkspaceMode;allowed:IntegrationId[];saved:CharacterSpec[];built:Set<string>;/** manga/manhwa: posed stand-ins to draw over instead of 3D characters */mannequins?:boolean}):DirectorResult{
+export function direct(input:{prompt:string;mode:WorkspaceMode;allowed:IntegrationId[];saved:CharacterSpec[];built:Set<string>;/** manga/manhwa: posed stand-ins to draw over instead of 3D characters */mannequins?:boolean;
+ /** OBS: record the Roblox cutscene (scene = the OBS scene capturing Studio), end with a showcase scene */obs?:{recordRoblox?:boolean;scene?:string;showcase?:boolean};
+ /** PhotoStage slides: each panel or each page */slides?:"panel"|"page"}):DirectorResult{
  const {mode,allowed}=input;const prompt=quoteScriptLines(input.prompt);
  const notes:string[]=[];
  const has=(id:IntegrationId)=>allowed.includes(id);
@@ -233,6 +235,7 @@ export function direct(input:{prompt:string;mode:WorkspaceMode;allowed:Integrati
   else if(has("ffmpeg"))steps.push({action:"pages.assemble",title:mode==="manhwa"?"Assemble vertical strip":"Assemble manga pages",params:{layout:mode}});
   if(has("krita"))steps.push({action:"krita.compose",title:"Finish the pages in Krita (glow, light, grade; editable balloons and lettering)",params:{}});
   if(has("clipStudioPaint"))steps.push({action:"handoff.prepare",title:"Prepare Clip Studio Paint pages (layered PSD)",params:{launch:false}});
+  if(has("photoStage"))steps.push({action:"photostage.prepare",title:"Make a motion comic from the pages (slides for PhotoStage + preview video)",params:{by:input.slides||"panel"}});
  }
  if(allLines.length&&has("piper")){
   steps.push({action:"tts.lines",title:"Voice "+allLines.length+" line(s) with Piper",params:{lines:allLines}});
@@ -252,8 +255,19 @@ export function direct(input:{prompt:string;mode:WorkspaceMode;allowed:Integrati
    steps.push({action:"roblox.buildCutscene",title:"Build scene "+(i+1)+" as a playable cutscene in Roblox Studio",
     params:{sceneName:"Scene"+(i+1)+"_"+sc.preset,location:sc.preset,timeOfDay:sc.timeOfDay,characters:cast.map(c=>({characterId:c.id,name:c.name})),cues:sceneCues[i],lines:sc.lines}});
   });
-  if(has("robloxStudio"))notes.push("The Roblox Studio cutscene plays when you press Play; record it to get the Roblox-rendered cut. The Blender animation is the finished video.");
+  const record=has("robloxStudio")&&has("obs")&&input.obs?.recordRoblox!==false;
+  if(record)scenes.forEach((sc,i)=>{
+   if(!castOf(sc).length)return;
+   // the cutscene runs line after line: a beat per line plus reading time, and a margin at both ends
+   const seconds=Math.ceil(4+sc.lines.reduce((a,l)=>a+1.2+String(l.text||"").split(/\s+/).filter(Boolean).length/2.6,0));
+   steps.push({action:"obs.record",title:"Record scene "+(i+1)+" playing in Roblox Studio with OBS (about "+seconds+" s)",
+    params:{roblox:true,seconds,label:"cutscene-"+(i+1),...(input.obs?.scene?{scene:input.obs.scene}:{})}});
+  });
+  if(record&&has("ffmpeg")&&!animated.length&&scenes.filter(sc=>castOf(sc).length).length===1)
+   steps.push({action:"video.assemble",title:"Add the voices and subtitles to the Roblox recording",params:{recording:"cutscene-1",burnSubtitles:true}});
+  if(has("robloxStudio"))notes.push(record?"OBS records each Roblox Studio cutscene as it plays (Studio must be open with OBS capturing its window).":"The Roblox Studio cutscene plays when you press Play; record it to get the Roblox-rendered cut (turn on OBS Studio to have it recorded). The Blender animation is the finished video.");
  }
+ if(steps.length&&has("obs")&&input.obs?.showcase)steps.push({action:"obs.showcase",title:"Show the result in OBS (scene \"BlockTales showcase\")",params:{}});
  if(!steps.length)notes.push("Nothing to do: describe at least one character or a place.");
  const summary=[characters.length?characters.length+" character(s): "+characters.map(c=>c.name).join(", "):"",
   scenes.length?scenes.length+" scene(s): "+scenes.map(s=>s.preset.replace("_"," ")+" ("+s.timeOfDay+")").join(", "):"",

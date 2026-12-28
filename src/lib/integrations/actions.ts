@@ -85,6 +85,20 @@ export const ACTIONS: ActionDefinition[] = [
  { id:"roblox.runLuau", studio:"robloxStudio", title:"Run Luau in Roblox Studio", heavy:true, destructive:true,
    summary:"Run reviewed Luau code through execute_luau. Always requires approval.", params:'{"code":"print(\\"hi\\")"}',
    verified:"MCP protocol client tested against a local fake server; real Roblox Studio NOT tested" },
+ { id:"obs.record", studio:"obs", title:"Record with OBS Studio", heavy:true, destructive:false,
+   summary:"Start OBS's recording, wait, stop it and copy the file into the job (recordings/). With roblox = true it presses Play in Roblox Studio first (through Studio's MCP server when it offers a play tool; otherwise it asks you to) so the cutscene is recorded as it plays; video.assemble then adds the voices and subtitles to the recording.",
+   params:'{"seconds":30,"scene":"Roblox","roblox":true,"countdown":3,"label":"cutscene"}',
+   verified:"Run against a real OBS Studio 30 (Linux, virtual display) over its WebSocket: recorded, stopped, copied into the job. Pressing Play in Roblox Studio was not run (no Roblox Studio on Linux)" },
+ { id:"obs.showcase", studio:"obs", title:"Show the result in an OBS scene", heavy:false, destructive:false,
+   summary:"Create or update the OBS scene \"BlockTales showcase\" with the job's finished video (media source, looping) or its finished pages (slideshow source), fitted to the canvas, and switch to it. For lessons and streams.",
+   params:'{"scene":"BlockTales showcase","seconds":6,"switchTo":true}',
+   verified:"Run against a real OBS Studio 30 (Linux, virtual display)" },
+ { id:"obs.status", studio:"obs", title:"Check OBS", heavy:false, destructive:false, summary:"Connect to OBS and report the current scene and whether it is recording.", params:"{}",
+   verified:"Run against a real OBS Studio 30 (Linux, virtual display)" },
+ { id:"photostage.prepare", studio:"photoStage", title:"Make a motion comic / slideshow (PhotoStage)", heavy:true, destructive:false,
+   summary:"Cut the finished pages into slides in reading order (each page, then its panels; or one per page), time them from the lettering, write a PhotoStage project folder (numbered slides, slides.txt, dialogue.wav when there is one, a guide), make the same sequence as a 1920×1080 preview video with FFmpeg (slow push-in, fades), and optionally open PhotoStage with the slides.",
+   params:'{"by":"panel|page","pageSeconds":3,"preview":true,"launch":false}',
+   verified:"Slides, guide and preview video run through the app on a real manga job (Linux, FFmpeg 6.1). PhotoStage itself (Windows) was not run: opening it with the slides as arguments is untested" },
 ];
 
 export const actionById=(id:string|undefined)=>ACTIONS.find(a=>a.id===id);

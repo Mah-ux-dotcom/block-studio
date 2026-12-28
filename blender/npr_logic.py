@@ -129,6 +129,23 @@ def focus_lines(h, w, cx, cy, seed=7, count=110, inner=0.16):
     return (np.abs(theta - centre[b]) < width[b] * t) & (t > 0)
 
 
+def background_levels(a, light, s):
+    """Ink plan of the set (no characters), drawn lighter so the cast reads first. The level follows each
+    surface's own colour, so a wall or a row of lockers is one flat tone even where the light falls off
+    across it (a cut on brightness alone left round patches of tone where the light crossed it).
+    Only real shadows go one level darker: little light on the surface (shade < 0.25) and dark in the render
+    (a ceiling lit only by bounce has a low shade but reads light, so it stays as it is). Lamps and sky stay white.
+    a: albedo luminance, light: render luminance, s: shade()."""
+    out = np.full(a.shape, WHITE, dtype=np.float32)
+    out[a < 0.55] = TONE                              # mid colours
+    out[a < 0.2] = HATCH                              # dark colours (black on the cast)
+    shadow = (s < 0.25) & (light < 0.3)
+    out[shadow] = np.maximum(out[shadow] - 1 / 3, BLACK)
+    out[light < 0.05] = BLACK
+    out[(a < 0.03) & (light > 0.5)] = WHITE           # emitters: lamps, sky
+    return out
+
+
 def manga_levels(lit, albedo, mask, shot="medium", focus=None, seed=7):
     """Ink plan: black for dark colours (hair, dark clothes) with white sheen where light hits,
     hatching in shadow, dot tone on mid colours, paper white for light lit surfaces.
@@ -145,12 +162,8 @@ def manga_levels(lit, albedo, mask, shot="medium", focus=None, seed=7):
     dark = a < 0.2
     out[dark] = BLACK
     out[dark & (light > np.maximum(a * 3.0, 0.42))] = WHITE        # sheen on black hair / leather
-    # background (no characters): drawn lighter so the cast reads first
     bg = mask < 0.5
-    bgl = np.full(a.shape, WHITE, dtype=np.float32)
-    bgl[light < 0.45] = TONE
-    bgl[light < 0.22] = HATCH
-    bgl[light < 0.07] = BLACK
+    bgl = background_levels(a, light, s)
     if shot == "close" and focus is not None:
         bgl[:] = WHITE
         bgl[focus_lines(*a.shape, focus[0], focus[1], seed)] = BLACK

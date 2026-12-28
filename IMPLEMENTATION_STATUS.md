@@ -15,7 +15,7 @@ model, Roblox Studio, Clip Studio Paint and Ollama (their download hosts are blo
 
 Run through the app (production desk, built-in director, quality draft, the Mara and Kai example prompt, whole plan approved)
 on Blender 5.3.1 (`bpy`) with MPFB2 installed as an extension from source, FFmpeg 6.1 and **Krita 5.2.2 headless
-(`kritarunner`)**, with the default mannequin figures. Nothing was changed in the code.
+(`kritarunner`)**, with the default mannequin figures.
 
 - Manga (job 8b37cdfc, 4 min 35 s): hallway (3 shots) and cafe at night (2 shots), two right-to-left pages, two Krita `.kra`
   pages (Ink crisp, Sharpen, editable balloons and lettering), two layered PSDs and the Clip Studio handoff folder.
@@ -23,10 +23,16 @@ on Blender 5.3.1 (`bpy`) with MPFB2 installed as an extension from source, FFmpe
   Colour grade, Warm balance, Sharpen) and a layered PSD.
 - **The mannequin layers now ran in Krita:** both `.kra` files and both PSDs have *Mannequins (hide when done)* above the lines
   and an empty *Draw characters here*; the handoff folders have `4-mannequin.png` per panel.
-- Seen on the pages: balloons point at the speaker and follow the reading order. The close-ups show the speaker's head
-  turned about 60–70° toward the partner off screen, so the face guide is near the edge of the head (closer to profile than a
-  usual close-up). In the manga hallway wide shot a round patch of dot tone sits on the left lockers. The manhwa strip has no
-  panel borders (by design: `border = 0` for manhwa).
+- Seen on the pages: balloons point at the speaker and follow the reading order. The manhwa strip has no panel borders
+  (by design: `border = 0` for manhwa).
+- **Fixed after the run, then rerun through the app (manga job a718ab5e, manhwa job 6eb9a621, both succeeded):**
+  - Close-ups showed the speaker's head turned well away from the camera: the camera leaned only 60 % toward the face and
+    the shot's ±15° swing then pushed it to the side of the head. Close-ups now sit in front of the face, turned at most 25°
+    toward the location's open side (`blender/shot_logic.py`, unit-tested): a three-quarter view.
+  - A round patch of dot tone on the hallway lockers (and a round pool of white on the café brick): the set's ink plan was a
+    cut on brightness, and the smooth falloff of the lamps crossed it. The set's level now follows each surface's own colour,
+    and only surfaces in real shadow that also read dark go one level darker (`npr_logic.background_levels`, unit-tested).
+    Walls, lockers and brick are now one even tone; the café at night carries more tone than before.
 - Not tested: Windows, Clip Studio Paint itself, the Krita bridge plugin, the AI redraw, a lettering font (Blender's built-in
   font was used).
 

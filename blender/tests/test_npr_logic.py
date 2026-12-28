@@ -46,6 +46,21 @@ class NprTests(unittest.TestCase):
         self.assertGreater(ratio[0], ratio[1])
         self.assertGreater(ratio[2], ratio[1])
 
+    def test_background_is_one_tone_per_surface_through_a_light_falloff(self):
+        # a mid-blue wall lit from one end: the light falls off smoothly across it
+        h, w = 60, 200
+        albedo = np.full((h, w, 3), (0.25, 0.42, 0.62), dtype=np.float32)
+        fall = np.linspace(1.0, 0.55, w, dtype=np.float32)[None, :, None]
+        lit = np.clip(albedo * 1.5 * fall, 0, 1)
+        out = N.background(lit, albedo, "manga")
+        self.assertTrue(np.allclose(out, N.TONE))
+        # a light ceiling that only gets bounce light stays white; a dark corner in real shadow goes darker
+        a = np.full((h, w), 0.95, dtype=np.float32)
+        lev = N.background_levels(a, np.full((h, w), 0.6, dtype=np.float32), np.full((h, w), 0.1, dtype=np.float32))
+        self.assertTrue(np.allclose(lev, N.WHITE))
+        lev = N.background_levels(a, np.full((h, w), 0.2, dtype=np.float32), np.full((h, w), 0.1, dtype=np.float32))
+        self.assertTrue(np.allclose(lev, N.TONE))
+
     def test_manga_levels(self):
         lit, albedo, mask = scene()
         albedo[20:40, 60:140] = 0.05   # black hair band

@@ -8,7 +8,7 @@ scene.json:
    "seed": 7, "lineArt": false, "style": "manga|manhwa|null",
    "angles": [0, 45],                       # establishing shots around the location
    "characters": [{"blend": "<built character .blend>", "name": "Mara", "spot": 0, "facing": null}],
-   "shots": [{"shot": "wide|medium|close", "target": 0, "yaw": 20, "angle": "eye|low|high"}]}
+   "shots": [{"shot": "wide|medium|close", "target": 0, "yaw": 20, "angle": "eye|low|high"}]}  # yaw: not for close-ups
 
 Locations are generated from a set-dressing kit (procedural materials, furniture, buildings,
 street props) with no downloaded assets. Characters are appended from their MPFB build
@@ -39,6 +39,7 @@ import mannequin_logic as ML  # noqa: E402
 import npr_logic as N  # noqa: E402
 import set_library as S  # noqa: E402
 import set_locations as L  # noqa: E402
+import shot_logic as SL  # noqa: E402
 
 SUN = {"day": (55, 3.5, (1.0, 0.97, 0.92)), "dusk": (6, 2.0, (1.0, 0.55, 0.3)), "night": (-10, 0.0, (0.4, 0.5, 1.0))}
 SHOT_DISTANCE = {"wide": 4.2, "medium": 2.0, "close": 0.95}
@@ -740,12 +741,12 @@ def main():
             else:
                 target, facing = loc.focus, 0.0
             # shoot from the location's open side (where the default camera is), swung by the shot's yaw;
-            # for singles and close-ups, lean toward the character's face
+            # close-ups: in front of the character's face, turned a little toward that open side
             base_dir = facing_towards((target.x, target.y), cam_pos)
-            if placed and kind == "close":
-                diff = (facing - base_dir + 180) % 360 - 180
-                base_dir += diff * 0.6
-            yaw = math.radians(base_dir + float(shot.get("yaw", 15)))
+            if placed and kind == "close":  # three-quarter view of the face (shot_logic)
+                yaw = math.radians(SL.close_up_yaw(facing, base_dir))
+            else:
+                yaw = math.radians(base_dir + float(shot.get("yaw", 15)))
             dist = SHOT_DISTANCE[kind] * (1.45 if mannequins and kind == "close" else 1.0)
             front = Vector((math.sin(yaw), -math.cos(yaw), 0))
             cam.location = clamp(target + front * dist + Vector((0, 0, ANGLE_HEIGHT.get(shot.get("angle", "eye"), 0.0))))

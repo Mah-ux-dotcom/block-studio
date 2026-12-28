@@ -13,7 +13,7 @@ export default function ScenesPage(){
     <label className={label}>Preset<select value={preset} onChange={e=>setPreset(e.target.value)} className={input}>{["street","park","bedroom","living_room","kitchen","classroom","office","cafe","shop","hallway"].map(p=><option key={p}>{p}</option>)}</select></label>
     <label className={label}>Time of day<select value={tod} onChange={e=>setTod(e.target.value)} className={input}>{["day","dusk","night"].map(p=><option key={p}>{p}</option>)}</select></label>
     <label className={label}>Camera angles (degrees)<input value={angles} onChange={e=>setAngles(e.target.value)} className={input}/></label>
-    <label className={label}>Workspace mode<select value={mode} onChange={e=>setMode(e.target.value)} className={input}>{["custom","roblox","manga","manhwa"].map(p=><option key={p}>{p}</option>)}</select></label>
+    <label className={label}>Workspace mode<select value={mode} onChange={e=>setMode(e.target.value)} className={input}>{["custom","roblox","manga","manhwa","legend"].map(p=><option key={p}>{p}</option>)}</select></label>
     <QualitySelect value={quality} onChange={setQuality}/>
    </div>
    <button disabled={job.busy||!list.length} onClick={go} className={primary+" mt-5"}>Queue background render</button>

@@ -12,6 +12,7 @@ import { characterTags } from "../integrations/comfyPlan";
 import { parseCharacterSpec, type CharacterSpec } from "../characters/characterSpec";
 import type { IntegrationId, WorkspaceMode } from "../types";
 import type { StepInput } from "./planner";
+import { planLegend } from "../integrations/legendFilm";
 
 export const LOCATION_WORDS:[string,RegExp][]=[
  ["hallway",/\b(hallway|corridor|lockers?)\b/],
@@ -123,6 +124,12 @@ function locationOf(sentence:string):string|null{
 }
 
 export function direct(input:{prompt:string;mode:WorkspaceMode;allowed:IntegrationId[];saved:CharacterSpec[];built:Set<string>;redraw?:boolean;/** manga/manhwa: posed stand-ins to draw over instead of 3D characters */mannequins?:boolean}):DirectorResult{
+ // Legend films are their own pipeline (2D paper-puppet renderer + storyteller voice), not the
+ // character/scene director: pick the named legend and plan its voice + render steps.
+ if(input.mode==="legend"){
+  const p=planLegend({prompt:input.prompt,allowed:input.allowed});
+  return {summary:p.summary,newCharacters:[],characters:[],scenes:[],lines:[],steps:p.steps,notes:p.notes};
+ }
  const {mode,allowed}=input;const prompt=quoteScriptLines(input.prompt);
  const notes:string[]=[];
  const has=(id:IntegrationId)=>allowed.includes(id);

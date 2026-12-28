@@ -3,3 +3,4 @@ import "./blenderDriver";
 import "./mediaDrivers";
 import "./handoffDrivers";
 import "./robloxDriver";
+import "./paperDriver";

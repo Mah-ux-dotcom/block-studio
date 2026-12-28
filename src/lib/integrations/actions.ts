@@ -89,6 +89,14 @@ export const ACTIONS: ActionDefinition[] = [
  { id:"roblox.runLuau", studio:"robloxStudio", title:"Run Luau in Roblox Studio", heavy:true, destructive:true,
    summary:"Run reviewed Luau code through execute_luau. Always requires approval.", params:'{"code":"print(\\"hi\\")"}',
    verified:"MCP protocol client tested against a local fake server; real Roblox Studio NOT tested" },
+ { id:"legend.voice", studio:"paper", title:"Narrate a legend (storyteller voice)", heavy:true, destructive:false,
+   summary:"Read a legend film's script (one line per scene) in one deep, steady narrator, listen the take back to keep the words right and even the tone, and write voice.wav + times.json so each scene can be timed to its spoken sentences. Empty reference uses the renderer's built-in deep narrator.",
+   params:'{"legend":"mercy_brown|gevaudan|nang_nak|kuchisake|wagadu|pied_piper","script":"data/legend/scripts/<id>.txt","reference":"<optional .wav to match>","out":"legend/<id>"}',
+   verified:"Planner and script wiring unit-tested; the voice model (natural_voice.py: Chatterbox + a letter-aligner) is run on the user's own Python, not through CI" },
+ { id:"legend.render", studio:"paper", title:"Render a 2D paper-puppet legend film", heavy:true, destructive:false,
+   summary:"Draw every scene of a legend film with Skia (flat 2D paper-puppet look, living backgrounds, feet planted, actions matched to the narrated sentences from legend.voice) and encode the finished vertical MP4. No Blender, no 3D.",
+   params:'{"legend":"mercy_brown|gevaudan|nang_nak|kuchisake|wagadu|pied_piper","module":"paper/<id>.py","voice":"legend/<id>","width":1080}',
+   verified:"Planner and module wiring unit-tested; the six films render end to end on the renderer's own Python (Skia), outside CI" },
 ];
 
 export const actionById=(id:string|undefined)=>ACTIONS.find(a=>a.id===id);

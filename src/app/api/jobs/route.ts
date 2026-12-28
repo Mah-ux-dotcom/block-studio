@@ -34,11 +34,9 @@ if(body.planner==="ollama"){const plan=await createProductionPlan({prompt,mode,q
 const allowed=allowedIntegrations(enabled,mode);if(!allowed.length)return NextResponse.json({error:"Enable at least one studio allowed in this workspace mode (Integrations tab)."},{status:400});
 const saved=await savedCharacters();const built=new Set<string>();
 for(const c of saved)if(await latestCharacterBlend(c.id))built.add(c.id);
-const redraw=settings.krita?.enabled===true&&settings.krita.options?.redraw==="on";
-// mannequins by default; with AI redraw on, Krita's AI engine draws the characters in their place.
-// figures = character: finished 3D characters (and the AI redraw repaints the whole panel)
+// mannequins by default (posed stand-ins to draw over); figures = character: finished 3D characters
 const mannequins=settings.blender?.options?.figures?.trim().toLowerCase()!=="character";
-const result=direct({prompt,mode,allowed,saved,built,redraw,mannequins});
+const result=direct({prompt,mode,allowed,saved,built,mannequins});
 if(!result.steps.length)return NextResponse.json({error:"The director found nothing to make. "+result.notes.join(" ")},{status:400});
 const steps=validateSteps(result.steps,allowed);
 for(const spec of result.newCharacters)await saveCharacter(spec);

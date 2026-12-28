@@ -35,8 +35,9 @@ const allowed=allowedIntegrations(enabled,mode);if(!allowed.length)return NextRe
 const saved=await savedCharacters();const built=new Set<string>();
 for(const c of saved)if(await latestCharacterBlend(c.id))built.add(c.id);
 const redraw=settings.krita?.enabled===true&&settings.krita.options?.redraw==="on";
-// the AI redraw paints over finished characters, so it needs them
-const mannequins=!redraw&&settings.blender?.options?.figures?.trim().toLowerCase()!=="character";
+// mannequins by default; with AI redraw on, Krita's AI engine draws the characters in their place.
+// figures = character: finished 3D characters (and the AI redraw repaints the whole panel)
+const mannequins=settings.blender?.options?.figures?.trim().toLowerCase()!=="character";
 const result=direct({prompt,mode,allowed,saved,built,redraw,mannequins});
 if(!result.steps.length)return NextResponse.json({error:"The director found nothing to make. "+result.notes.join(" ")},{status:400});
 const steps=validateSteps(result.steps,allowed);

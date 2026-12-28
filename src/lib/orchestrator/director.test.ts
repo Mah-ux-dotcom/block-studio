@@ -85,3 +85,12 @@ test("with mannequins on, comic pages need no character builds; other modes are 
  assert.equal((r.steps[0].params as {figures?:string}).figures,"mannequin");
  assert.equal(direct({prompt:PROMPT,mode:"custom",allowed:ALL,saved:[],built:new Set(),mannequins:true}).steps[0].action,"character.build");
 });
+
+test("with AI redraw and mannequins, the AI draws the characters over the mannequins: no builds, tags per character",()=>{
+ const r=direct({prompt:PROMPT,mode:"manhwa",allowed:["blender","krita","clipStudioPaint"],saved:[],built:new Set(),redraw:true,mannequins:true});
+ assert.deepEqual(r.steps.map(s=>s.action),["scene.render","scene.render","krita.redraw","pages.compose","krita.compose","handoff.prepare"]);
+ const p=r.steps[2].params as {draw?:string;characters:{name:string;figureTags:string}[]};
+ assert.equal(p.draw,"characters");
+ assert.ok(p.characters.every(c=>c.figureTags.length>0));
+ assert.match(String(r.steps[2].title),/mannequins/);
+});

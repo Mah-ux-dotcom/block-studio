@@ -4,7 +4,8 @@
 
 request.json: {"panels": [{"index": 1, "render": "<Blender colour png>", "lines": "<Blender lines png|null>",
 "redraw": "<AI redraw png>", "kra": "<out .kra>"}]}. Layers, bottom to top: Blender render, Blender lines
-(Multiply, hidden), Redraw (AI). Keeping the Blender layers lets you compare, mask or paint back
+(Multiply, hidden), Redraw (AI). With "characters" (the AI drew the characters over mannequins) instead of
+"redraw": Blender background, Blender lines (Multiply), Mannequins (hidden), Characters (AI), Touch-ups (empty). Keeping the Blender layers lets you compare, mask or paint back
 details, and the Krita AI Diffusion plugin can refine any area of the Redraw layer.
 Writes krita-redraw-result.json next to the request ({ok, panels | error}).
 """
@@ -25,17 +26,22 @@ def stack(panel):
     except ImportError:  # pragma: no cover
         from PyQt6.QtCore import Qt
         from PyQt6.QtGui import QImage
-    top = QImage(panel["redraw"])
+    first = panel.get("redraw") or panel.get("characters") or panel["render"]
+    top = QImage(first)
     if top.isNull():
-        raise ValueError("Krita could not read " + panel["redraw"])
+        raise ValueError("Krita could not read " + first)
+    drawn = bool(panel.get("characters")) and not panel.get("redraw")
     w, h = top.width(), top.height()
     doc = Krita.instance().createDocument(w, h, "panel-%02d" % panel["index"], "RGBA", "U8", "", 150.0)
     doc.setBatchmode(True)
     root = doc.rootNode()
     below = None
     layers = []
-    for name, key, blend, visible in (("Blender render", "render", None, True), ("Blender lines", "lines", "multiply", False),
-                                      ("Redraw (AI)", "redraw", None, True)):
+    order = ((("Blender background", "render", None, True), ("Blender lines", "lines", "multiply", True),
+              ("Mannequins", "mannequin", None, False), ("Characters (AI)", "characters", None, True)) if drawn else
+             (("Blender render", "render", None, True), ("Blender lines", "lines", "multiply", False),
+              ("Redraw (AI)", "redraw", None, True)))
+    for name, key, blend, visible in order:
         src = panel.get(key)
         if not src or not os.path.exists(src):
             continue
@@ -53,6 +59,10 @@ def stack(panel):
         root.addChildNode(node, below)
         below = node
         layers.append(name)
+    if drawn:  # an empty layer above the AI's characters for hand fixes (or the Krita AI plugin's refine)
+        node = doc.createNode("Touch-ups", "paintlayer")
+        root.addChildNode(node, below)
+        layers.append("Touch-ups")
     P._settle(doc, 0.5)
     if not doc.saveAs(panel["kra"]):
         raise RuntimeError("Krita could not save " + panel["kra"])

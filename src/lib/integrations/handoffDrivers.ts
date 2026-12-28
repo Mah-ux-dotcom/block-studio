@@ -7,10 +7,10 @@ import { dataRoot, ensureDir, exists, readJson, writeJson } from "../jobs/worksp
 import { runProcess, tail } from "./proc";
 import type { DriverContext } from "../jobs/worker";
 import { ComfyClient, pngSize } from "./comfyClient";
-import { panelPrompt, pickModel, redrawQuality, redrawWorkflow, workingSize, type ComicMode } from "./comfyPlan";
+import { characterWorkflow, figureCrop, figurePrompt, panelPrompt, pickModel, redrawQuality, redrawWorkflow, workingSize, type ComicMode, type FigurePass } from "./comfyPlan";
 import type { PanelEntry as JobPanel } from "./blenderDriver";
 
-interface PanelEntry{index:number;mannequin?:string;lines:string|null;tone:string;flat:string;redraw?:string;blender?:{tone:string;lines:string|null}}
+interface PanelEntry{index:number;mannequin?:string;lines:string|null;tone:string;flat:string;redraw?:string;characters?:string;blender?:{tone:string;lines:string|null}}
 async function panelLayers(context:DriverContext){
  const manifest=path.join(context.workspace,"panels","panels.json");
  if(!await exists(manifest))throw new Error("This step needs rendered panels: run a Blender panels.render step first.");
@@ -57,7 +57,7 @@ async function clipHandoff(context:DriverContext){
  for(const p of panels){
   const dir=await ensureDir(path.join(target,"panel-"+String(p.index).padStart(2,"0")));
   const tone=p.blender?.tone||p.tone,lines=p.blender?.lines??p.lines;
-  for(const [layer,src] of [["1-tone",tone],["2-lines",lines],["3-redraw",p.redraw],["4-mannequin",p.mannequin]] as const){if(!src||!await exists(src))continue;const dst=path.join(dir,layer+".png");await fs.copyFile(src,dst);files.push(dst);}
+  for(const [layer,src] of [["1-tone",tone],["2-lines",lines],["3-redraw",p.redraw],["3-characters",p.characters],["4-mannequin",p.mannequin]] as const){if(!src||!await exists(src))continue;const dst=path.join(dir,layer+".png");await fs.copyFile(src,dst);files.push(dst);}
  }
  // composed pages (pages.compose): one layered PSD per page opens directly in Clip Studio Paint
  const comic=path.join(context.workspace,"comic");const psds:string[]=[];
@@ -83,7 +83,7 @@ async function clipHandoff(context:DriverContext){
   "3. File → Shortcut settings → Auto actions → give `Finish` a shortcut, e.g. Ctrl+Shift+F9.",
   "4. In BlockTales, Studios & integrations → Clip Studio Paint: set Open pages = yes and Auto Action shortcut = Ctrl+Shift+F9.",
   "Next jobs open the pages in Clip Studio and press the shortcut once per page. Save each page yourself (.clip) after checking it.","",
-  "## Per panel (folder panel-NN)","With AI redraw on, `3-redraw.png` is the redrawn panel (the pages already use it); `1-tone.png` and `2-lines.png` are Blender's originals for reference or to paint details back.","1. File → Import → Image… → `1-tone.png`. Set the layer's Expression colour to Gray; use it as the tone base.",
+  "## Per panel (folder panel-NN)","With AI redraw on and mannequins, `3-characters.png` holds the characters Krita's AI engine drew (transparent around them; the pages already use it), and `4-mannequin.png` the posed stand-ins they were drawn from. With finished 3D characters, `3-redraw.png` is the redrawn panel (the pages already use it); `1-tone.png` and `2-lines.png` are Blender's originals for reference or to paint details back.","1. File → Import → Image… → `1-tone.png`. Set the layer's Expression colour to Gray; use it as the tone base.",
   "2. File → Import → Image… → `2-lines.png` (transparent). Keep it above the tone layer; set blending to Multiply.",
   "3. Group the two layers, then position and scale the group inside your panel border (Frame Border tools).",
   "4. Ink over the line layer on a NEW layer; never paint on the imported layers so they can be re-rendered.","",
@@ -257,6 +257,77 @@ export function compatibleControlNets(controlnets:string[],checkpoint:string){
  * pages.compose then lays out the redrawn art, so Krita's pages and the Clip Studio PSD carry it.
  * UNTESTED against a real ComfyUI with models (tested with a fake server).
  */
+/**
+ * Manga/manhwa with mannequins: Krita's AI engine draws each character where its mannequin stands.
+ * Per figure: the panel around it is enlarged to the model's size, the mannequin's area (grown for hair
+ * and clothes) is painted anew from the character's looks, following the mannequin's pose (OpenPose
+ * ControlNet), and blended back with a soft edge. The set from Blender stays as it is; the characters
+ * come out on a transparent layer of their own ("Characters (AI)" in the pages, Krita and Clip Studio).
+ */
+async function drawCharacters(context:DriverContext,doc:{panels:JobPanel[]},manifest:string,client:ComfyClient,checkpoint:string,mode:ComicMode){
+ const settings=await readIntegrationSettings();const o=settings.krita.options||{};
+ const p=context.step.params||{};
+ const all=await client.options("ControlNetLoader","control_net_name");
+ const poses=compatibleControlNets(all,checkpoint).filter(c=>/openpose|pose/i.test(c));
+ const pose=poses.length?pickModel(poses,undefined,["openpose"]):null;
+ if(!pose)await context.log("No OpenPose ControlNet installed for "+checkpoint+": the characters are drawn in the mannequins' outline only, without their pose. In Krita AI Diffusion's installer, tick the Pose control model.","warn");
+ const q=redrawQuality(context.job.plan.quality);
+ const denoise=Math.min(1,Math.max(0.6,Number(p.figureStrength)||1));
+ const tags:Record<string,string>={};
+ for(const c of (Array.isArray(p.characters)?p.characters:[]) as {name?:string;tags?:string;figureTags?:string}[])if(c.name)tags[c.name]=c.figureTags||c.tags||"";
+ const extra=String(o.redrawPrompt||"");
+ const figuresAll=doc.panels.reduce((n,x)=>n+(x.figures||[]).filter(f=>f.box&&f.coverage>=0.002).length,0);
+ await context.log("Drawing "+figuresAll+" character figure(s) in "+doc.panels.length+" panel(s) with Krita's AI engine ("+client.base+"): "+checkpoint+(pose?" + "+pose:"")+", "+q.steps+" steps at "+q.longSide+" px per figure.");
+ const dir=await ensureDir(path.join(context.workspace,"panels","characters"));
+ const kraDir=await ensureDir(path.join(context.workspace,"final","krita","panels"));
+ const stacks:{index:number;render:string;lines:string|null;mannequin?:string;characters:string;kra:string}[]=[];
+ for(const [k,panel] of doc.panels.entries()){
+  if(await context.isCancelled())throw new Error("Cancelled.");
+  const figs=(panel.figures||[]).filter(f=>f.box&&f.coverage>=0.002);
+  if(!figs.length){await context.log("Panel "+(k+1)+": no figure in view; kept as it is.");continue;}
+  // the set the characters are drawn into: manhwa its colour art, manga Blender's render (the model inks it)
+  const bgFile=mode==="manga"?(panel.render||panel.tone):panel.tone;
+  const size=await pngSize(bgFile);
+  const tag="bt-"+context.job.id.slice(0,8)+"-"+String(panel.index).padStart(2,"0");
+  const background=await client.upload(bgFile,tag+"-set.png");
+  const grow=Math.round(size.height*({close:0.06,medium:0.045} as Record<string,number>)[panel.shot||""]||size.height*0.03);
+  const passes:FigurePass[]=[];
+  for(const [j,f] of figs.entries()){
+   const crop=figureCrop(f.box as [number,number,number,number],size.width,size.height,grow);
+   const work=workingSize(crop.width,crop.height,q.longSide);
+   const pr=figurePrompt(mode,panel.shot,tags[f.name]||"",extra);
+   passes.push({maskImage:await client.upload(f.mask,tag+"-figure-"+(j+1)+"-mask.png"),poseImage:await client.upload(f.pose,tag+"-figure-"+(j+1)+"-pose.png"),
+    positive:pr.positive,negative:pr.negative,crop,work,grow,feather:Math.max(2,grow*0.35),seed:figureSeed(f.name)});
+  }
+  const wf=characterWorkflow({checkpoint,pose,background,width:size.width,height:size.height,steps:q.steps,cfg:7,denoise,poseStrength:1,figures:passes,prefix:tag});
+  const started=Date.now();
+  const id=await client.queue(wf);
+  const images=await client.wait(id,{timeoutMs:60*60*1000,isCancelled:()=>context.isCancelled()});
+  const panelImg=images.find(x=>x.filename.startsWith(tag+"-panel"));const charsImg=images.find(x=>x.filename.startsWith(tag+"-characters"));
+  if(!panelImg||!charsImg)throw new Error("ComfyUI returned no picture for panel "+panel.index+".");
+  const num=String(panel.index).padStart(2,"0");
+  const panelDest=path.join(dir,"panel-"+num+".png"),charsDest=path.join(dir,"panel-"+num+"-characters.png");
+  await client.download(panelImg,panelDest);await client.download(charsImg,charsDest);
+  await context.log("Panel "+(k+1)+"/"+doc.panels.length+": drew "+figs.map(f=>f.name).join(" & ")+" in "+Math.round((Date.now()-started)/1000)+" s.");
+  doc.panels[k]={...panel,characters:charsDest};
+  stacks.push({index:panel.index,render:panel.tone,lines:panel.lines,mannequin:panel.mannequin,characters:charsDest,kra:path.join(kraDir,"panel-"+num+".kra")});
+ }
+ await writeJson(manifest,doc);
+ await context.addOutputs("characters",stacks.map(s=>s.characters));
+ const req=path.join(kraDir,"krita-redraw-request.json");
+ await writeJson(req,{panels:stacks});
+ try{
+  const r=await runKrita(context,"kritarunner_redraw",req,"Layering the drawn characters in Krita");
+  const resPath=path.join(kraDir,"krita-redraw-result.json");
+  const res=await exists(resPath)?await readJson<{ok:boolean;error?:string}>(resPath):{ok:false,error:"no result ("+r.code+"): "+tail(r.stdout+r.stderr)};
+  if(res.ok)await context.addOutputs("krita",stacks.map(s=>s.kra));
+  else await context.log("Krita panel files not written: "+res.error,"warn");
+ }catch(e){await context.log("Krita panel files not written: "+(e instanceof Error?e.message:String(e)),"warn");}
+ await context.log("Drew the characters in "+stacks.length+" panel(s); pages.compose puts them on the layer Characters (AI).");
+}
+/** The same character gets the same seed in every panel, which keeps their drawing closer from panel to panel. */
+export function figureSeed(name:string){let h=2166136261;for(const ch of name.toLowerCase())h=Math.imul(h^ch.charCodeAt(0),16777619)>>>0;return h%1000000007;}
+
 async function kritaRedraw(context:DriverContext){
  const settings=await readIntegrationSettings();const o=settings.krita.options||{};
  const p=context.step.params||{};
@@ -270,6 +341,7 @@ async function kritaRedraw(context:DriverContext){
  const checkpoint=pickModel(await client.options("CheckpointLoaderSimple","ckpt_name"),String(p.checkpoint||o.redrawCheckpoint||"")||undefined,
   ["anime","manhwa","manga","webtoon","anything","counterfeit","meina","illustrious","dreamshaper"]);
  if(!checkpoint)throw new Error("ComfyUI has no checkpoint installed. In Krita: AI Image Generation docker → Configure → Styles, or put a .safetensors model in ComfyUI/models/checkpoints.");
+ if(p.draw==="characters"||doc.panels.some(x=>x.figures?.length))return drawCharacters(context,doc,manifest,client,checkpoint,mode);
  const controlnet=pickModel(compatibleControlNets(await client.options("ControlNetLoader","control_net_name"),checkpoint),
   String(o.redrawControlNet||"")||undefined,["lineart","line_art","scribble","canny"]);
  if(!controlnet)await context.log("No line-art ControlNet installed for "+checkpoint+": panels are redrawn from the render only, without following Blender's lines.","warn");

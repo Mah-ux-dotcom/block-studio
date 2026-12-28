@@ -11,6 +11,36 @@ checkpoint. Not available in the container: Windows, the MakeHuman system asset 
 model, Roblox Studio, Clip Studio Paint and Ollama (their download hosts are blocked here). Krita 5.2.2
 (Linux) was installed for the Krita steps and run headless with `kritarunner`.
 
+## AI draws the characters over the mannequins, 2026-12-28
+
+New: with Krita → AI drawing = on and the default mannequins, `krita.redraw` draws each character where its mannequin
+stands. Per shot, Blender now writes for every figure a mask (where it shows, cut by the set) and its pose as an
+OpenPose picture (`blender/pose_logic.py`: joints from the mannequin's bones, eyes, nose and ears from its head, the
+far side of the face left out). Per figure, the panel around it is enlarged to the model's size, the mannequin's area
+(grown for hair and clothes) is painted anew from the character's looks (hair colour and garments weighted; clothes
+out of frame left out of close-ups) following the pose (OpenPose ControlNet), and blended back. Only what the model
+actually drew is kept (where its picture differs from the set, plus the mannequin's outline), so Blender's set stays
+as it was. Characters are drawn one after another, each with its own looks and a seed of its own. ComfyUI's built-in
+nodes only, so it runs on the server the Krita AI Diffusion plugin installs. The characters come out on a transparent
+layer: **Characters (AI)** with an empty **Touch-ups** above it in the composed pages, Krita's pages and the Clip Studio
+PSD; per panel a `.kra` (Blender background, lines, Mannequins hidden, Characters (AI), Touch-ups) and
+`3-characters.png` in the handoff folder.
+
+**Run for real** (first time with a real AI engine): ComfyUI on this container's CPU (4 cores, no GPU) with
+AnyLoRA (`AnyLoRA_bakedVae_blessed_fp16.safetensors`, an anime SD 1.5 model) and `control_v11p_sd15_openpose_fp16`, both
+from Hugging Face. Through the app, one prompt each, draft:
+- Manhwa (job 5858ef51, 38 min): 7 figures in 5 panels, 4.5–6 min per panel; strip, Krita page and PSD with the
+  Characters (AI) layer. That run showed pale cut-out halos around every figure (the repainted wall, and edge colours
+  darkened twice); fixed and checked again on two panels.
+- Manga (job e2886b0b, 31 min after the fix): the same, in grey on the screentone pages, 3.8–4.5 min per panel.
+
+Seen: Mara has long red hair and a white t-shirt, Kai short black hair and a black hoodie, in every panel; they stand
+where the mannequins stood, in their poses. **Limits:** faces and outfits vary from panel to panel (same tags and seed,
+no reference image); figures in wide shots are small, so faces there are rough; a figure can come out turned away
+(OpenPose cannot tell front from back well); a few soft or see-through spots at the edges of legs and at the bottom of
+close-ups; on manga pages the characters are smooth grey, not inked with dot tone like the set. Not tested: Windows,
+a graphics card, the Krita AI Diffusion plugin's own server (the same ComfyUI, installed by hand here), Clip Studio.
+
 ## Manga + manhwa rerun, 2026-12-28
 
 Run through the app (production desk, built-in director, quality draft, the Mara and Kai example prompt, whole plan approved)
@@ -129,7 +159,7 @@ frames, balloons, lettering), with `comic/layout.json` describing panels, crops,
 | Dialogue track + subtitles (`audio.assemble`) | Run with real FFmpeg; SRT timing checked. |
 | Video assembly (`video.assemble`) | Run with real FFmpeg: recording + dialogue + burned-in subtitles; and rendered animation clips + dialogue (each clip's lines delayed by its intro) + subtitles. |
 | Roblox Studio (`roblox.listStudios`, `roblox.stageScene`, `roblox.runLuau`) | MCP client run against a **fake** MCP server; Luau generation unit-tested. **Never run in Roblox Studio.** |
-| **AI redraw of panels** (`krita.redraw`, opt-in: Krita → AI redraw = on) | **Plumbing run; the AI drawing itself NOT run here.** Each manga/manhwa panel is sent to the local ComfyUI server of the **Krita AI Diffusion** plugin (the AI engine inside Krita): img2img from Blender's render (composition, colours, light) with Blender's Line Art steering the drawing through a line-art ControlNet, and a prompt with the style (manhwa webtoon / monochrome manga), the shot, the place and time, and each visible character's looks as tags. The redrawn panel replaces the 3D art in the pages, so Krita's finished pages and the Clip Studio PSD carry it; each panel also gets a layered `final/krita/panels/panel-NN.kra` (Blender render, Blender lines hidden, Redraw (AI)) so you can refine faces or hands with the plugin in Krita, and the Clip Studio handoff folder gets `3-redraw.png` next to Blender's layers. Run here end to end with a **fake ComfyUI** (real Krita stacked the panels, real Blender composed the strip from the redrawn files, real Krita finished it). Not run with real models: this container cannot download them (huggingface.co is blocked). Speed on your integrated graphics is unknown; expect minutes per panel. Clip Studio has no AI or scripting hook of its own, so the redraw happens in Krita's engine and Clip Studio receives the redrawn layers. |
+| **AI drawing of characters / panels** (`krita.redraw`, opt-in: Krita → AI drawing = on) | **Characters over mannequins: run with a real ComfyUI and models** (see the section of 2026-12-28 above). **Whole-panel redraw** (People = character): img2img from Blender's render guided by Blender's Line Art (line-art ControlNet), each panel also as a layered `final/krita/panels/panel-NN.kra`; plumbing run with a **fake ComfyUI** only. Clip Studio has no AI or scripting hook of its own, so the drawing happens in Krita's engine and Clip Studio receives the layers. |
 | Krita (`krita.compose`) | **Run with real Krita 5.2.2 (Linux, headless `kritarunner`)**: one `.kra` per composed page with paint layers (Screentone/Colour, Lines in Multiply, Frames), a vector layer of editable balloons and a vector layer of editable lettering, plus Krita's own PNG render. **Finishing pass (run, Krita filters):** manhwa: line art tinted dark brown (levels + colour balance), a Glow layer (brights blurred, Screen), a Light vector layer per panel (warm key from the top-left, cool shade toward the bottom, Overlay), and adjustable filter layers Colour grade (saturation), Warm balance and Sharpen; manga: an Ink crisp levels filter layer and Sharpen. Every finishing layer is separate, so it can be tuned or deleted in Krita. **Roblox cover (`krita.cover`, run):** a 1080×1920 cover from the middle of the first close-up, with Glow, Vignette, Colour grade, Warm balance, Sharpen and an editable outlined title (the first line); `final/krita/cover.png` and `cover.kra`. Krita blocks on saving vector layers unless its event loop runs first; the script now lets it run. The bridge-plugin path (inside an open Krita window) and kritarunner on Windows are **not tested**. Without composed pages it still builds one `.kra` per panel through the bridge. |
 
 ## Known limits (not implemented)

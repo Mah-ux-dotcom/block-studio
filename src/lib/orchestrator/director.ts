@@ -8,7 +8,7 @@
  * The rules are deliberately simple and predictable; everything it decided is listed in
  * `notes`, so the plan can be checked before anything runs.
  */
-import { characterTags } from "../integrations/comfyPlan";
+import { characterTags, figureTags } from "../integrations/comfyPlan";
 import { parseCharacterSpec, type CharacterSpec } from "../characters/characterSpec";
 import type { IntegrationId, WorkspaceMode } from "../types";
 import type { StepInput } from "./planner";
@@ -210,7 +210,7 @@ export function direct(input:{prompt:string;mode:WorkspaceMode;allowed:Integrati
  if(!has("blender"))notes.push("Blender is not enabled in this mode, so no characters, locations or renders can be made.");
  const mannequins=comic&&!!input.mannequins&&scenes.length>0;
  if(has("blender")&&!roblox){
-  if(mannequins)notes.push("Characters are mannequins on their own layer, for you to draw over.");
+  if(mannequins)notes.push(input.redraw&&has("krita")?"Characters are posed mannequins; Krita's AI engine then draws each character in their place, on a layer of its own.":"Characters are mannequins on their own layer, for you to draw over.");
   else for(const c of characters){
    if(c.isNew||!input.built.has(c.id))steps.push({action:"character.build",title:"Build "+c.name+" in Blender",params:{characterId:c.id,pose:"relaxed",rig:"default",skin:"procedural"}});
    else notes.push(c.name+" already has a build; reusing it.");
@@ -232,9 +232,9 @@ export function direct(input:{prompt:string;mode:WorkspaceMode;allowed:Integrati
  if(comic&&scenes.length){
   if(input.redraw&&has("krita")&&has("blender")){
    const specs=[...input.saved,...newCharacters];
-   const tagsOf=(id:string)=>{const sp=specs.find(x=>x.id===id);return sp?characterTags(sp):"";};
-   steps.push({action:"krita.redraw",title:"Redraw the panels in Krita's AI engine (guided by Blender's line art)",
-    params:{layout:mode,characters:characters.map(c=>({name:c.name,tags:tagsOf(c.id)}))}});
+   const specOf=(id:string)=>specs.find(x=>x.id===id);
+   steps.push({action:"krita.redraw",title:mannequins?"Draw the characters over the mannequins in Krita's AI engine (pose-guided)":"Redraw the panels in Krita's AI engine (guided by Blender's line art)",
+    params:{layout:mode,...(mannequins?{draw:"characters"}:{}),characters:characters.map(c=>{const sp=specOf(c.id);return {name:c.name,tags:sp?characterTags(sp):"",figureTags:sp?figureTags(sp):""};})}});
   }
   if(has("blender"))steps.push({action:"pages.compose",title:mode==="manhwa"?"Compose the manhwa strip in Blender (balloons + lettering)":"Compose manga pages in Blender (screentone, balloons, lettering)",params:{layout:mode}});
   else if(has("ffmpeg"))steps.push({action:"pages.assemble",title:mode==="manhwa"?"Assemble vertical strip":"Assemble manga pages",params:{layout:mode}});

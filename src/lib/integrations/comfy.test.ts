@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import { characterTags, comboOptions, panelPrompt, pickModel, redrawWorkflow, workingSize } from "./comfyPlan";
+import { characterTags, characterWorkflow, comboOptions, figureCrop, figurePrompt, figureTags, panelPrompt, pickModel, redrawWorkflow, workingSize } from "./comfyPlan";
 import { ComfyClient, pngSize } from "./comfyClient";
 import { compatibleControlNets } from "./handoffDrivers";
 // @ts-expect-error plain JS test helper
@@ -71,4 +71,38 @@ test("ComfyUI client: clear errors when the server is missing or refuses",async(
  await assert.rejects(new ComfyClient("http://127.0.0.1:9",2000).ping(),/Cannot reach ComfyUI/);
  const fake=await startFakeComfy({failPrompt:true});
  try{await assert.rejects(new ComfyClient(fake.url).queue({}),/answered 400/);}finally{fake.server.close();}
+});
+
+test("figure crop: around the mannequin with room for hair, inside the picture, multiples of 8",()=>{
+ const c=figureCrop([685,208,782,567],1280,720,22);
+ assert.ok(c.x<=685-22&&c.y<=208-22&&c.x+c.width>=782+22&&c.y+c.height>=567+22,"covers the grown figure");
+ assert.ok(c.x>=0&&c.y>=0&&c.x+c.width<=1280&&c.y+c.height<=720,"inside the picture");
+ assert.equal(c.width%8,0);assert.equal(c.height%8,0);
+ assert.ok(c.width>=c.height*0.6,"not a sliver: the model needs some width");
+ const close=figureCrop([409,331,876,720],1280,720,43);
+ assert.equal(close.y+close.height,720);assert.ok(close.height<=720);
+});
+
+test("figure tags weight the hair colour so the clothes' colours do not bleed into it",()=>{
+ const t=figureTags({gender:"female",age:17,hair:{length:"long",style:"straight",color:"red"},clothing:["White t-shirt","blue jeans"],skinTone:"medium",facialHair:"none"});
+ assert.equal(t,"1girl, (red hair:1.3), long hair, (white t-shirt:1.1), (blue jeans:1.1)");
+ const p=figurePrompt("manhwa","close",t);
+ assert.match(p.positive,/solo, portrait/);assert.match(p.negative,/multiple people/);
+});
+
+test("character workflow: one pass per figure, each over the last, a panel and a transparent characters layer",()=>{
+ const fig=(k:number)=>({maskImage:"m"+k+".png",poseImage:"p"+k+".png",positive:"a",negative:"b",crop:{x:8*k,y:0,width:320,height:512},work:{width:400,height:640},grow:20,feather:7,seed:k});
+ const w=characterWorkflow({checkpoint:"anime.safetensors",pose:"control_v11p_sd15_openpose_fp16.safetensors",background:"set.png",width:1280,height:720,
+  steps:14,cfg:7,denoise:1,poseStrength:1,figures:[fig(1),fig(2)],prefix:"bt"});
+ const of=(t:string)=>Object.entries(w).filter(([,n])=>n.class_type===t);
+ assert.equal(of("KSampler").length,2);assert.equal(of("ControlNetLoader").length,1);assert.equal(of("ControlNetApplyAdvanced").length,2);
+ const saves=of("SaveImage").map(([,n])=>n.inputs.filename_prefix);assert.deepEqual(saves,["bt-panel","bt-characters"]);
+ // the second figure is cropped out of the panel that already has the first one drawn in
+ const src=(n:{inputs:Record<string,unknown>})=>w[(n.inputs.image as string[])[0]];
+ const crops=of("ImageCrop").filter(([,n])=>!String(src(n).inputs.image??"").startsWith("p"));  // not the pose pictures
+ assert.equal(src(crops[0][1]).inputs.image,"set.png");
+ assert.equal(src(crops[1][1]).class_type,"ImageCompositeMasked");
+ // no pose model: still draws, without a ControlNet
+ const bare=characterWorkflow({checkpoint:"a",pose:null,background:"s",width:64,height:64,steps:1,cfg:1,denoise:1,poseStrength:1,figures:[fig(1)],prefix:"x"});
+ assert.equal(Object.values(bare).some(n=>n.class_type.startsWith("ControlNet")),false);
 });

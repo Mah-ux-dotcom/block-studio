@@ -38,6 +38,8 @@ video assembly and Clip Studio handoff folders. Piper, Roblox Studio MCP and the
 implemented but were tested only with stand-ins. See IMPLEMENTATION_STATUS.md for the exact
 verification of each piece and NEXT_STEPS.md for the first run on Windows.
 
+**Manga and manhwa with AI-drawn characters:** with Krita's AI engine on, the characters are drawn where the posed mannequins stand, on a layer of their own in the pages, Krita and Clip Studio (IMPLEMENTATION_STATUS.md, NEXT_STEPS.md 3b).
+
 **Video maker:** type an idea and get a story, a finished vertical video, a cover and a caption: see STORY_VIDEOS.md.
 
 **Game animations:** Blender actions on an R15 rig can be exported as Roblox animations for your own game: see GAME_ANIMATIONS.md.
@@ -67,4 +69,4 @@ Settings, character specifications and production jobs are stored locally under 
 
 ## Verification status
 
-CI runs typecheck, 84 TypeScript tests, 66 Python tests and the Next.js build. Real Blender 5.3 + MPFB2 and FFmpeg runs were done in a Linux container (see IMPLEMENTATION_STATUS.md). Nothing has been run on Windows yet, nor with the MakeHuman asset pack, a Piper voice, Roblox Studio, Krita, Clip Studio Paint or Ollama: NEXT_STEPS.md is the checklist for that first real run.
+CI runs typecheck, 88 TypeScript tests, 69 Python tests and the Next.js build. Real Blender 5.3 + MPFB2 and FFmpeg runs were done in a Linux container (see IMPLEMENTATION_STATUS.md). Nothing has been run on Windows yet, nor with the MakeHuman asset pack, a Piper voice, Roblox Studio, Krita, Clip Studio Paint or Ollama: NEXT_STEPS.md is the checklist for that first real run.

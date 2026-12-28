@@ -44,9 +44,13 @@ def lady(c, x, y, s, t, flat=None, way=1, phase=None, arms=None, wind=1.0, sciss
             limb(c, k * 58, -482, ex, ey, 20, 17, flat or dark(red, 0.16))
             limb(c, ex, ey, hx, hy2, 17, 13, flat or dark(red, 0.1))
             ang = math.degrees(math.atan2(hy2 - ey, hx - ex))
-            fingers(c, hx, hy2, ang, flat or "#efe0d6", 0.6, 0.1, 0, 0.85)
-            if k == 1 and scissor:
-                scissors(c, hx + 6, hy2 + 4, scissor, ang + 6, t)
+            hold = k == 1 and scissor
+            if hold:  # the hand grips the shears instead of hanging open
+                px, py = hx + math.cos(math.radians(ang)) * 10 * scissor, hy2 + math.sin(math.radians(ang)) * 10 * scissor
+                scissors(c, px, py, scissor, ang, t)
+                fingers(c, hx, hy2, ang, flat or "#efe0d6", 0.25, 0.85, 0, 0.85)
+            else:
+                fingers(c, hx, hy2, ang, flat or "#efe0d6", 0.6, 0.1, 0, 0.85)
         limb(c, 0, -500, 0, -545, 14, 13, flat or "#dccabe")
         with at(c, 0, hy, 1, turn=head):
             cut(c, smooth([(-46, -34), (-26, -66), (26, -66), (46, -34), (38, 18), (0, 52), (-38, 18)]), flat or "#f2e6de", shade=0.12)

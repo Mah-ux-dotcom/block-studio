@@ -65,6 +65,8 @@ CANON = {"upperarm": DOWN, "lowerarm": DOWN, "hand": DOWN, "thigh": DOWN, "calf"
 FINGERS = ("index", "middle", "ring", "pinky")
 CLAVICLE_DROP = 12.0  # degrees
 HEAD_SCALE = {"male": 0.925, "female": 0.965}  # about 8 heads tall, women 7.9
+PRESERVE_VOLUME = False
+JOINT_SMOOTH = 1.0  # corrective smooth strength at the joints
 SHRUG = 0.4  # collarbone lift per degree the arm is raised past 50
 
 _mpfb = None
@@ -166,12 +168,35 @@ def build(name, height=1.7, gender="unspecified", age=25, index=0, build="averag
         ids = [v.index for v in body.data.vertices if any(e.group in eyes and e.weight > 0.5 for e in v.groups)]
         if ids:
             keep.add(ids, 1.0, "REPLACE")
+    natural_joints(body, rig)
     sub = body.modifiers.new("Smooth", "SUBSURF")
     sub.levels, sub.render_levels = 1, 1
     rig["bt_fists"] = bool(fists)
     rig["bt_head"] = HEAD_SCALE["female" if gender == "female" else "male"]
     rig["bt_rest"] = {pb.name: list(_rest_fix(pb)) for pb in rig.pose.bones}
     return rig, [body]
+
+
+def natural_joints(body, rig):
+    """Joints that bend like flesh: volume-preserving skinning (no thin, twisted elbows and wrists) and a
+    corrective smooth bound in the rest pose, which relaxes pinches and bulges at shoulders, elbows,
+    hips and knees and keeps the sculpted shape everywhere else."""
+    arm = next((m for m in body.modifiers if m.type == "ARMATURE"), None)
+    if arm is None:
+        return
+    arm.use_deform_preserve_volume = PRESERVE_VOLUME
+    cs = body.modifiers.new("Joints", "CORRECTIVE_SMOOTH")
+    cs.factor, cs.iterations, cs.scale = JOINT_SMOOTH, 10, 1.0
+    cs.smooth_type = "LENGTH_WEIGHTED"
+    cs.use_pin_boundary = True
+    cs.rest_source = "BIND"
+    stack = list(body.modifiers)
+    with bpy.context.temp_override(object=body, active_object=body):
+        bpy.ops.object.modifier_move_to_index(modifier=cs.name, index=stack.index(arm) + 1)
+        rig.data.pose_position = "REST"
+        bpy.context.view_layer.update()
+        bpy.ops.object.correctivesmooth_bind(modifier=cs.name)
+        rig.data.pose_position = "POSE"
 
 
 def _rest_fix(pb):

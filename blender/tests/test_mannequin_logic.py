@@ -55,5 +55,16 @@ class MannequinTests(unittest.TestCase):
     def test_women_keep_their_own_shoulders(self):
         self.assertAlmostEqual(M.joints(1.65, "female", 25, "average")[0]["upper_arm.L"][1][0], 0.098 * 1.65)
 
+
+class StandingPoseSymmetryTest(unittest.TestCase):
+    def test_standing_poses_are_mirror_exact(self):
+        # left and right joints of a standing figure bend the same way: x equal, y and z mirrored
+        for name in ("relaxed", "listen", "hands_in_pockets", "confident", "power_stance"):
+            pose = M.POSES[name]
+            for bone, (x, y, z) in pose.items():
+                if bone.endswith(".L"):
+                    self.assertEqual(pose.get(bone[:-1] + "R"), (x, -y, -z), f"{name}: {bone}")
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -11,11 +11,11 @@ BONES = ("pelvis", "spine", "chest", "neck", "head", "upper_arm", "forearm", "ha
 # ".R" / ".L" name a side; the figure's right side is -x.
 POSES = {
     "relaxed": {"upper_arm.L": (4, -7, 0), "upper_arm.R": (4, 7, 0), "forearm.L": (-14, 0, 0), "forearm.R": (-14, 0, 0),
-                "thigh.L": (-3, -3, 0), "thigh.R": (3, 4, 0), "head": (3, 0, 0)},
+                "thigh.L": (0, -3, 0), "thigh.R": (0, 3, 0), "head": (3, 0, 0)},
     "talk": {"upper_arm.L": (3, -8, 0), "forearm.L": (-16, 0, 0), "upper_arm.R": (-22, 16, 0), "forearm.R": (-88, 0, -18),
              "hand.R": (-20, 0, 0), "thigh.L": (-4, -4, 0), "thigh.R": (4, 4, 0), "chest": (-3, 0, 5), "head": (-3, 4, 0)},
     "listen": {"upper_arm.L": (5, -6, 0), "upper_arm.R": (5, 6, 0), "forearm.L": (-24, 0, -14), "forearm.R": (-24, 0, 14),
-               "thigh.L": (-2, -3, 0), "thigh.R": (3, 4, 0), "head": (6, -6, 0)},
+               "thigh.L": (0, -3, 0), "thigh.R": (0, 3, 0), "head": (6, -6, 0)},
     "point": {"upper_arm.R": (-82, 6, -8), "forearm.R": (-6, 0, 0), "upper_arm.L": (10, -14, 0), "forearm.L": (-30, 0, 0),
               "chest": (-4, 0, 10), "thigh.L": (-14, -3, 0), "shin.L": (8, 0, 0), "thigh.R": (12, 4, 0)},
     "think": {"upper_arm.R": (-40, -8, 0), "forearm.R": (-118, 0, 34), "upper_arm.L": (-26, 6, 0), "forearm.L": (-78, 0, -62),
@@ -42,11 +42,11 @@ POSES = {
               "thigh.L": (-18, -6, 0), "shin.L": (16, 0, 0), "thigh.R": (14, 6, 0), "shin.R": (12, 0, 0), "foot.R": (14, 0, 0)},
     "hands_in_pockets": {"upper_arm.L": (10, -9, 0), "upper_arm.R": (10, 9, 0), "forearm.L": (-40, 0, -14), "forearm.R": (-40, 0, 14),
                          "hand.L": (0, -20, 0), "hand.R": (0, 20, 0), "chest": (4, 0, 0), "head": (-4, 4, 0),
-                         "thigh.L": (-2, -6, 0), "thigh.R": (6, 7, 0), "shin.R": (6, 0, 0)},
+                         "thigh.L": (0, -6, 0), "thigh.R": (0, 6, 0)},
     "power_stance": {"upper_arm.L": (2, -14, 0), "upper_arm.R": (2, 14, 0), "forearm.L": (-12, 0, 0), "forearm.R": (-12, 0, 0),
                      "thigh.L": (0, -8, 0), "thigh.R": (0, 8, 0), "head": (-2, 0, 0)},
     "confident": {"upper_arm.L": (4, -7, 0), "upper_arm.R": (4, 7, 0), "forearm.L": (-14, 0, 0), "forearm.R": (-14, 0, 0),
-                  "chest": (-3, 0, 0), "head": (-7, -6, 8), "thigh.L": (-3, -3, 0), "thigh.R": (3, 4, 0)},
+                  "chest": (-3, 0, 0), "head": (-7, -6, 8), "thigh.L": (0, -4, 0), "thigh.R": (0, 4, 0)},
     # a relaxed walk away: short stride, one hand down (a phone), the other on a bag strap, hips swaying
     "stroll": {"pelvis": (0, 4, 5), "thigh.L": (-16, 0, 0), "shin.L": (10, 0, 0), "thigh.R": (12, 0, 0), "shin.R": (14, 0, 0),
                "foot.R": (14, 0, 0), "upper_arm.L": (-6, -8, 0), "forearm.L": (-62, 0, 18), "upper_arm.R": (10, 9, 0),

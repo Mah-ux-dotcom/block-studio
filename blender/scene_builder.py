@@ -34,7 +34,9 @@ import bpy  # type: ignore
 from mathutils import Vector  # type: ignore
 
 import lineart as LA  # noqa: E402
-import mannequin as MQ  # noqa: E402
+import mannequin as MQ_CLAY  # noqa: E402
+import mannequin_mpfb as MQ_BODY  # noqa: E402
+MQ = MQ_BODY if MQ_BODY.available() else MQ_CLAY  # anatomical MPFB mannequins; the clay figure without MPFB
 import mannequin_logic as ML  # noqa: E402
 import npr_logic as N  # noqa: E402
 import set_library as S  # noqa: E402
@@ -467,20 +469,27 @@ def drawing_layers(scene, cam, base, placed, target, style, report, i, seed):
     key = bpy.data.objects.get("BT_FigureKey") or bpy.data.objects.new("BT_FigureKey", bpy.data.lights.new("BT_FigureKey", "SUN"))
     if key.name not in scene.collection.objects:
         scene.collection.objects.link(key)
-    key.data.energy, key.data.use_shadow = 2.6, False
-    key.rotation_euler = (cam.matrix_world.to_3x3() @ Vector((-0.55, 0.75, 0.6))).to_track_quat("Z", "Y").to_euler()
+    key.data.energy, key.data.use_shadow = 2.6, True  # self-shadow: armpits, under the chest, the far leg
+    key.data.angle = math.radians(6)
+    r3 = cam.matrix_world.to_3x3()  # from above and the camera's left, whatever the camera's pitch
+    back = Vector(((r3 @ Vector((0, 0, 1))).x, (r3 @ Vector((0, 0, 1))).y, 0))
+    back = back.normalized() if back.length > 1e-4 else Vector((0, -1, 0))
+    to_light = (-0.62 * (r3 @ Vector((1, 0, 0))) + 0.72 * Vector((0, 0, 1)) + 0.32 * back).normalized()
+    key.rotation_euler = to_light.to_track_quat("Z", "Y").to_euler()
     old_world, saved = scene.world, (scene.view_settings.view_transform, scene.view_settings.look, scene.view_settings.exposure)
     fill = bpy.data.worlds.get("BT_FigureFill") or bpy.data.worlds.new("BT_FigureFill")
     fill.use_nodes = True
-    next(n_ for n_ in fill.node_tree.nodes if n_.type == "BACKGROUND").inputs["Color"].default_value = (0.42, 0.42, 0.46, 1)
+    next(n_ for n_ in fill.node_tree.nodes if n_.type == "BACKGROUND").inputs["Color"].default_value = (0.16, 0.16, 0.19, 1)
     try:
-        for o in others:
+        shadow = {o: o.visible_shadow for o in others}
+        for o in others:  # the set only cuts the figures: no shadow from walls and ceiling
             o.is_holdout = True
+            o.visible_shadow = False
         for o in lights:
             o.hide_render = True
         key.hide_render = False
         scene.world = fill
-        scene.view_settings.view_transform, scene.view_settings.exposure = "Standard", 0.0
+        scene.view_settings.view_transform, scene.view_settings.exposure = "AgX", 0.35  # highlights roll off: no clipped white clay
         try:
             scene.view_settings.look = "None"
         except TypeError:
@@ -492,6 +501,7 @@ def drawing_layers(scene, cam, base, placed, target, style, report, i, seed):
     finally:
         for o in others:
             o.is_holdout = False
+            o.visible_shadow = shadow.get(o, True)
         for o in lights:
             o.hide_render = False
         key.hide_render = True
@@ -500,9 +510,16 @@ def drawing_layers(scene, cam, base, placed, target, style, report, i, seed):
         scene.render.film_transparent = False
         scene.render.image_settings.color_mode = "RGB"
     fig = read_png(files["mannequin"])
+    try:  # the figures' own contours (an arm over the chest, the far leg), not only their outline
+        inner, _ = LA.draw(scene, cam, objs[:1], None, seed=i)
+        inner = (inner * fig[..., 3])[..., None] * 0.8
+    except Exception as exc:
+        report["warnings"].append(f"Shot {i}: figure contours failed ({exc})")
+        inner = N.np.zeros(fig.shape[:2] + (1,), dtype=N.np.float32)
     edge = N.silhouette(fig[..., 3], 2.2 * max(cov.shape) / 1280)[..., None]
     a = N.np.maximum(fig[..., 3:4], edge)
-    fig = N.np.dstack([fig[..., :3] * (1 - edge) + N.np.array([0.10, 0.14, 0.32], dtype=N.np.float32) * edge, a])
+    line = N.np.maximum(edge, inner)
+    fig = N.np.dstack([fig[..., :3] * (1 - line) + N.np.array([0.10, 0.12, 0.18], dtype=N.np.float32) * line, a])
     write_png(files["mannequin"], fig)
     rgb = art if art.ndim == 3 else N.np.dstack([art] * 3)
     rgb = rgb * (1 - ink[..., 3:4])

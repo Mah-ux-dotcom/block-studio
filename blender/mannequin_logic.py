@@ -40,7 +40,7 @@ POSES = {
     "guard": {"chest": (-4, 0, 12), "head": (6, 0, -8),
               "upper_arm.L": (-58, -14, 0), "forearm.L": (-124, 0, -20), "upper_arm.R": (-50, 14, 0), "forearm.R": (-128, 0, 20),
               "thigh.L": (-18, -6, 0), "shin.L": (16, 0, 0), "thigh.R": (14, 6, 0), "shin.R": (12, 0, 0), "foot.R": (14, 0, 0)},
-    "hands_in_pockets": {"upper_arm.L": (12, -16, 0), "upper_arm.R": (12, 16, 0), "forearm.L": (-32, 0, 22), "forearm.R": (-32, 0, -22),
+    "hands_in_pockets": {"upper_arm.L": (10, -9, 0), "upper_arm.R": (10, 9, 0), "forearm.L": (-40, 0, -14), "forearm.R": (-40, 0, 14),
                          "hand.L": (0, -20, 0), "hand.R": (0, 20, 0), "chest": (4, 0, 0), "head": (-4, 4, 0),
                          "thigh.L": (-2, -6, 0), "thigh.R": (6, 7, 0), "shin.R": (6, 0, 0)},
     "power_stance": {"upper_arm.L": (2, -14, 0), "upper_arm.R": (2, 14, 0), "forearm.L": (-12, 0, 0), "forearm.R": (-12, 0, 0),

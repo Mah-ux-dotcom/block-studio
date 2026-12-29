@@ -1,0 +1,214 @@
+"""Anatomical drawing mannequins from the MakeHuman base body (MPFB), in matte grey clay.
+
+The same build()/pose() interface as mannequin.py, so scene_builder can use either. The body is MPFB's
+human with real anatomy (collarbones, ribcage, knees, calves, hands), shaped per build with its muscle
+and proportion sliders and torso targets, skinned to MPFB's game-engine rig. Poses from
+mannequin_logic.POSES are written for a rig whose limbs hang straight down and whose feet point forward;
+each MPFB bone gets a rest correction C (its own rest direction -> that canonical direction), and a
+bone's turn is applied as C_parent^-1 @ turn @ C.
+"""
+import math
+import os
+import sys
+
+import bpy  # type: ignore
+from mathutils import Matrix, Quaternion, Vector  # type: ignore
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import mannequin_logic as M  # noqa: E402
+
+# grey clay values, one per figure so two fighters read apart
+CLAY = [(0.62, 0.61, 0.60), (0.46, 0.47, 0.50), (0.70, 0.66, 0.60), (0.52, 0.50, 0.47), (0.66, 0.66, 0.68), (0.42, 0.42, 0.44)]
+
+# per build: MPFB macros and detail targets (file under data/targets, weight)
+SHAPES = {
+    "muscular": {"muscle": 1.0, "weight": 0.7, "proportions": 1.0,
+                 "targets": [("torso/torso-vshape-incr", 0.75), ("torso/measure-shoulder-dist-incr", 0.85),
+                             ("arms/*-upperarm-shoulder-muscle-incr", 1.0), ("arms/*-upperarm-muscle-incr", 1.0),
+                             ("arms/*-upperarm-scale-horiz-incr", 0.9), ("arms/*-upperarm-scale-depth-incr", 0.6),
+                             ("arms/*-lowerarm-muscle-incr", 1.0), ("arms/*-lowerarm-scale-horiz-incr", 0.7),
+                             ("arms/*-lowerarm-scale-depth-incr", 0.5), ("torso/torso-muscle-pectoral-incr", 0.7),
+                             ("torso/torso-muscle-dorsi-incr", 0.3), ("hip/hip-scale-horiz-decr", 1.0),
+                             ("torso/measure-waist-circ-decr", 0.6), ("neck/measure-neck-circ-incr", 1.0),
+                             ("legs/*-lowerleg-muscle-incr", 0.8), ("legs/*-upperleg-muscle-incr", 0.5)]},
+    "athletic": {"muscle": 0.9, "weight": 0.6, "proportions": 1.0,
+                 "targets": [("torso/torso-vshape-incr", 0.75), ("torso/measure-shoulder-dist-incr", 0.6),
+                             ("arms/*-upperarm-shoulder-muscle-incr", 0.8), ("arms/*-upperarm-muscle-incr", 0.7),
+                             ("arms/*-upperarm-scale-horiz-incr", 0.5), ("arms/*-lowerarm-scale-horiz-incr", 0.4),
+                             ("torso/torso-muscle-pectoral-incr", 0.5), ("hip/hip-scale-horiz-decr", 1.0),
+                             ("torso/measure-waist-circ-decr", 0.6), ("neck/measure-neck-circ-incr", 0.6),
+                             ("legs/*-lowerleg-muscle-incr", 0.5)]},
+    "average": {"muscle": 0.7, "weight": 0.55, "proportions": 1.0,
+                "targets": [("torso/torso-vshape-incr", 0.75), ("torso/measure-shoulder-dist-incr", 1.0),
+                            ("arms/*-upperarm-shoulder-muscle-incr", 0.9), ("arms/*-upperarm-scale-horiz-incr", 0.6),
+                            ("hip/hip-scale-horiz-decr", 1.0), ("torso/measure-waist-circ-decr", 0.5)]},
+    "slim": {"muscle": 0.5, "weight": 0.35, "proportions": 1.0,
+             "targets": [("torso/torso-vshape-incr", 0.6), ("torso/measure-shoulder-dist-incr", 0.6),
+                         ("hip/hip-scale-horiz-decr", 1.0)]},
+    "curvy": {"muscle": 0.5, "weight": 0.55, "proportions": 1.0,
+              "targets": [("torso/measure-waist-circ-decr", 0.6), ("hip/hip-scale-horiz-incr", 0.25)]},
+}
+FEMALE_SHAPES = {  # women keep an hourglass
+    "muscular": {"muscle": 0.85, "weight": 0.45, "proportions": 1.0, "targets": [("torso/measure-waist-circ-decr", 0.4)]},
+    "athletic": {"muscle": 0.7, "weight": 0.42, "proportions": 1.0, "targets": [("torso/measure-waist-circ-decr", 0.5)]},
+    "average": {"muscle": 0.5, "weight": 0.45, "proportions": 1.0, "targets": [("torso/measure-waist-circ-decr", 0.4)]},
+}
+
+# mannequin_logic bone -> MPFB game-engine bones (a turn shared over several bones is split evenly)
+MAP = {"pelvis": ["pelvis"], "spine": ["spine_01"], "chest": ["spine_02", "spine_03"], "neck": ["neck_01"], "head": ["head"]}
+for _s, _m in (("L", "l"), ("R", "r")):
+    MAP.update({f"upper_arm.{_s}": [f"upperarm_{_m}"], f"forearm.{_s}": [f"lowerarm_{_m}"], f"hand.{_s}": [f"hand_{_m}"],
+                f"thigh.{_s}": [f"thigh_{_m}"], f"shin.{_s}": [f"calf_{_m}"], f"foot.{_s}": [f"foot_{_m}"]})
+DOWN, UP, FWD = Vector((0, 0, -1)), Vector((0, 0, 1)), Vector((0, -0.97, -0.25)).normalized()
+CANON = {"upperarm": DOWN, "lowerarm": DOWN, "hand": DOWN, "thigh": DOWN, "calf": DOWN, "foot": FWD,
+         "pelvis": UP, "spine": UP, "neck": UP, "head": UP}
+FINGERS = ("index", "middle", "ring", "pinky")
+CLAVICLE_DROP = 12.0  # degrees
+
+_mpfb = None
+
+
+def mpfb():
+    global _mpfb
+    if _mpfb is None:
+        import mpfb_build as MB
+        _mpfb = MB.MPFB()
+    return _mpfb
+
+
+def available():
+    try:
+        mpfb()
+        return True
+    except Exception:
+        return False
+
+
+def material(name, colour):
+    m = bpy.data.materials.new(name)
+    m.use_nodes = True
+    b = next(n for n in m.node_tree.nodes if n.type == "BSDF_PRINCIPLED")
+    b.inputs["Base Color"].default_value = (*colour, 1)
+    b.inputs["Roughness"].default_value = 0.62
+    for key in ("Specular IOR Level", "Specular"):
+        if key in b.inputs:
+            b.inputs[key].default_value = 0.25
+            break
+    return m
+
+
+def shape_for(build, gender):
+    f = gender == "female"
+    if os.environ.get("BT_MQ_SHAPE"):  # tuning: a whole shape as JSON
+        import json
+        return json.loads(os.environ["BT_MQ_SHAPE"])
+    return (FEMALE_SHAPES.get(build) if f else None) or SHAPES.get(build) or SHAPES["average"]
+
+
+def _height_of(obj):
+    dg = bpy.context.evaluated_depsgraph_get()
+    me = obj.evaluated_get(dg).to_mesh()
+    zs = [v.co.z for v in me.vertices]
+    obj.evaluated_get(dg).to_mesh_clear()
+    return max(zs) - min(zs)
+
+
+def build(name, height=1.7, gender="unspecified", age=25, index=0, build="average", jaw=None, fists=False):
+    """(armature, [body]) in a collection of their own, standing at the origin and facing -Y."""
+    mp = mpfb()
+    for o in list(bpy.context.selected_objects):
+        o.select_set(False)
+    body = mp.HumanService.create_human()
+    sh = shape_for(build, gender)
+    macros = {"gender": 0.0 if gender == "female" else 1.0, "age": 0.5 if age >= 25 else max(0.19, 0.19 + (age - 1) / 24 * 0.31),
+              "muscle": sh["muscle"], "weight": sh["weight"], "proportions": sh["proportions"],
+              "african": 1 / 3, "asian": 1 / 3, "caucasian": 1 / 3}
+    for key, value in macros.items():
+        mp.HOP.set_value(key, float(value), entity_reference=body)
+    mp.TargetService.reapply_macro_details(body)
+    root = mp.LocationService.get_mpfb_data("targets")
+    targets = list(sh["targets"])
+    if jaw == "sharp" or (jaw is None and build == "muscular" and gender != "female"):
+        targets += [("chin/chin-prominent-incr", 0.4), ("chin/chin-width-decr", 0.3), ("cheek/l-cheek-bones-incr", 0.4),
+                    ("cheek/r-cheek-bones-incr", 0.4)]
+    for rel, w in targets:  # "*-" stands for both sides: l- and r-
+        for one in ([rel.replace("*-", "l-"), rel.replace("*-", "r-")] if "*-" in rel else [rel]):
+            path = os.path.join(root, *one.split("/")) + ".target.gz"
+            if os.path.exists(path):
+                mp.TargetService.load_target(body, path, weight=w)
+    lo, hi = 0.0, 1.0
+    for _ in range(8):  # bisection on the height slider
+        mid = (lo + hi) / 2
+        mp.HOP.set_value("height", mid, entity_reference=body)
+        mp.TargetService.reapply_macro_details(body)
+        lo, hi = (mid, hi) if _height_of(body) < height else (lo, mid)
+    rig = mp.HumanService.add_builtin_rig(body, "game_engine")
+    coll = bpy.data.collections.new("Mannequin_" + name)
+    bpy.context.scene.collection.children.link(coll)
+    for o in (rig, body):
+        for c in list(o.users_collection):
+            c.objects.unlink(o)
+        coll.objects.link(o)
+    rig.name, rig.data.name = "Rig_" + name, "Rig_" + name
+    body.name = "Mannequin_" + name
+    body.data.materials.clear()
+    body.data.materials.append(material("BT_Figure", CLAY[index % len(CLAY)]))
+    for p in body.data.polygons:
+        p.material_index = 0
+    body.data.polygons.foreach_set("use_smooth", [True] * len(body.data.polygons))
+    sub = body.modifiers.new("Smooth", "SUBSURF")
+    sub.levels, sub.render_levels = 1, 1
+    rig["bt_fists"] = bool(fists)
+    rig["bt_rest"] = {pb.name: list(_rest_fix(pb)) for pb in rig.pose.bones}
+    return rig, [body]
+
+
+def _rest_fix(pb):
+    """Quaternion taking this bone's rest direction to the canonical one the poses assume."""
+    kind = pb.name.split("_")[0]
+    if kind == "clavicle":  # collarbones dropped a little: sloped shoulders, not a flat shelf
+        return Quaternion((0, 1, 0), math.radians(CLAVICLE_DROP * (1 if pb.name.endswith("_l") else -1)))
+    want = CANON.get(kind)
+    if want is None:
+        return Quaternion()
+    have = (pb.bone.tail_local - pb.bone.head_local).normalized()
+    return have.rotation_difference(want)
+
+
+def _fix(rig, bone_name):
+    q = rig.get("bt_rest", {}).get(bone_name) if bone_name else None
+    return Quaternion(q).to_matrix() if q else Matrix.Identity(3)
+
+
+def pose(rig, name, mirror=False):
+    """Put the figure in one of mannequin_logic.POSES; mirror swaps left and right."""
+    turns = M.POSES.get(name) or M.POSES["relaxed"]
+    want = {}
+    for key, bones in MAP.items():
+        src, sx = key, 1
+        if mirror:
+            sx = -1
+            if key[-2:] in (".L", ".R"):
+                src = key[:-1] + ("R" if key.endswith("L") else "L")
+        x, y, z = turns.get(src, (0, 0, 0))
+        n = len(bones)
+        turn = (Matrix.Rotation(math.radians(z * sx / n), 3, "Z") @ Matrix.Rotation(math.radians(y * sx / n), 3, "Y")
+                @ Matrix.Rotation(math.radians(x / n), 3, "X"))
+        for b in bones:
+            want[b] = turn
+    for pb in rig.pose.bones:
+        parent = pb.parent.name if pb.parent else None
+        delta = _fix(rig, parent).inverted() @ want.get(pb.name, Matrix.Identity(3)) @ _fix(rig, pb.name)
+        rest = pb.bone.matrix_local.to_3x3()
+        pb.matrix_basis = (rest.inverted() @ delta @ rest).to_4x4()
+    fists = rig.get("bt_fists", False) or name in M.FIST_POSES
+    pocket = name == "hands_in_pockets"  # fingers tucked away
+    for pb in rig.pose.bones:  # fingers: curled into a fist, or a relaxed half curl
+        part = pb.name.split("_")
+        if part[0] in FINGERS:
+            curl = (70 if part[1] == "01" else 95) if fists else (50 if part[1] == "01" else 60) if pocket else (18 if part[1] == "01" else 28)
+            pb.matrix_basis = pb.matrix_basis @ Matrix.Rotation(math.radians(curl), 4, "X")
+        elif part[0] == "thumb":
+            curl = 30 if fists else 8
+            pb.matrix_basis = pb.matrix_basis @ Matrix.Rotation(math.radians(curl), 4, "X")
+    bpy.context.view_layer.update()

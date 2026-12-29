@@ -156,6 +156,12 @@ def build(name, height=1.7, gender="unspecified", age=25, index=0, build="averag
     for p in body.data.polygons:
         p.material_index = 0
     body.data.polygons.foreach_set("use_smooth", [True] * len(body.data.polygons))
+    keep = body.vertex_groups.get("body")  # MPFB shows only the "body" group: add the eyeballs, as clay
+    if keep is not None:
+        eyes = {body.vertex_groups[g].index for g in ("helper-l-eye", "helper-r-eye") if g in body.vertex_groups}
+        ids = [v.index for v in body.data.vertices if any(e.group in eyes and e.weight > 0.5 for e in v.groups)]
+        if ids:
+            keep.add(ids, 1.0, "REPLACE")
     sub = body.modifiers.new("Smooth", "SUBSURF")
     sub.levels, sub.render_levels = 1, 1
     rig["bt_fists"] = bool(fists)

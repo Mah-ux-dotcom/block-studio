@@ -28,5 +28,20 @@ class ShotLogicTests(unittest.TestCase):
         self.assertAlmostEqual(SL.wrap(190.0), -170.0)
 
 
+    def test_orbit_camera_behind_and_above(self):
+        # the bus panel: straight behind a figure walking toward +Y (facing 180), looking down 50 degrees
+        pos, aim, lens, roll = SL.orbit_camera({"yaw": 180, "pitch": 50, "distance": 1.0, "lens": 40, "aim": 0.6}, (0, -1), 0.0, 1.7, 180)
+        self.assertAlmostEqual(aim[2], 1.02)
+        self.assertAlmostEqual(pos[0], 0.0, places=6)
+        self.assertLess(pos[1], -1.0)              # behind her (she walks toward +Y)
+        self.assertGreater(pos[2], 1.7)            # above her head
+        self.assertEqual((lens, roll), (40.0, 0.0))
+
+    def test_orbit_camera_named_aim_and_profile(self):
+        pos, aim, _, _ = SL.orbit_camera({"yaw": 90, "distance": 2.0, "aim": "head"}, (0, 0), 0.0, 2.0, 0)
+        self.assertAlmostEqual(aim[2], 1.86)
+        self.assertAlmostEqual(pos[0], 2.0)       # a figure facing -Y has its left side at +X
+        self.assertAlmostEqual(pos[1], 0.0, places=6)
+
 if __name__ == "__main__":
     unittest.main()

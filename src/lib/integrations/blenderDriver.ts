@@ -130,13 +130,17 @@ async function renderScene(context:DriverContext){
  const preset=String(p.preset||p.location||"street");
  // characters: [{characterId, name?, spot?, facing?}] -> the newest built .blend of each
  const mannequins=p.figures==="mannequin";
- const characters:{blend?:string;name?:string;spot?:number;facing?:number;pose?:string;height?:number;gender?:string;age?:number}[]=[];
+ const characters:{blend?:string;name?:string;spot?:number;facing?:number;pose?:string;height?:number;gender?:string;age?:number;build?:string;jaw?:string;view?:string;faceTo?:number;at?:number[]}[]=[];
  for(const c of (Array.isArray(p.characters)?p.characters:[]) as Record<string,unknown>[]){
-  const place={...(c.spot!==undefined?{spot:Number(c.spot)}:{}),...(c.facing!==undefined?{facing:Number(c.facing)}:{})};
+  // staging: a spot or an exact floor point, and a facing, a view of the camera (front, back, profile...) or another figure to face
+  const place={...(c.spot!==undefined?{spot:Number(c.spot)}:{}),...(c.facing!==undefined?{facing:Number(c.facing)}:{}),
+   ...(typeof c.view==="string"?{view:c.view}:{}),...(c.faceTo!==undefined?{faceTo:Number(c.faceTo)}:{}),
+   ...(Array.isArray(c.at)&&c.at.length===2?{at:(c.at as unknown[]).map(Number)}:{})};
   if(mannequins){ // stand-ins need no build, only the character's size
    const id=String(c.characterId||"");const specPath=path.join(charactersDir(),id+".json");
    const spec=uuid.test(id)&&await exists(specPath)?await readJson<{name?:string;height?:number;gender?:string;age?:number}>(specPath):{};
-   characters.push({name:String(c.name||spec.name||"Character "+(characters.length+1)),height:Number(c.height)||spec.height||1.7,gender:String(c.gender||spec.gender||"unspecified"),age:Number(c.age)||spec.age||25,...(c.pose?{pose:String(c.pose)}:{}),...place});
+   characters.push({name:String(c.name||spec.name||"Character "+(characters.length+1)),height:Number(c.height)||spec.height||1.7,gender:String(c.gender||spec.gender||"unspecified"),age:Number(c.age)||spec.age||25,...(c.pose?{pose:String(c.pose)}:{}),
+    ...(c.build?{build:String(c.build)}:{}),...(c.jaw?{jaw:String(c.jaw)}:{}),...place});
    continue;
   }
   const blend=c.blendFile?String(c.blendFile):await latestCharacterBlend(String(c.characterId||""));

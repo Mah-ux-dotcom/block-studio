@@ -28,9 +28,36 @@ POSES = {
                      "thigh.L": (-2, -5, 0), "thigh.R": (3, 5, 0), "head": (2, 0, 0)},
     "walk": {"thigh.L": (-26, 0, 0), "shin.L": (12, 0, 0), "thigh.R": (20, 0, 0), "shin.R": (16, 0, 0), "foot.R": (24, 0, 0),
              "upper_arm.L": (22, -5, 0), "forearm.L": (-18, 0, 0), "upper_arm.R": (-22, 5, 0), "forearm.R": (-26, 0, 0), "chest": (4, 0, -6)},
+    # fighting and attitude poses (manhwa action panels)
+    "punch": {"pelvis": (0, 0, 14), "chest": (-6, 0, 26), "head": (4, 0, -30),
+              "upper_arm.R": (-86, 0, -26), "forearm.R": (-4, 0, 0), "hand.R": (0, 0, 0),
+              "upper_arm.L": (-55, -14, 0), "forearm.L": (-125, 0, -22),
+              "thigh.L": (-24, -6, 0), "shin.L": (20, 0, 0), "thigh.R": (16, 6, 0), "shin.R": (14, 0, 0), "foot.R": (18, 0, 0)},
+    "hook": {"pelvis": (0, 0, -12), "chest": (-4, 0, -30), "head": (4, 0, 28),
+             "upper_arm.L": (-84, 0, 48), "forearm.L": (0, 92, 0),
+             "upper_arm.R": (-55, 14, 0), "forearm.R": (-125, 0, 22),
+             "thigh.L": (-22, -6, 0), "shin.L": (18, 0, 0), "thigh.R": (18, 6, 0), "shin.R": (16, 0, 0), "foot.R": (18, 0, 0)},
+    "guard": {"chest": (-4, 0, 12), "head": (6, 0, -8),
+              "upper_arm.L": (-58, -14, 0), "forearm.L": (-124, 0, -20), "upper_arm.R": (-50, 14, 0), "forearm.R": (-128, 0, 20),
+              "thigh.L": (-18, -6, 0), "shin.L": (16, 0, 0), "thigh.R": (14, 6, 0), "shin.R": (12, 0, 0), "foot.R": (14, 0, 0)},
+    "hands_in_pockets": {"upper_arm.L": (12, -16, 0), "upper_arm.R": (12, 16, 0), "forearm.L": (-32, 0, 22), "forearm.R": (-32, 0, -22),
+                         "hand.L": (0, -20, 0), "hand.R": (0, 20, 0), "chest": (4, 0, 0), "head": (-4, 4, 0),
+                         "thigh.L": (-2, -6, 0), "thigh.R": (6, 7, 0), "shin.R": (6, 0, 0)},
+    "power_stance": {"upper_arm.L": (2, -14, 0), "upper_arm.R": (2, 14, 0), "forearm.L": (-12, 0, 0), "forearm.R": (-12, 0, 0),
+                     "thigh.L": (0, -8, 0), "thigh.R": (0, 8, 0), "head": (-2, 0, 0)},
+    "confident": {"upper_arm.L": (4, -7, 0), "upper_arm.R": (4, 7, 0), "forearm.L": (-14, 0, 0), "forearm.R": (-14, 0, 0),
+                  "chest": (-3, 0, 0), "head": (-7, -6, 8), "thigh.L": (-3, -3, 0), "thigh.R": (3, 4, 0)},
+    # a relaxed walk away: short stride, one hand down (a phone), the other on a bag strap, hips swaying
+    "stroll": {"pelvis": (0, 4, 5), "thigh.L": (-16, 0, 0), "shin.L": (10, 0, 0), "thigh.R": (12, 0, 0), "shin.R": (14, 0, 0),
+               "foot.R": (14, 0, 0), "upper_arm.L": (-6, -8, 0), "forearm.L": (-62, 0, 18), "upper_arm.R": (10, 9, 0),
+               "forearm.R": (-12, 0, 0), "chest": (2, 0, -6), "head": (4, 0, 4)},
     "run": {"pelvis": (12, 0, 0), "thigh.L": (-74, 0, 0), "shin.L": (72, 0, 0), "thigh.R": (28, 0, 0), "shin.R": (58, 0, 0), "foot.R": (30, 0, 0),
             "upper_arm.L": (42, -8, 0), "forearm.L": (-88, 0, 0), "upper_arm.R": (-46, 8, 0), "forearm.R": (-92, 0, 0), "head": (-12, 0, 0)},
 }
+FIST_POSES = {"punch", "hook", "guard"}
+# which way a figure faces relative to the camera (degrees added to "facing the camera")
+VIEWS = {"front": 0, "three_quarter": 35, "three_quarter_left": -35, "profile": 90, "profile_left": 90, "profile_right": -90,
+         "back": 180, "back_three_quarter": 150}
 WORDS = (("run", r"\b(run|runs|running|chas\w+|hurry|escape\w*)\b"), ("point", r"\b(look|there|you did|it was you|get out|stop)\b"),
          ("think", r"\b(think|maybe|wonder|hmm+|perhaps|strange|not sure)\b"), ("cheer", r"\b(yes|won|hooray|yay|we did it|finally)\b"))
 
@@ -48,16 +75,45 @@ def pose_for(text, speaking):
     return "shock" if text.rstrip().endswith("!") else "talk"
 
 
-def joints(height, gender="unspecified", age=25):
+# body builds: shoulder half-width, waist half-width (fractions of height), limb thickness, head height
+# "legs" (men only): hip and thigh width, set so a man's upper body (across the shoulders) is twice as wide as
+# his lower body (across the hips and thighs): UPPER_TO_LOWER, checked in Blender by blender/tests/measure_mannequin.py
+BUILDS = {"average": {"sh": 1.10, "sh_female": 1.0, "waist": 1.0, "limb": 1.0, "head": 1.0, "chest_depth": 1.0, "neck": 1.0, "legs": 0.78},
+          "athletic": {"sh": 1.18, "waist": 0.96, "limb": 1.15, "head": 0.97, "chest_depth": 1.06, "neck": 1.15, "legs": 0.82},
+          # manhwa heavyweight: broad shoulders over a narrow waist (V shape), thick arms, legs and neck, a smaller head
+          "muscular": {"sh": 1.30, "waist": 0.94, "limb": 1.42, "head": 0.93, "chest_depth": 1.10, "neck": 1.35, "legs": 0.86},
+          # curvy: narrow waist, full hips and thighs (female leads)
+          "curvy": {"sh": 1.0, "waist": 0.90, "limb": 1.02, "head": 0.98, "chest_depth": 1.0, "neck": 0.95, "hip": 1.10},
+          "slim": {"sh": 0.95, "waist": 0.92, "limb": 0.88, "head": 1.0, "chest_depth": 0.94, "neck": 0.92}}
+
+
+# a man's upper body is twice as wide as his lower body: chest (with the lats) : hips = 2 : 1
+UPPER_TO_LOWER = 2.0
+CHEST_WIDEN, PELVIS_NARROW = 1.25, 0.80  # tuned so every male build measures UPPER_TO_LOWER (test in blender)
+
+
+def build_of(name):
+    return BUILDS.get(str(name or "average").lower(), BUILDS["average"])
+
+
+def facing_for(view, towards_camera):
+    """The facing (degrees) for a view name relative to the camera, or None for an unknown view."""
+    if view not in VIEWS:
+        return None
+    return (towards_camera + VIEWS[view] + 180) % 360 - 180
+
+
+def joints(height, gender="unspecified", age=25, build="average"):
     """{bone: (parent or None, head xyz, tail xyz)} in metres, and the head's (width, depth, height)."""
+    b = build_of(build)
     child = min(1.0, max(0.0, (13 - age) / 9)) if age < 13 else 0.0  # bigger head, shorter legs
-    head_h = 0.132 + 0.055 * child
+    head_h = (0.132 + 0.055 * child) * b["head"]
     hip = 0.505 - 0.05 * child
     chin = 1.0 - head_h
     neck = chin - 0.03
     f = gender == "female"
-    sh = (0.098 if f else 0.105) - 0.01 * child
-    hx = 0.056 if f else 0.050
+    sh = ((0.098 if f else 0.105) - 0.01 * child) * (b.get("sh_female", b["sh"]) if f else b["sh"])
+    hx = 0.056 if f else 0.050 * b.get("legs", 1.0)
     waist = hip + (neck - hip) * 0.30
     chest = hip + (neck - hip) * 0.46
     zs = neck - 0.022

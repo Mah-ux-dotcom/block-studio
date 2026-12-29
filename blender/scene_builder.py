@@ -649,7 +649,8 @@ def main():
             try:
                 if mannequins:
                     rig, objs = MQ.build(ch.get("name") or f"Character {i + 1}", float(ch.get("height") or 1.7),
-                                         ch.get("gender") or "unspecified", float(ch.get("age") or 25), i)
+                                         ch.get("gender") or "unspecified", float(ch.get("age") or 25), i,
+                                         ch.get("build") or "average", ch.get("jaw"), (ch.get("pose") or "") in ML.FIST_POSES)
                     MQ.pose(rig, ch.get("pose") or "relaxed")
                 else:
                     rig, objs = append_character(ch["blend"], ch.get("name"))
@@ -657,8 +658,17 @@ def main():
                 report["warnings"].append(f"Character {ch.get('name') or i}: {exc}")
                 continue
             x, y, facing = layout[i]
+            if ch.get("at"):  # an exact floor position (x, y), e.g. two fighters a punch apart
+                x, y = float(ch["at"][0]), float(ch["at"][1])
+                facing = facing_towards((x, y), cam_pos)
             if ch.get("facing") is not None:
                 facing = float(ch["facing"])
+            elif ch.get("faceTo") is not None and 0 <= int(ch["faceTo"]) < len(chars) and int(ch["faceTo"]) != i:
+                j = int(ch["faceTo"])
+                other = chars[j].get("at") or layout[j][:2]
+                facing = facing_towards((x, y), (float(other[0]), float(other[1])))
+            elif ML.facing_for(ch.get("view"), facing_towards((x, y), cam_pos)) is not None:
+                facing = ML.facing_for(ch.get("view"), facing_towards((x, y), cam_pos))
             rig.location = (0, 0, 0)
             low, _ = character_feet_and_head(rig, objs)
             floor = floor_height(x, y)
@@ -666,7 +676,8 @@ def main():
             rig.rotation_euler = (0, 0, math.radians(facing))
             _, head = character_feet_and_head(rig, objs)
             placed.append({"rig": rig, "head": head, "facing": facing, "name": ch.get("name") or f"Character {i + 1}",
-                           "objs": objs, "pose": ch.get("pose"), "floor": floor})
+                           "objs": objs, "pose": ch.get("pose"), "floor": floor, "height": float(ch.get("height") or 1.7),
+                           "turned": bool(ch.get("view") or ch.get("faceTo") is not None or ch.get("facing") is not None)})
             report["characters"].append({"name": ch.get("name"), "at": [round(x, 2), round(y, 2)], "facing": facing})
 
         scene = bpy.context.scene
@@ -743,14 +754,14 @@ def main():
             # shoot from the location's open side (where the default camera is), swung by the shot's yaw;
             # close-ups: in front of the character's face, turned a little toward that open side
             base_dir = facing_towards((target.x, target.y), cam_pos)
-            if placed and kind == "close":  # three-quarter view of the face (shot_logic)
+            if placed and kind == "close" and not tgt["turned"]:  # three-quarter view of the face (shot_logic)
                 yaw = math.radians(SL.close_up_yaw(facing, base_dir))
             else:
                 yaw = math.radians(base_dir + float(shot.get("yaw", 15)))
             dist = SHOT_DISTANCE[kind] * (1.45 if mannequins and kind == "close" else 1.0)
             front = Vector((math.sin(yaw), -math.cos(yaw), 0))
             cam.location = clamp(target + front * dist + Vector((0, 0, ANGLE_HEIGHT.get(shot.get("angle", "eye"), 0.0))))
-            if placed:
+            if placed and not isinstance(shot.get("camera"), dict):
                 # poles, trees and walls must not hide the faces: swing the camera until they are clear
                 cast_names = {o.name for p in placed for o in p["objs"]} | {p["rig"].name for p in placed}
                 heads = [p["head"] for p in placed] if kind == "wide" else []
@@ -759,7 +770,15 @@ def main():
                     cam.location = clamp(moved)
                     report.setdefault("warnings", []).append(f"shot {i}: camera moved for a clear view")
             cam.data.lens = SHOT_LENS[kind]
+            rig_cam = shot.get("camera") if isinstance(shot.get("camera"), dict) else None
+            if rig_cam and placed:  # an exact camera: copy a reference panel's angle
+                pos, target, lens, roll = SL.orbit_camera(rig_cam, (tgt["rig"].location.x, tgt["rig"].location.y),
+                                                         tgt["floor"], tgt["height"], tgt["facing"])
+                cam.location, target = clamp(Vector(pos)), Vector(target)
+                cam.data.lens = lens
             aim(cam, target)
+            if rig_cam and placed and roll:
+                cam.rotation_euler.rotate_axis("Z", math.radians(roll))
             if style and placed and not mannequins:
                 comic_key_light(scene, target, cam.location, 1.0 if i % 2 else -1.0)
             path = out / f"shot-{i:02d}.png"

@@ -96,6 +96,28 @@ def office(k, night):
     S.plant(k, (3.5, 2.5, 0), 1.3)
     S.plant(k, (-3.5, 2.5, 0), 1.0)
     k.box("Printer", (3.5, -1.8, 0.5), (0.6, 0.5, 1.0), "plastic:#d8d8d8", round_edges=True)
+    # what a manhwa office panel shows behind a character: a city through the windows, blinds, shelves, a clock
+    for i in range(18):  # skyline
+        x = -30 + i * 3.6 + k.rng.uniform(-0.6, 0.6)
+        h = k.rng.uniform(12, 45)
+        y = d / 2 + k.rng.uniform(18, 40)
+        bw = k.rng.uniform(2.6, 4.2)
+        k.box("Tower", (x, y, h / 2 - 8), (bw, 4, h), k.rng.choice(["concrete:#9aa6b2", "concrete:#b5bcc4", "metal:#7d8c99", "concrete:#c8c2b6"]))
+        for fz in range(int(-6), int(h - 8), 3):
+            k.box("TowerBand", (x, y - 2.01, fz), (bw * 0.92, 0.02, 1.2), "glow:#ffe2a8" if night and k.rng.random() < 0.4 else "glass")
+    for i in range(3):  # blinds half down in each window
+        off = w / 4 * (i + 1) - w / 2
+        for j in range(9):
+            k.box("Blind", (off, d / 2 - 0.16, 2.16 - j * 0.05), (1.4, 0.04, 0.012), "plastic:#eeeae2")
+        k.box("BlindHead", (off, d / 2 - 0.16, 2.22), (1.5, 0.08, 0.06), "plastic:#e0dcd4")
+    k.cyl("Clock", (2.2, d / 2 - 0.1, 2.35), 0.2, 0.04, "plain:#fafafa", rot=(90, 0, 0))
+    k.cyl("ClockRim", (2.2, d / 2 - 0.09, 2.35), 0.22, 0.03, "plain:#222222", rot=(90, 0, 0))
+    S.bookshelf(k, (-3.3, -2.4, 0), 90, w=1.2, h=1.9)
+    k.box("WaterCooler", (3.6, -0.6, 0.55), (0.32, 0.32, 1.1), "plastic:#e8e8e8", round_edges=True)
+    k.cyl("CoolerBottle", (3.6, -0.6, 1.3), 0.13, 0.4, "glass")
+    for x in (-2.0, 2.0):
+        for y in (-1.5, 1.5):
+            k.box("CeilingPanel", (x, y, 2.78), (1.2, 0.6, 0.03), "glow:#f4f8ff")
     return S.Location("office", Vector((0, 0.6, 1.1)), [(0.8, -1.4, 10), (-1.1, -1.1, -10), (2.4, -1.6, -30)],
                       {"pos": (1.5, -4.0, 1.7), "lens": 20}, True)
 
@@ -155,8 +177,33 @@ def hallway(k, night):
         a = Vector((-1.6, y - 0.6, 0))
         S.door_in_wall(k, a, Vector((0, 1, 0)), 90, 0.6, color="#3b6ea5")
     k.box("NoticeBoard", (1.52, -3.0, 1.5), (0.03, 1.6, 1.0), "plain:#b88a55")
+    k.box("NoticeFrame", (1.53, -3.0, 1.5), (0.02, 1.68, 1.08), "wood:#6b4226")
     for i in range(5):
-        k.box("Notice", (1.5, -3.6 + i * 0.3, 1.5 + (i % 2) * 0.2), (0.01, 0.2, 0.28), "plain:#f5f5f0")
+        k.box("Notice", (1.5, -3.6 + i * 0.3, 1.5 + (i % 2) * 0.2), (0.01, 0.2, 0.28), "plain:" + ("#f5f5f0", "#f7e08a", "#a8d0f0")[i % 3])
+    # detail an artist would draw: rails, ceiling grid, a lit end wall with glass doors, signs and fittings
+    for x in (-1.58, 1.58):
+        k.box("ChairRail", (x, 0, 1.0), (0.04, d, 0.06), "wood:#8a6a48")
+        k.box("WallBand", (x, 0, 0.5), (0.02, d, 1.0), "paint:#9fb4a8")
+    for y in range(-7, 8):
+        k.box("CeilingGrid", (0, y, 2.79), (w, 0.03, 0.02), "paint:#cfcac0")
+    for x in (-0.8, 0.8):
+        k.box("CeilingGrid", (x, 0, 2.79), (0.03, d, 0.02), "paint:#cfcac0")
+    end = d / 2 - 0.08
+    k.box("EndDoorFrame", (0, end - 0.02, 1.3), (1.9, 0.12, 2.6), "metal:#3a4048")
+    for x in (-0.45, 0.45):
+        k.box("EndDoorGlass", (x, end - 0.04, 1.35), (0.82, 0.02, 2.2), "glow:#e9f4ff")
+        k.box("EndDoorBar", (x, end - 0.1, 1.05), (0.7, 0.04, 0.05), "metal:#b8bcc0")
+    k.light("EndDaylight", "AREA", (0, end - 0.3, 1.4), 180, (0.85, 0.92, 1.0), 1.8, rot=(-90, 0, 0))
+    k.box("ExitSign", (0, end - 0.1, 2.62), (0.5, 0.06, 0.18), "glow:#4fd17a")
+    k.box("Extinguisher", (-1.5, 4.8, 0.55), (0.14, 0.14, 0.5), "paint:#c1272d", round_edges=True)
+    k.box("ExtinguisherSign", (-1.58, 4.8, 1.35), (0.01, 0.2, 0.2), "paint:#c1272d")
+    k.box("WaterFountain", (1.45, -5.2, 0.85), (0.3, 0.35, 0.3), "metal:#c9ced2", round_edges=True)
+    S.bin_(k, (1.3, 5.4, 0))
+    k.box("ClassSign", (-1.5, 3.5, 2.35), (0.02, 0.4, 0.15), "paint:#f2f2f2")
+    k.box("ClassSign", (-1.5, -5.5, 2.35), (0.02, 0.4, 0.15), "paint:#f2f2f2")
+    for y in (5.2, -6.3):  # windows into the classrooms beside the doors
+        k.box("DoorWindow", (-1.56, y, 1.55), (0.02, 0.9, 0.9), "glass")
+        k.box("DoorWindowBack", (-1.7, y, 1.55), (0.02, 0.9, 0.9), "glow:#fdf6e3")
     return S.Location("hallway", Vector((0, 2.0, 1.3)), [(0.0, -1.0, 0), (0.4, 0.5, 30), (-0.4, 1.8, -20)],
                       {"pos": (0.3, -6.4, 1.6), "lens": 24}, True)
 
@@ -250,8 +297,171 @@ def park(k, night):
                       {"pos": (1.8, -11, 1.7), "lens": 32}, False)
 
 
+def alley(k, night):
+    """A narrow back alley between tall buildings: brick and concrete walls, fire escape, back doors with
+    lamps, AC units, drainpipes, dumpster and rubbish, overhead cables, a neon sign and the bright street at the end."""
+    w, y0, y1 = 3.4, -16.0, 24.0
+    k.box("AlleyGround", (0, (y0 + y1) / 2, -0.05), (w + 0.2, y1 - y0, 0.1), "asphalt")
+    k.box("Gutter", (0, (y0 + y1) / 2, 0.003), (0.3, y1 - y0, 0.01), "concrete:#5a5853")
+    for y in range(int(y0), int(y1), 6):
+        k.box("DrainGrate", (0, y + 0.5, 0.006), (0.45, 0.6, 0.01), "metal:#2a2c2e")
+    for x, y, r in ((0.7, -2.6, 0.55), (-0.5, 3.4, 0.8), (0.3, 9.0, 0.6)):  # puddles mirror the light
+        k.cyl("Puddle", (x, y, 0.004), r, 0.006, "glass")
+    left = S.alley_wall(k, -w / 2, y0, y1, 5, 1, "brick:#7a3e2c", night)
+    right = S.alley_wall(k, w / 2, y0, y1, 4, -1, "concrete:#9b958a", night)
+    S.fire_escape(k, -w / 2, 2.0, 4.2, 5, 1)
+    for y in (-4.5, 7.5):
+        S.back_door(k, -w / 2, y, 1, night, color=k.rng.choice(["#5a2f24", "#2f4a5a"]))
+    for y in (-1.0, 11.0):
+        S.back_door(k, w / 2, y, -1, night, color="#4a5a3a")
+    for x, y, z in ((-w / 2, -8.0, 3.6), (-w / 2, 13.0, 6.9), (w / 2, 4.5, 4.0), (w / 2, -6.0, 7.2), (w / 2, 15.0, 3.8)):
+        S.ac_unit(k, (x, y, z), 90 if x < 0 else -90)
+    for x, y, h in ((-w / 2, -2.2, left), (w / 2, 2.6, right), (w / 2, -9.5, right), (-w / 2, 10.0, left)):
+        S.drainpipe(k, x, y, h, 1 if x < 0 else -1)
+    S.dumpster(k, (1.05, 6.0, 0), -90)
+    S.trash_bags(k, (1.2, 4.6, 0), 5)
+    S.trash_bags(k, (-1.2, -6.6, 0), 3)
+    S.crate(k, (-1.2, 5.2, 0), 0.65, 8)
+    S.crate(k, (-1.15, 5.25, 0.65), 0.5, -14)
+    S.cardboard_stack(k, (-1.25, 6.2, 0), 5)
+    S.cardboard_stack(k, (1.3, -3.2, 0), -10)
+    S.oil_drum(k, (1.25, 12.6, 0), "#6a2d22")
+    for y in (-6, 1, 8, 15, 21):  # overhead cables across the alley
+        S.cable(k, (-w / 2, y, k.rng.uniform(5.5, 8.0)), (w / 2, y + k.rng.uniform(-1.5, 1.5), k.rng.uniform(5.5, 8.0)), 0.5)
+    S.cable(k, (-w / 2, -14, 9.5), (-w / 2 + 0.02, 22, 9.4), 0.0, 1, r=0.02)
+    g = k.group("NeonSign", (w / 2 - 0.05, 9.0, 4.6))  # a projecting sign over a side door
+    k.box("SignArm", (-0.35, 0, 0.55), (0.7, 0.05, 0.05), "metal:#202326", g)
+    k.box("SignBox", (-0.6, 0, 0), (0.12, 0.9, 1.6), "plastic:#1b1b22", g)
+    k.box("SignNeon", (-0.6, 0, 0), (0.14, 0.75, 1.4), "glow:#ff4f7b" if night else "paint:#e0446a", g)
+    k.light("NeonSpill", "POINT", (w / 2 - 1.0, 9.0, 4.4), 140 if night else 0.0, (1.0, 0.35, 0.5), 0.4)
+    # the street at the end of the alley: a sunlit facade, a lamp post and a car
+    k.box("StreetBeyond", (0, y1 + 4, -0.05), (30, 8, 0.1), "asphalt")
+    k.box("FacadeBeyond", (0, y1 + 9, 7), (30, 1, 14), "plaster:#e2d2c0")
+    for x in (-6, -3, 0, 3, 6):
+        k.box("ShopBeyond", (x, y1 + 8.45, 1.6), (2.2, 0.05, 2.4), "glow:#ffe0b0" if night else "glass")
+        for fz in (5.5, 9.0, 12.5):
+            k.box("WindowBeyond", (x, y1 + 8.45, fz), (1.2, 0.05, 1.6), "glow:#ffd7a0" if night and k.rng.random() < 0.5 else "glass")
+    S.street_lamp(k, (2.0, y1 + 1.5, 0), night)
+    S.car(k, (-3.0, y1 + 4.5, 0), 90, "#e9ecef")
+    k.light("AlleyFill", "AREA", (0, y1 - 1.0, 3.0), 400 if night else 150, (0.9, 0.95, 1.0), 4.0, rot=(-90, 0, 0))
+    return S.Location("alley", Vector((0, 4.0, 1.5)), [(0.2, 0.0, 0), (0.5, 2.5, 30), (-0.4, -1.5, -20)],
+                      {"pos": (0.4, -8.5, 1.6), "lens": 24}, False,
+                      ["A narrow alley; the street is at the far (+Y) end."])
+
+
+def warehouse(k, night):
+    """A big steel warehouse: concrete floor with safety markings, ribbed cladding, I-beam columns, roof trusses
+    with skylights, high windows, pallet racking, drums, crates, a roller door and hanging lamps over a clear middle."""
+    w, d, h = 22.0, 16.0, 8.0
+    k.box("Floor", (0, 0, -0.05), (w + 0.3, d + 0.3, 0.1), "concrete:#8d8a84")
+    for x in (-3.0, 3.0):  # walkway lines and a hatched loading bay
+        k.box("FloorLine", (x, 0, 0.002), (0.12, d - 1.0, 0.004), "paint:#e3b505")
+    k.box("FloorLine", (0, -5.8, 0.002), (6.0, 0.12, 0.004), "paint:#e3b505")
+    for i in range(9):
+        k.box("BayHatch", (-8.4 + i * 0.5, 6.0, 0.003), (0.16, 2.6, 0.004), "paint:#e3b505", rot=(0, 0, 35))
+    for x, y, r in ((1.2, 1.8, 0.7), (-1.6, -1.2, 0.5), (4.6, 3.0, 0.9)):
+        k.cyl("OilStain", (x, y, 0.002), r, 0.003, "plain:#4e4b46")
+    # walls, anticlockwise so the ribs sit inside; skylight-style high windows let the sun in
+    hi = [(o, 2.2, 5.0, 6.6) for o in (3.0, 7.0, 11.0, 15.0, 19.0)]
+    S.corrugated_wall(k, (-w / 2, -d / 2), (w / 2, -d / 2), h, gaps=[(o, 2.2, 5.0, 6.6) for o in (4.0, 18.0)])
+    S.corrugated_wall(k, (w / 2, -d / 2), (w / 2, d / 2), h, gaps=[(o, 2.2, 5.0, 6.6) for o in (3.0, 8.0, 13.0)])
+    S.corrugated_wall(k, (w / 2, d / 2), (-w / 2, d / 2), h, color="#6f7d86", gaps=[(o, 2.2, 5.0, 6.6) for o in (3.0, 19.0)] + [(11.0, 5.0, 0.0, 4.6)])
+    S.corrugated_wall(k, (-w / 2, d / 2), (-w / 2, -d / 2), h, gaps=hi[:3])
+    S.roller_door(k, (w / 2, d / 2), (-w / 2, d / 2), 5.0, 4.6)
+    for x in range(-9, 10, 4):  # columns along the walls and two inside
+        for y in (-d / 2 + 0.25, d / 2 - 0.25):
+            S.steel_column(k, (x, y, 0), h)
+    for x, y in ((-5.5, -2.5), (5.5, -2.5), (-5.5, 3.5), (5.5, 3.5)):
+        S.steel_column(k, (x, y, 0), h)
+    # roof with skylight strips; trusses and purlins under it
+    for y in range(-8, 9, 4):
+        S.roof_truss(k, -w / 2, w / 2, y, h)
+    for x in (-8.0, -4.0, 0.0, 4.0, 8.0):
+        S.beam(k, "Purlin", (x, -d / 2, h + 0.05), (x, d / 2, h + 0.05), 0.1, 0.12, "metal:#4a5560")
+    for x0, x1 in ((-11.2, -6.6), (-5.4, -1.0), (1.0, 5.4), (6.6, 11.2)):
+        k.box("Roof", ((x0 + x1) / 2, 0, h + 0.2), (x1 - x0, d + 0.4, 0.12), "metal:#5a636a")
+    for x0, x1 in ((-6.6, -5.4), (-1.0, 1.0), (5.4, 6.6)):  # skylights: open strips with frames
+        for y in range(-8, 9, 2):
+            k.box("SkylightFrame", ((x0 + x1) / 2, y, h + 0.2), (x1 - x0, 0.08, 0.1), "metal:#3a4048")
+    # a gantry rail with a hanging chain and hook over the middle
+    S.beam(k, "GantryRail", (-w / 2, 1.0, h - 1.6), (w / 2, 1.0, h - 1.6), 0.25, 0.4, "paint:#e3b505")
+    k.box("Hoist", (2.2, 1.0, h - 2.0), (0.5, 0.4, 0.45), "paint:#c1272d")
+    for i in range(14):
+        k.box("Chain", (2.2, 1.0, h - 2.3 - i * 0.16), (0.05, 0.02 if i % 2 else 0.06, 0.14), "metal:#3a3d40")
+    k.box("Hook", (2.2, 1.0, h - 4.65), (0.08, 0.2, 0.25), "metal:#3a3d40")
+    # racking, pallets, drums, crates
+    S.pallet_rack(k, (-4.0, d / 2 - 1.6, 0), bays=2, levels=3)
+    S.pallet_rack(k, (5.6, d / 2 - 1.6, 0), bays=2, levels=3)
+    S.pallet_rack(k, (-w / 2 + 1.4, -1.0, 0), bays=3, levels=3, rot=90)
+    S.pallet_rack(k, (w / 2 - 1.4, -1.0, 0), bays=3, levels=3, rot=-90)
+    for i, (x, y) in enumerate(((-6.8, -5.6), (-6.0, -5.9), (7.2, 5.3))):
+        for z in range(1 + i % 3):
+            S.pallet(k, (x, y, z * 0.15), k.rng.uniform(-6, 6))
+    for x, y, c in ((7.2, -5.6, "#2f5fa0"), (7.8, -5.3, "#2f5fa0"), (7.5, -6.2, "#c1272d"), (-3.2, 5.2, "#2f7a4a"), (-2.6, 5.4, "#2f5fa0")):
+        S.oil_drum(k, (x, y, 0), c)
+    for x, y, s_, r in ((-7.6, 3.0, 0.8, 10), (-7.6, 3.0 + 0.9, 0.8, -6), (6.4, -3.6, 0.7, 20)):
+        S.crate(k, (x, y, 0), s_, r)
+    S.crate(k, (-7.55, 3.4, 0.8), 0.6, 30)
+    S.cardboard_stack(k, (3.8, -5.6, 0), 12)
+    S.cardboard_stack(k, (-4.2, 5.0, 0), -8)
+    k.box("Workbench", (8.6, 2.5, 0.45), (0.8, 2.2, 0.9), "wood:#6b4a2c")
+    k.box("ToolBoard", (w / 2 - 0.12, 2.5, 1.8), (0.04, 2.2, 1.2), "plain:#3a3d40")
+    for i in range(6):
+        k.box("Tool", (w / 2 - 0.16, 1.7 + i * 0.3, 1.8 + (i % 2) * 0.2), (0.03, 0.05, 0.35), "metal:#c0c4c8")
+    for x in (-3.0, 3.0):  # lamps over the open middle; the fight is lit from above
+        for y in (-3.0, 2.0):
+            S.hanging_lamp(k, (x, y, h - 2.5), night, cord=1.2)
+    if not night:  # daylight through the skylights and high windows, cool
+        k.light("SkyFill", "AREA", (0, 0, h - 0.4), 900, (0.82, 0.9, 1.0), 10.0)
+    return S.Location("warehouse", Vector((0, 0, 1.4)), [(-0.55, 0.0, 90), (0.55, 0.0, -90), (0.0, -2.0, 0)],
+                      {"pos": (1.5, -7.0, 1.7), "lens": 22}, True,
+                      ["A big open warehouse; the middle is clear for action, the roller door is on the back wall."])
+
+
+def bus(k, night):
+    """Inside a city bus: dark speckled aisle floor between light raised seat platforms, rows of fabric
+    seats, yellow poles with rubber feet, ceiling grab rails and light strips, windows on a sunlit street."""
+    w, L, h = 2.5, 11.0, 2.3
+    k.box("Floor", (0, 0, -0.05), (w, L, 0.1), "vinyl:#2a2d31")
+    for sx in (-1, 1):
+        x_edge = sx * 0.42
+        k.box("SeatPlatform", (sx * (0.42 + (w / 2 - 0.42) / 2), 0, 0.075), (w / 2 - 0.42, L, 0.15), "plain:#8d9cab")
+        k.box("PlatformNosing", (x_edge + sx * 0.02, 0, 0.15), (0.05, L, 0.02), "plastic:#e3b505")
+        k.box("BusWall", (sx * (w / 2 + 0.05), 0, h / 2), (0.1, L, h), "plastic:#d9dde0")
+        k.box("WallPanel", (sx * (w / 2 - 0.01), 0, 0.5), (0.02, L, 0.7), "plastic:#5c6670")
+        for y in range(-5, 6):
+            k.box("Window", (sx * (w / 2 - 0.005), y + 0.5, 1.45), (0.01, 0.9, 0.85), "glass")
+            k.box("WindowPost", (sx * (w / 2 - 0.02), y, 1.45), (0.03, 0.08, 0.95), "plastic:#2a2e33")
+            if y % 2 == 0:
+                k.box("StreetOutside", (sx * (w / 2 + 3.5), y + 0.5, 1.6), (0.2, 1.8, 4.0),
+                      k.rng.choice(["plaster:#e2d2c0", "brick:#8c4a32", "plaster:#b8c4cc", "glow:#ffe0b0"]))
+        k.box("CeilingRail", (sx * 0.5, 0, h - 0.28), (0.03, L, 0.03), "metal:#c8ccd0")
+        for y in range(-5, 6):
+            k.box("RailHanger", (sx * 0.5, y, h - 0.15), (0.02, 0.02, 0.26), "metal:#c8ccd0")
+            if y % 2:
+                k.box("Strap", (sx * 0.5, y + 0.3, h - 0.4), (0.03, 0.06, 0.22), "plastic:#e3b505")
+        for y in (-4.0, -2.8, -1.6, -0.4, 0.8, 2.0, 3.2, 4.4):
+            S.bus_seat(k, (sx * 0.86, y, 0.15), 0)
+        for y in (-3.4, -1.0, 1.4, 3.8):
+            S.bus_pole(k, (sx * 0.4, y, 0.15), h - 0.15)
+    k.box("Ceiling", (0, 0, h + 0.03), (w + 0.2, L, 0.06), "plastic:#eef0f2")
+    for sx in (-1, 1):
+        k.box("LightStrip", (sx * 0.85, 0, h - 0.02), (0.18, L - 0.6, 0.03), "glow:#f6fbff")
+        k.light("BusLight", "AREA", (sx * 0.85, 0, h - 0.06), 260, (0.95, 0.98, 1.0), 1.0)
+    for sx in (-1, 1):
+        day = k.light("WindowDay", "AREA", (sx * (w / 2 + 0.6), 0, 1.5), 900 if not night else 40, (1.0, 0.96, 0.9), 2.0,
+                      rot=(0, -90 * sx, 0))
+        day.data.shape, day.data.size_y = "RECTANGLE", 9.0
+    k.box("FrontWall", (0, L / 2 + 0.05, h / 2), (w, 0.1, h), "plastic:#2a2e33")
+    k.box("BackWall", (0, -L / 2 - 0.05, h / 2), (w, 0.1, h), "plastic:#2a2e33")
+    return S.Location("bus", Vector((0, 1.5, 1.2)), [(0.0, -1.0, 180), (0.0, 1.0, 0), (0.86, 0.8, 0)],
+                      {"pos": (0.0, -4.6, 1.75), "lens": 22}, True, ["Inside a bus: the aisle runs along Y."])
+
+
 LOCATIONS = {
     "street": street, "park": park, "bedroom": bedroom, "living_room": living_room, "kitchen": kitchen,
     "classroom": classroom, "office": office, "cafe": cafe, "shop": shop, "hallway": hallway,
+    "alley": alley, "warehouse": warehouse, "bus": bus,
 }
-ALIASES = {"room": "bedroom"}
+ALIASES = {"room": "bedroom", "corridor": "hallway", "backstreet": "alley", "alleyway": "alley", "factory": "warehouse", "bus_interior": "bus", "train": "bus",
+           "storage": "warehouse"}

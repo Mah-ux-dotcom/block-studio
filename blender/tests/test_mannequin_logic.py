@@ -32,5 +32,28 @@ class MannequinTests(unittest.TestCase):
         self.assertEqual(M.pose_for(None, True), "relaxed")
 
 
+    def test_views_turn_relative_to_the_camera(self):
+        self.assertEqual(M.facing_for("front", 20), 20)
+        self.assertEqual(M.facing_for("back", 20), -160)
+        self.assertEqual(M.facing_for("profile", 0), 90)
+        self.assertIsNone(M.facing_for("upside_down", 0))
+
+    def test_fight_poses_exist_and_close_the_fists(self):
+        for name in ("punch", "hook", "guard", "hands_in_pockets", "power_stance", "confident", "stroll"):
+            self.assertIn(name, M.POSES)
+        self.assertTrue({"punch", "hook", "guard"} <= M.FIST_POSES)
+
+    def test_men_are_built_two_to_one(self):
+        # shoulders out, hips and legs in: a muscular man is much broader at the top than an average one
+        avg, mus = M.joints(1.8, "male", 25, "average")[0], M.joints(1.8, "male", 25, "muscular")[0]
+        self.assertGreater(mus["upper_arm.L"][1][0], avg["upper_arm.L"][1][0])
+        for build in ("average", "athletic", "muscular"):
+            j = M.joints(1.8, "male", 25, build)[0]
+            self.assertGreater(j["upper_arm.L"][1][0] / j["thigh.L"][1][0], 2.8)
+        self.assertEqual(M.UPPER_TO_LOWER, 2.0)
+
+    def test_women_keep_their_own_shoulders(self):
+        self.assertAlmostEqual(M.joints(1.65, "female", 25, "average")[0]["upper_arm.L"][1][0], 0.098 * 1.65)
+
 if __name__ == "__main__":
     unittest.main()

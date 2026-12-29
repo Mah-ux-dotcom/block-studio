@@ -119,7 +119,7 @@ def office(k, night):
         for y in (-1.5, 1.5):
             k.box("CeilingPanel", (x, y, 2.78), (1.2, 0.6, 0.03), "glow:#f4f8ff")
     return S.Location("office", Vector((0, 0.6, 1.1)), [(0.8, -1.4, 10), (-1.1, -1.1, -10), (2.4, -1.6, -30)],
-                      {"pos": (1.5, -4.0, 1.7), "lens": 20}, True)
+                      {"pos": (1.5, -4.0, 1.7), "lens": 20, "exposure": -0.9}, True)
 
 
 def cafe(k, night):

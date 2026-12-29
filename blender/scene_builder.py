@@ -71,11 +71,24 @@ def sky(time_of_day, interior):
         return "flat_colour"
 
 
+def is_figure(obj):
+    return obj is not None and obj.name.startswith(("Mannequin_", "Guides_", "Rig_", "Character_"))
+
+
 def floor_height(x, y, start_z=1.4):
+    """Height of the floor (or furniture) under (x, y); figures already standing there do not count
+    (a punch reaching over a spot is not a floor)."""
     scene = bpy.context.scene
     depsgraph = bpy.context.evaluated_depsgraph_get()
-    hit, loc, *_ = scene.ray_cast(depsgraph, Vector((x, y, start_z)), Vector((0, 0, -1)))
-    return loc.z if hit else 0.0
+    z = start_z
+    for _ in range(8):
+        hit, loc, _n, _i, obj, _m = scene.ray_cast(depsgraph, Vector((x, y, z)), Vector((0, 0, -1)))
+        if not hit:
+            return 0.0
+        if not is_figure(obj) and not (obj.parent and (is_figure(obj.parent) or obj.parent.type == "ARMATURE")):
+            return loc.z
+        z = loc.z - 0.01
+    return 0.0
 
 
 def append_character(blend, name):
@@ -686,7 +699,7 @@ def main():
         scene.cycles.samples = {"draft": 24, "standard": 64, "high": 160, "maximum": 300}.get(cfg.get("quality"), 64)
         scene.cycles.use_denoising = True
         # exteriors in daylight are much brighter than rooms; keep them out of the white
-        scene.view_settings.exposure = -1.0 if (not loc.interior and tod == "day") else 0.0
+        scene.view_settings.exposure = loc.camera.get("exposure", -1.0 if (not loc.interior and tod == "day") else 0.0)
         scene.render.resolution_x = int(cfg.get("width", 1280))
         scene.render.resolution_y = int(cfg.get("height", 720))
         line_art = bool(cfg.get("lineArt"))

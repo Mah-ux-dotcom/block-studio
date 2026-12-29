@@ -191,6 +191,11 @@ def build(name, height=1.7, gender="unspecified", age=25, index=0, build="averag
     jaw_profile = ([(0, hw * 0.62), (0.40, hw * 0.61), (0.68, hw * 0.52), (0.90, hw * 0.24), (1, hw * 0.07)] if sharp
                    else [(0, hw * 0.60), (0.35, hw * 0.57), (0.7, hw * 0.43), (0.94, hw * 0.24), (1, hw * 0.12)])
     s.limb(c + Vector((0, -hd * 0.06, 0)), (0, -hd * 0.27 - 0.012 * k, k - hh * 1.02), jaw_profile, "head", flat=0.95)
+    # a face in clay: brow ridge, nose and chin melt into the skull, so the head shows where it looks
+    fy = c.y - hd * 0.56  # the front of the face
+    s.ball((0, fy + hd * 0.05, c.z + hh * 0.05), (hw * 0.40, hd * 0.10, hh * 0.06), "head")  # brow
+    s.limb((0, fy + hd * 0.02, c.z - hh * 0.0), (0, fy - hd * 0.10, c.z - hh * 0.17), [(0, hw * 0.07), (0.8, hw * 0.08), (1, hw * 0.05)], "head", flat=1.3)  # nose
+    s.ball((0, c.y - hd * 0.36 - 0.012 * k, k - hh * 0.98), (hw * (0.20 if sharp else 0.24), hd * 0.12, hh * 0.08), "head")  # chin
     nk = bd["neck"]
     s.limb(A["neck"] - Vector((0, 0, 0.02 * k)), B["neck"] + Vector((0, 0, 0.012 * k)), [(0, 0.031 * k * nk), (0.4, 0.026 * k * nk), (1, 0.027 * k * min(nk, 1.2))], "neck")
     if nk > 1.3:  # trapezius: a slope from the neck to the shoulders
@@ -232,12 +237,12 @@ def build(name, height=1.7, gender="unspecified", age=25, index=0, build="averag
             s.ball(h.lerp(t, 0.42), (0.016 * k * m, 0.026 * k * m, 0.036 * k * m), g("hand"), power=0.7)
             s.limb(h.lerp(t, 0.30) + Vector((0, -0.020 * k, 0)), h.lerp(t, 0.55) + Vector((0, -0.022 * k, 0)) + inward * 0.012 * k,
                    [(0, 0.008 * k * m), (1, 0.006 * k * m)], g("hand"))
-            continue
-        s.ball(h.lerp(t, 0.30), (0.012 * k * m, 0.024 * k * m, 0.030 * k * m), g("hand"))
-        # fingers together as one soft paddle (clay hands; the artist draws the fingers)
-        s.limb(h.lerp(t, 0.42), h.lerp(t, 0.97) + inward * 0.006 * k, [(0, 0.0085 * k * m), (0.7, 0.0075 * k * m), (1, 0.0045 * k * m)], g("hand"), flat=2.5)
-        s.limb(h.lerp(t, 0.18) + Vector((0, -0.016 * k, 0)), h.lerp(t, 0.58) + Vector((0, -0.036 * k, 0)) + inward * 0.004 * k,
-               [(0, 0.0075 * k * m), (0.9, 0.0058 * k * m), (1, 0.004 * k * m)], g("hand"))
+        else:
+            s.ball(h.lerp(t, 0.30), (0.012 * k * m, 0.024 * k * m, 0.030 * k * m), g("hand"))
+            # fingers together as one soft paddle (clay hands; the artist draws the fingers)
+            s.limb(h.lerp(t, 0.42), h.lerp(t, 0.97) + inward * 0.006 * k, [(0, 0.0085 * k * m), (0.7, 0.0075 * k * m), (1, 0.0045 * k * m)], g("hand"), flat=2.5)
+            s.limb(h.lerp(t, 0.18) + Vector((0, -0.016 * k, 0)), h.lerp(t, 0.58) + Vector((0, -0.036 * k, 0)) + inward * 0.004 * k,
+                   [(0, 0.0075 * k * m), (0.9, 0.0058 * k * m), (1, 0.004 * k * m)], g("hand"))
         lg = (1 + (bd["limb"] - 1) * 0.55) * (1.0 if f else bd.get("legs", 1.0))  # legs thicken less than arms; 2:1 for men
         s.ball(A[g("thigh")], (0.043 * k * lg,) * 3, g("thigh"), 1)
         s.limb(A[g("thigh")], B[g("thigh")], [(0, 0.045 * k * lg), (0.25, 0.047 * k * lg), (0.8, 0.032 * k * lg), (1, 0.028 * k * lg)], g("thigh"))

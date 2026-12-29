@@ -193,9 +193,9 @@ def build(name, height=1.7, gender="unspecified", age=25, index=0, build="averag
     s.limb(c + Vector((0, -hd * 0.06, 0)), (0, -hd * 0.27 - 0.012 * k, k - hh * 1.02), jaw_profile, "head", flat=0.95)
     # a face in clay: brow ridge, nose and chin melt into the skull, so the head shows where it looks
     fy = c.y - hd * 0.56  # the front of the face
-    s.ball((0, fy + hd * 0.05, c.z + hh * 0.05), (hw * 0.40, hd * 0.10, hh * 0.06), "head")  # brow
-    s.limb((0, fy + hd * 0.02, c.z - hh * 0.0), (0, fy - hd * 0.10, c.z - hh * 0.17), [(0, hw * 0.07), (0.8, hw * 0.08), (1, hw * 0.05)], "head", flat=1.3)  # nose
-    s.ball((0, c.y - hd * 0.36 - 0.012 * k, k - hh * 0.98), (hw * (0.20 if sharp else 0.24), hd * 0.12, hh * 0.08), "head")  # chin
+    s.ball((0, fy + hd * 0.08, c.z + hh * 0.06), (hw * 0.34, hd * 0.08, hh * 0.05), "head")  # brow
+    s.limb((0, fy + hd * 0.03, c.z - hh * 0.02), (0, fy - hd * 0.09, c.z - hh * 0.17), [(0, hw * 0.06), (0.8, hw * 0.07), (1, hw * 0.045)], "head", flat=1.2)  # nose
+    s.ball((0, c.y - hd * 0.24 - 0.012 * k, k - hh * 0.96), (hw * (0.16 if sharp else 0.19), hd * 0.09, hh * 0.06), "head")  # chin
     nk = bd["neck"]
     s.limb(A["neck"] - Vector((0, 0, 0.02 * k)), B["neck"] + Vector((0, 0, 0.012 * k)), [(0, 0.031 * k * nk), (0.4, 0.026 * k * nk), (1, 0.027 * k * min(nk, 1.2))], "neck")
     if nk > 1.3:  # trapezius: a slope from the neck to the shoulders
@@ -257,10 +257,10 @@ def build(name, height=1.7, gender="unspecified", age=25, index=0, build="averag
     # guide lines: face centre, eye line, chest centre
     t = 0.0026 * k
     ring = [i * math.tau / 40 for i in range(40)]
-    gd.loop([(c.x, c.y + hd * 0.627 * math.cos(q), c.z + hh * 0.417 * math.sin(q)) for q in ring], t, "head", 2)
+    gd.loop([(c.x, c.y + hd * 0.603 * math.cos(q), c.z + hh * 0.412 * math.sin(q)) for q in ring], t, "head", 2)
     e = -0.10
     r = math.sqrt(1 - (e / 0.41) ** 2)
-    gd.loop([(c.x + hw * 0.652 * r * math.cos(q), c.y + hd * 0.632 * r * math.sin(q), c.z + hh * e) for q in ring], t, "head", 2)
+    gd.loop([(c.x + hw * 0.628 * r * math.cos(q), c.y + hd * 0.608 * r * math.sin(q), c.z + hh * e) for q in ring], t, "head", 2)
     zc = A["chest"].z + (B["chest"].z - A["chest"].z) * 0.60
     # rest pose: arms and legs spread, so the clay of a hand does not melt into a thigh
     for side in ("L", "R"):

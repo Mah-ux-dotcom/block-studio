@@ -689,7 +689,7 @@ def main():
             rig.rotation_euler = (0, 0, math.radians(facing))
             _, head = character_feet_and_head(rig, objs)
             placed.append({"rig": rig, "head": head, "facing": facing, "name": ch.get("name") or f"Character {i + 1}",
-                           "objs": objs, "pose": ch.get("pose"), "floor": floor, "height": float(ch.get("height") or 1.7),
+                           "objs": objs, "pose": ch.get("pose"), "floor": floor, "height": float(ch.get("height") or 1.7), "mirror": ch.get("mirror"),
                            "turned": bool(ch.get("view") or ch.get("faceTo") is not None or ch.get("facing") is not None)})
             report["characters"].append({"name": ch.get("name"), "at": [round(x, 2), round(y, 2)], "facing": facing})
 
@@ -744,7 +744,8 @@ def main():
                 for p in placed:
                     want = (shot.get("poses") or {}).get(p["name"]) or p["pose"] or ML.pose_for(said.get("text"), said.get("speaker") == p["name"])
                     right = Vector((math.cos(math.radians(p["facing"])), math.sin(math.radians(p["facing"])), 0))
-                    MQ.pose(p["rig"], want, mirror=right.dot(cam_pos - p["rig"].location) > 0)  # gesture on the open side
+                    open_side = right.dot(cam_pos - p["rig"].location) > 0  # gesture on the open side, unless set
+                    MQ.pose(p["rig"], want, mirror=open_side if p.get("mirror") is None else bool(p["mirror"]))
                     low, _ = character_feet_and_head(p["rig"], p["objs"])
                     p["rig"].location.z += p["floor"] - low
                     _, p["head"] = character_feet_and_head(p["rig"], p["objs"])

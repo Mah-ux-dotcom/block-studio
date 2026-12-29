@@ -309,7 +309,7 @@ def alley(k, night):
     for y in range(int(y0), int(y1), 6):
         k.box("DrainGrate", (0, y + 0.5, 0.006), (0.45, 0.6, 0.01), "metal:#2a2c2e")
     for x, y, r in ((0.7, -2.6, 0.55), (-0.5, 3.4, 0.8), (0.3, 9.0, 0.6)):  # puddles mirror the light
-        k.cyl("Puddle", (x, y, 0.004), r, 0.006, "glass")
+        k.cyl("Puddle", (x, y, 0.004), r, 0.006, "plastic:#15181c")  # dark and glossy, not lit glass
     left = S.alley_wall(k, -w / 2, y0, y1, 5, 1, "brick:#7a3e2c", night)
     right = S.alley_wall(k, w / 2, y0, y1, 4, -1, "concrete:#9b958a", night)
     S.fire_escape(k, -w / 2, 2.0, 4.2, 5, 1)

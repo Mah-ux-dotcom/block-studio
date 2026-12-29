@@ -179,10 +179,32 @@ def background(lit, albedo, style=None, seed=7):
         return manga_levels(lit, albedo, np.zeros(lit.shape[:2], dtype=np.float32), "medium", None, seed)
     if style != "manhwa":
         return lit
-    cel = manhwa_colour(lit, albedo, np.ones(lit.shape[:2], dtype=np.float32))
+    return painted_background(lit, albedo)
+
+
+# background shadows lean cool (blue-violet), the way webtoon background painters shade a set
+BG_SHADOW = np.array([0.56, 0.62, 0.80], dtype=np.float32)
+
+
+def painted_background(lit, albedo):
+    """A webtoon background: each surface in its own flat colour, lit parts warm and clean, one cool shadow
+    tone where the light does not reach, the render's soft light gradients kept underneath, a gentle bloom
+    around lamps and windows. Emitters and sky keep their rendered colour."""
+    k = _scale(lit.shape[:2])
+    s = shade(lit, albedo, None, 1.2 * k)
+    base = np.clip(albedo * 1.02, 0, 1)
+    lit_part = smoothstep(0.34, 0.46, s)[..., None]
+    shadow = base * BG_SHADOW
+    cel = shadow + (base - shadow) * lit_part
+    deep = smoothstep(0.16, 0.06, s)[..., None]                    # contact and corner shadow: one darker step
+    cel = cel * (1 - 0.22 * deep)
+    soft = np.clip(s, 0.0, 1.5)[..., None]                        # keep the painted fall-off of the light
+    out = cel * (0.82 + 0.18 * soft)
+    out = out * 0.78 + lit * 0.22
+    glow = blur(np.maximum(luminance(lit) - 0.75, 0)[..., None] * lit, 14.0 * k) * 0.8
     sky = smoothstep(0.03, 0.0, luminance(albedo))[..., None]    # sky and lamps have no surface colour
-    out = cel * 0.55 + lit * 0.45
-    return np.clip(out * (1 - sky) + lit * sky, 0, 1).astype(np.float32)
+    out = out * (1 - sky) + lit * sky + glow
+    return np.clip(out, 0, 1).astype(np.float32)
 
 
 def clean_levels(levels, sigma=1.2):

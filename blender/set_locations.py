@@ -422,10 +422,10 @@ def bus(k, night):
     """Inside a city bus: dark speckled aisle floor between light raised seat platforms, rows of fabric
     seats, yellow poles with rubber feet, ceiling grab rails and light strips, windows on a sunlit street."""
     w, L, h = 2.5, 11.0, 2.3
-    k.box("Floor", (0, 0, -0.05), (w, L, 0.1), "vinyl:#2a2d31")
+    k.box("Floor", (0, 0, -0.05), (w, L, 0.1), "vinyl:#1c1f23")
     for sx in (-1, 1):
         x_edge = sx * 0.42
-        k.box("SeatPlatform", (sx * (0.42 + (w / 2 - 0.42) / 2), 0, 0.075), (w / 2 - 0.42, L, 0.15), "plain:#8d9cab")
+        k.box("SeatPlatform", (sx * (0.42 + (w / 2 - 0.42) / 2), 0, 0.075), (w / 2 - 0.42, L, 0.15), "plain:#7b8fa3")
         k.box("PlatformNosing", (x_edge + sx * 0.02, 0, 0.15), (0.05, L, 0.02), "plastic:#e3b505")
         k.box("BusWall", (sx * (w / 2 + 0.05), 0, h / 2), (0.1, L, h), "plastic:#d9dde0")
         k.box("WallPanel", (sx * (w / 2 - 0.01), 0, 0.5), (0.02, L, 0.7), "plastic:#5c6670")

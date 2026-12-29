@@ -41,8 +41,8 @@ def orbit_camera(cam, at, floor, height, facing):
     dist = float(cam.get("distance", 2.0))
     off = cam.get("offset") or [0, 0]
     right = (-front[1], front[0])  # the camera's right as it looks back at the figure
-    tx = at[0] - right[0] * float(off[0])
-    ty = at[1] - right[1] * float(off[0])
+    tx = at[0] + right[0] * float(off[0])
+    ty = at[1] + right[1] * float(off[0])
     tz = floor + height * frac + float(off[1])
     pos = (tx + front[0] * dist * math.cos(pitch), ty + front[1] * dist * math.cos(pitch), tz + dist * math.sin(pitch))
     return pos, (tx, ty, tz), float(cam.get("lens", 35)), float(cam.get("roll", 0))

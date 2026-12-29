@@ -43,5 +43,11 @@ class ShotLogicTests(unittest.TestCase):
         self.assertAlmostEqual(pos[0], 2.0)       # a figure facing -Y has its left side at +X
         self.assertAlmostEqual(pos[1], 0.0, places=6)
 
+    def test_orbit_offset_slides_the_aim_to_the_frame_right(self):
+        # a camera at -Y looking +Y has +X on its right
+        _, aim, _, _ = SL.orbit_camera({"yaw": -90, "distance": 3, "offset": [0.5, 0.1]}, (0, 0), 0.0, 1.8, 90)
+        self.assertAlmostEqual(aim[0], 0.5)
+        self.assertAlmostEqual(aim[1], 0.0, places=6)
+
 if __name__ == "__main__":
     unittest.main()

@@ -18,7 +18,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import mannequin_logic as M  # noqa: E402
 
 # grey clay values, one per figure so two fighters read apart
-CLAY = [(0.62, 0.61, 0.60), (0.46, 0.47, 0.50), (0.70, 0.66, 0.60), (0.52, 0.50, 0.47), (0.66, 0.66, 0.68), (0.42, 0.42, 0.44)]
+CLAY = [(0.52, 0.51, 0.50), (0.40, 0.41, 0.44), (0.58, 0.55, 0.50), (0.45, 0.43, 0.41), (0.55, 0.55, 0.57), (0.37, 0.37, 0.39)]
 
 # per build: MPFB macros and detail targets (file under data/targets, weight)
 SHAPES = {
@@ -29,7 +29,7 @@ SHAPES = {
                              ("arms/*-lowerarm-muscle-incr", 1.0), ("arms/*-lowerarm-scale-horiz-incr", 0.7),
                              ("arms/*-lowerarm-scale-depth-incr", 0.5), ("torso/torso-muscle-pectoral-incr", 0.7),
                              ("torso/torso-muscle-dorsi-incr", 0.3), ("hip/hip-scale-horiz-decr", 1.0),
-                             ("torso/measure-waist-circ-decr", 0.6), ("neck/measure-neck-circ-incr", 1.0),
+                             ("torso/measure-waist-circ-decr", 0.6), ("neck/measure-neck-circ-incr", 0.5),
                              ("legs/*-lowerleg-muscle-incr", 0.8), ("legs/*-upperleg-muscle-incr", 0.5)]},
     "athletic": {"muscle": 0.9, "weight": 0.6, "proportions": 1.0,
                  "targets": [("torso/torso-vshape-incr", 0.75), ("torso/measure-shoulder-dist-incr", 0.6),
@@ -64,6 +64,8 @@ CANON = {"upperarm": DOWN, "lowerarm": DOWN, "hand": DOWN, "thigh": DOWN, "calf"
          "pelvis": UP, "spine": UP, "neck": UP, "head": UP}
 FINGERS = ("index", "middle", "ring", "pinky")
 CLAVICLE_DROP = 12.0  # degrees
+HEAD_SCALE = {"male": 0.925, "female": 0.965}  # about 8 heads tall, women 7.9
+SHRUG = 0.4  # collarbone lift per degree the arm is raised past 50
 
 _mpfb = None
 
@@ -129,8 +131,10 @@ def build(name, height=1.7, gender="unspecified", age=25, index=0, build="averag
     root = mp.LocationService.get_mpfb_data("targets")
     targets = list(sh["targets"])
     if jaw == "sharp" or (jaw is None and build == "muscular" and gender != "female"):
-        targets += [("chin/chin-prominent-incr", 0.4), ("chin/chin-width-decr", 0.3), ("cheek/l-cheek-bones-incr", 0.4),
-                    ("cheek/r-cheek-bones-incr", 0.4)]
+        targets += [("chin/chin-prognathism-incr", 0.8), ("chin/chin-prominent-incr", 0.7), ("chin/chin-bones-incr", 1.0),
+                    ("chin/chin-height-incr", 0.3), ("chin/chin-width-decr", 0.25), ("head/head-invertedtriangular", 0.5),
+                    ("head/head-fat-decr", 0.8), ("cheek/*-cheek-bones-incr", 0.5), ("cheek/*-cheek-volume-decr", 0.5),
+                    ("neck/neck-double-decr", 1.0), ("neck/neck-scale-depth-decr", 0.5)]
     for rel, w in targets:  # "*-" stands for both sides: l- and r-
         for one in ([rel.replace("*-", "l-"), rel.replace("*-", "r-")] if "*-" in rel else [rel]):
             path = os.path.join(root, *one.split("/")) + ".target.gz"
@@ -165,6 +169,7 @@ def build(name, height=1.7, gender="unspecified", age=25, index=0, build="averag
     sub = body.modifiers.new("Smooth", "SUBSURF")
     sub.levels, sub.render_levels = 1, 1
     rig["bt_fists"] = bool(fists)
+    rig["bt_head"] = HEAD_SCALE["female" if gender == "female" else "male"]
     rig["bt_rest"] = {pb.name: list(_rest_fix(pb)) for pb in rig.pose.bones}
     return rig, [body]
 
@@ -202,11 +207,24 @@ def pose(rig, name, mirror=False):
                 @ Matrix.Rotation(math.radians(x / n), 3, "X"))
         for b in bones:
             want[b] = turn
+    for side, sign in (("l", 1), ("r", -1)):  # the shoulder girdle follows a raised or reaching arm
+        arm = want.get(f"upperarm_{side}")
+        if arm is None:
+            continue
+        d = arm @ Vector((0, 0, -1))
+        lift = min(max((math.degrees(math.acos(max(-1.0, min(1.0, -d.z)))) - 50) * SHRUG, 0), 32)
+        reach = min(max(-d.y, 0) * 14, 14)  # forward reach: the collarbone comes forward a little
+        clav = Matrix.Rotation(math.radians(-lift * sign), 3, "Y") @ Matrix.Rotation(math.radians(-reach * sign), 3, "Z")
+        want[f"clavicle_{side}"] = clav
+        want[f"upperarm_{side}"] = clav.inverted() @ arm  # the arm still points where the pose says
     for pb in rig.pose.bones:
         parent = pb.parent.name if pb.parent else None
         delta = _fix(rig, parent).inverted() @ want.get(pb.name, Matrix.Identity(3)) @ _fix(rig, pb.name)
         rest = pb.bone.matrix_local.to_3x3()
         pb.matrix_basis = (rest.inverted() @ delta @ rest).to_4x4()
+    head = rig.pose.bones.get("head")
+    if head is not None:  # manhwa proportions: a smaller head on the same body
+        head.matrix_basis = head.matrix_basis @ Matrix.Scale(float(rig.get("bt_head", 1.0)), 4)
     fists = rig.get("bt_fists", False) or name in M.FIST_POSES
     pocket = name == "hands_in_pockets"  # fingers tucked away
     for pb in rig.pose.bones:  # fingers: curled into a fist, or a relaxed half curl

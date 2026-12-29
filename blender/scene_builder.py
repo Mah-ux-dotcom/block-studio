@@ -474,17 +474,19 @@ def drawing_layers(scene, cam, base, placed, target, style, report, i, seed):
     r3 = cam.matrix_world.to_3x3()  # from above and the camera's left, whatever the camera's pitch
     back = Vector(((r3 @ Vector((0, 0, 1))).x, (r3 @ Vector((0, 0, 1))).y, 0))
     back = back.normalized() if back.length > 1e-4 else Vector((0, -1, 0))
-    to_light = (-0.62 * (r3 @ Vector((1, 0, 0))) + 0.72 * Vector((0, 0, 1)) + 0.32 * back).normalized()
+    to_light = (-0.85 * (r3 @ Vector((1, 0, 0))) + 0.50 * Vector((0, 0, 1)) + 0.25 * back).normalized()  # mostly from the side: the form turns
     key.rotation_euler = to_light.to_track_quat("Z", "Y").to_euler()
     old_world, saved = scene.world, (scene.view_settings.view_transform, scene.view_settings.look, scene.view_settings.exposure)
     fill = bpy.data.worlds.get("BT_FigureFill") or bpy.data.worlds.new("BT_FigureFill")
     fill.use_nodes = True
     next(n_ for n_ in fill.node_tree.nodes if n_.type == "BACKGROUND").inputs["Color"].default_value = (0.16, 0.16, 0.19, 1)
     try:
-        shadow = {o: o.visible_shadow for o in others}
-        for o in others:  # the set only cuts the figures: no shadow from walls and ceiling
+        RAYS = ("visible_shadow", "visible_diffuse", "visible_glossy", "visible_transmission")
+        shadow = {o: [getattr(o, r) for r in RAYS] for o in others}
+        for o in others:  # the set only cuts the figures: no shadow, glow or bounce light from it
             o.is_holdout = True
-            o.visible_shadow = False
+            for r in RAYS:
+                setattr(o, r, False)
         for o in lights:
             o.hide_render = True
         key.hide_render = False
@@ -501,7 +503,8 @@ def drawing_layers(scene, cam, base, placed, target, style, report, i, seed):
     finally:
         for o in others:
             o.is_holdout = False
-            o.visible_shadow = shadow.get(o, True)
+            for r, v in zip(RAYS, shadow.get(o, [True] * len(RAYS))):
+                setattr(o, r, v)
         for o in lights:
             o.hide_render = False
         key.hide_render = True

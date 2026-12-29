@@ -189,7 +189,10 @@ def hallway(k, night):
     for x in (-0.8, 0.8):
         k.box("CeilingGrid", (x, 0, 2.79), (0.03, d, 0.02), "paint:#cfcac0")
     end = d / 2 - 0.08
-    k.box("EndDoorFrame", (0, end - 0.02, 1.3), (1.9, 0.12, 2.6), "metal:#3a4048")
+    for x in (-0.92, 0.0, 0.92):  # frame bars around and between the two glass doors (not a solid slab)
+        k.box("EndDoorFrame", (x, end - 0.04, 1.3), (0.07, 0.1, 2.6), "metal:#3a4048")
+    for z in (0.03, 2.57):
+        k.box("EndDoorFrame", (0, end - 0.04, z), (1.9, 0.1, 0.07), "metal:#3a4048")
     for x in (-0.45, 0.45):
         k.box("EndDoorGlass", (x, end - 0.04, 1.35), (0.82, 0.02, 2.2), "glow:#e9f4ff")
         k.box("EndDoorBar", (x, end - 0.1, 1.05), (0.7, 0.04, 0.05), "metal:#b8bcc0")

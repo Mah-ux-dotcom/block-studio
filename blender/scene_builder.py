@@ -77,6 +77,80 @@ def is_figure(obj):
     return obj is not None and obj.name.startswith(("Mannequin_", "Guides_", "Rig_", "Character_"))
 
 
+def place_props(p):
+    """A figure hanging from a bar ("grip": the bar's height) is lifted to it. Props that go with a figure's pose, rebuilt after every pose: "umbrella" (open, in the right hand, or the
+    left when mirrored), "armchair" (under a seated figure). They belong to the set, so the background plate
+    draws them and the artist draws the figure in."""
+    for o in p.get("prop_objs", []):
+        bpy.data.objects.remove(o, do_unlink=True)
+    p["prop_objs"] = []
+    if p.get("grip") is not None:  # hanging from a bar at this height: lift until the hand closes on it
+        bpy.context.view_layer.update()
+        side = "l" if p.get("mirror") else "r"
+        hb = p["rig"].pose.bones.get(f"hand_{side}")
+        if hb is not None:
+            hand = p["rig"].matrix_world @ (hb.head + (hb.tail - hb.head) * 0.7)
+            p["rig"].location.z += float(p["grip"]) - hand.z
+            bpy.context.view_layer.update()
+    if not p.get("props"):
+        return
+    rig = p["rig"]
+    bpy.context.view_layer.update()
+    coll = bpy.context.scene.collection
+    face = math.radians(p["facing"])
+    fwd = Vector((math.sin(face), -math.cos(face), 0))
+
+    def add(name, prim, loc, scale, rot=(0, 0, 0), color=(0.5, 0.5, 0.5)):
+        if prim == "cyl":
+            bpy.ops.mesh.primitive_cylinder_add(vertices=24, location=loc)
+        elif prim == "cone":
+            bpy.ops.mesh.primitive_cone_add(vertices=16, radius1=1, radius2=0, depth=1, location=loc)
+        else:
+            bpy.ops.mesh.primitive_cube_add(location=loc)
+        o = bpy.context.active_object
+        o.name, o.scale, o.rotation_euler = "Prop" + name, scale, rot
+        mat = bpy.data.materials.get("BT_Prop_" + name) or bpy.data.materials.new("BT_Prop_" + name)
+        mat.diffuse_color = (*color, 1.0)
+        mat.use_nodes = True
+        bsdf = next((n for n in mat.node_tree.nodes if n.type == "BSDF_PRINCIPLED"), None)
+        if bsdf is not None:
+            bsdf.inputs["Base Color"].default_value = (*color, 1.0)
+        o.data.materials.append(mat)
+        p["prop_objs"].append(o)
+        return o
+
+    for prop in p["props"]:
+        if prop == "umbrella":
+            side = "l" if p.get("mirror") else "r"
+            hb = rig.pose.bones.get(f"hand_{side}") or rig.pose.bones.get("hand.L" if side == "l" else "hand.R")
+            if hb is None:
+                continue
+            grip = rig.matrix_world @ (hb.head + (hb.tail - hb.head) * 0.6)
+            out = Vector((math.cos(face), math.sin(face), 0)) * (1 if side == "l" else -1)  # the figure's hand side
+            tilt = (out * 0.25 + Vector((0, 0, 1))).normalized()  # the shaft leans out over the head
+            top = grip + tilt * 0.95
+            mid = (grip + top) / 2
+            q = Vector((0, 0, 1)).rotation_difference(tilt)
+            add("UmbrellaShaft", "cyl", mid, (0.012, 0.012, 0.5), q.to_euler(), (0.12, 0.12, 0.13))
+            add("UmbrellaCanopy", "cone", top - tilt * 0.12, (0.62, 0.62, 0.32), q.to_euler(), (0.86, 0.80, 0.62))
+            add("UmbrellaHandle", "cyl", grip - tilt * 0.08, (0.018, 0.018, 0.06), q.to_euler(), (0.12, 0.12, 0.13))
+        elif prop in ("armchair", "chair"):
+            pb = rig.pose.bones.get("pelvis")
+            if pb is None:
+                continue
+            hip = rig.matrix_world @ pb.head
+            seat_z = max(0.3, hip.z - 0.14)
+            base = Vector((hip.x, hip.y, 0)) - fwd * 0.05
+            rz = (0, 0, face)
+            add("ChairSeat", "cube", base + Vector((0, 0, seat_z - 0.06)), (0.34, 0.3, 0.06), rz, (0.25, 0.3, 0.55))
+            add("ChairBase", "cube", base + Vector((0, 0, (seat_z - 0.12) / 2)), (0.32, 0.28, (seat_z - 0.12) / 2), rz, (0.55, 0.32, 0.12))
+            add("ChairBack", "cube", base - fwd * 0.33 + Vector((0, 0, seat_z + 0.45)), (0.36, 0.06, 0.55), rz, (0.55, 0.32, 0.12))
+            if prop == "armchair":
+                right = Vector((math.cos(face), math.sin(face), 0))
+                for sgn in (-1, 1):
+                    add("ChairArm", "cube", base + right * sgn * 0.38 + Vector((0, 0, seat_z + 0.12)), (0.06, 0.3, 0.16), rz, (0.55, 0.32, 0.12))
+
+
 def floor_height(x, y, start_z=1.4):
     """Height of the floor (or furniture) under (x, y); figures already standing there do not count
     (a punch reaching over a spot is not a floor)."""
@@ -702,15 +776,21 @@ def main():
                 facing = facing_towards((x, y), (float(other[0]), float(other[1])))
             elif ML.facing_for(ch.get("view"), facing_towards((x, y), cam_pos)) is not None:
                 facing = ML.facing_for(ch.get("view"), facing_towards((x, y), cam_pos))
+            # the whole body can be tipped (a dive, a flip): tilt = [pitch forward, roll to its left] in degrees
+            tilt = [float(v) for v in (ch.get("tilt") or [0, 0])] + [0.0, 0.0]
+            rig.rotation_euler = (math.radians(tilt[0]), math.radians(tilt[1]), math.radians(facing))
             rig.location = (0, 0, 0)
             low, _ = character_feet_and_head(rig, objs)
-            floor = floor_height(x, y)
-            rig.location = (x, y, floor - low)
-            rig.rotation_euler = (0, 0, math.radians(facing))
+            # the floor under the figure, unless set (someone sitting on a bed keeps their feet on the ground)
+            floor = float(ch["floor"]) if ch.get("floor") is not None else floor_height(x, y)
+            lift = float(ch.get("lift") or 0.0)  # airborne: metres above the floor (hanging, jumping, flipping)
+            rig.location = (x, y, floor - low + lift)
             _, head = character_feet_and_head(rig, objs)
             placed.append({"rig": rig, "head": head, "facing": facing, "name": ch.get("name") or f"Character {i + 1}",
-                           "objs": objs, "pose": ch.get("pose"), "floor": floor, "height": float(ch.get("height") or 1.7), "mirror": ch.get("mirror"),
+                           "objs": objs, "pose": ch.get("pose"), "floor": floor, "lift": lift, "height": float(ch.get("height") or 1.7), "mirror": ch.get("mirror"),
+                           "props": list(ch.get("props") or []), "prop_objs": [], "grip": ch.get("grip"),
                            "turned": bool(ch.get("view") or ch.get("faceTo") is not None or ch.get("facing") is not None)})
+            place_props(placed[-1])
             report["characters"].append({"name": ch.get("name"), "at": [round(x, 2), round(y, 2)], "facing": facing})
 
         scene = bpy.context.scene
@@ -767,8 +847,9 @@ def main():
                     open_side = right.dot(cam_pos - p["rig"].location) > 0  # gesture on the open side, unless set
                     MQ.pose(p["rig"], want, mirror=open_side if p.get("mirror") is None else bool(p["mirror"]))
                     low, _ = character_feet_and_head(p["rig"], p["objs"])
-                    p["rig"].location.z += p["floor"] - low
+                    p["rig"].location.z += p["floor"] + p.get("lift", 0.0) - low
                     _, p["head"] = character_feet_and_head(p["rig"], p["objs"])
+                    place_props(p)
             if placed:
                 tgt = placed[int(shot.get("target", 0) or 0) % len(placed)]
                 if kind == "close":

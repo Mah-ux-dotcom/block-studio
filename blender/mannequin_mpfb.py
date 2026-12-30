@@ -23,7 +23,7 @@ CLAY = [(0.52, 0.51, 0.50), (0.40, 0.41, 0.44), (0.58, 0.55, 0.50), (0.45, 0.43,
 # per build: MPFB macros and detail targets (file under data/targets, weight)
 SHAPES = {
     "muscular": {"muscle": 1.0, "weight": 0.7, "proportions": 1.0,
-                 "targets": [("torso/torso-vshape-incr", 0.75), ("torso/measure-shoulder-dist-incr", 0.85),
+                 "targets": [("stomach/stomach-tone-incr", 0.8), ("torso/torso-vshape-incr", 0.75), ("torso/measure-shoulder-dist-incr", 0.85),
                              ("arms/*-upperarm-shoulder-muscle-incr", 1.0), ("arms/*-upperarm-muscle-incr", 1.0),
                              ("arms/*-upperarm-scale-horiz-incr", 0.9), ("arms/*-upperarm-scale-depth-incr", 0.6),
                              ("arms/*-lowerarm-muscle-incr", 1.0), ("arms/*-lowerarm-scale-horiz-incr", 0.7),
@@ -32,7 +32,7 @@ SHAPES = {
                              ("torso/measure-waist-circ-decr", 0.6), ("neck/measure-neck-circ-incr", 0.5),
                              ("legs/*-lowerleg-muscle-incr", 0.8), ("legs/*-upperleg-muscle-incr", 0.5)]},
     "athletic": {"muscle": 0.9, "weight": 0.6, "proportions": 1.0,
-                 "targets": [("torso/torso-vshape-incr", 0.75), ("torso/measure-shoulder-dist-incr", 0.6),
+                 "targets": [("stomach/stomach-tone-incr", 0.8), ("torso/torso-vshape-incr", 0.75), ("torso/measure-shoulder-dist-incr", 0.6),
                              ("arms/*-upperarm-shoulder-muscle-incr", 0.8), ("arms/*-upperarm-muscle-incr", 0.7),
                              ("arms/*-upperarm-scale-horiz-incr", 0.5), ("arms/*-lowerarm-scale-horiz-incr", 0.4),
                              ("torso/torso-muscle-pectoral-incr", 0.5), ("hip/hip-scale-horiz-decr", 1.0),
@@ -47,12 +47,12 @@ SHAPES = {
                            ("arms/*-upperarm-shoulder-muscle-incr", 0.6), ("hip/hip-scale-horiz-decr", 0.45),
                            ("torso/measure-waist-circ-decr", 0.4)]},
     "lean": {"muscle": 0.85, "weight": 0.3, "proportions": 1.0,
-             "targets": [("torso/torso-vshape-incr", 0.75), ("torso/measure-shoulder-dist-incr", 0.6),
+             "targets": [("stomach/stomach-tone-incr", 0.8), ("torso/torso-vshape-incr", 0.75), ("torso/measure-shoulder-dist-incr", 0.6),
                          ("arms/*-upperarm-shoulder-muscle-incr", 0.9), ("arms/*-upperarm-muscle-incr", 0.6),
                          ("torso/torso-muscle-dorsi-incr", 0.3), ("torso/torso-muscle-pectoral-incr", 0.4),
                          ("hip/hip-scale-horiz-decr", 1.0), ("torso/measure-waist-circ-decr", 0.7)]},
     "bulky": {"muscle": 1.0, "weight": 0.9, "proportions": 1.0,
-              "targets": [("torso/torso-vshape-incr", 1.0), ("torso/measure-shoulder-dist-incr", 1.0),
+              "targets": [("stomach/stomach-tone-incr", 0.8), ("torso/torso-vshape-incr", 1.0), ("torso/measure-shoulder-dist-incr", 1.0),
                           ("arms/*-upperarm-shoulder-muscle-incr", 1.0), ("arms/*-upperarm-muscle-incr", 1.0),
                           ("arms/*-upperarm-scale-horiz-incr", 1.0), ("arms/*-upperarm-scale-depth-incr", 0.8),
                           ("arms/*-lowerarm-muscle-incr", 1.0), ("arms/*-lowerarm-scale-horiz-incr", 0.9),
@@ -100,9 +100,10 @@ CLAVICLE_DROP = 12.0  # degrees
 HEAD_SCALE = {"male": 0.925, "female": 0.965}  # about 8 heads tall, women 7.9
 PRESERVE_VOLUME = False
 JOINT_SMOOTH = 1.0  # corrective smooth strength at the joints
-MALE_NECK = [("neck/measure-neck-height-incr", 0.8)]
+MALE_NECK = [("neck/measure-neck-height-incr", 1.0), ("neck/neck-trans-up", 0.35)]
 # poses where one hand has its own shape, by the pose's side (R/L); mirror swaps them
-POSE_HANDS = {"point": {"R": "point"}}
+POSE_HANDS = {"point": {"R": "point"}, "hold_umbrella": {"R": "fist"}, "hang": {"R": "fist"}, "cuff": {"L": "fist"},
+              "brood_turn": {"L": "relaxed"}, "smash_down": {"L": "relaxed"}, "slammed": {}, "knee_up": {"L": "pocket"}}
 SHARP_JAW_BUILDS = ("lean", "athletic", "muscular", "bulky")  # the manhwa lead's jaw by default
 # hand shapes: per finger, the curl (degrees) of its three joints, knuckle first; the share of the rest pose's finger
 # fan to close; the finger joint the thumb closes toward and how far, and its joint curls. A relaxed hand curls in a cascade, index least
@@ -164,6 +165,33 @@ def shape_for(build, gender):
     return (FEMALE_SHAPES.get(build) if f else None) or SHAPES.get(build) or SHAPES["average"]
 
 
+CAVITY = 0.55  # how dark the creases between muscles go (0: none)
+CAVITY_DISTANCE = 0.12  # metres: the size of the creases that darken (muscle separations, not whole limbs)
+
+
+def anatomy_shading(mat, colour):
+    """Clay that shows the anatomy: local ambient occlusion darkens the creases between muscle groups
+    (deltoid and biceps, the pectoral line, abs, the spine and shoulder blades) the way an artist's form
+    shadows do, so the figure reads like a drawing reference and not a smooth doll."""
+    nt = mat.node_tree
+    bsdf = next(n for n in nt.nodes if n.type == "BSDF_PRINCIPLED")
+    ao = nt.nodes.new("ShaderNodeAmbientOcclusion")
+    ao.only_local = True
+    ao.samples = 8
+    ao.inputs["Distance"].default_value = CAVITY_DISTANCE
+    curve = nt.nodes.new("ShaderNodeMath")
+    curve.operation = "POWER"
+    curve.inputs[1].default_value = 2.4
+    nt.links.new(ao.outputs["AO"], curve.inputs[0])
+    mix = nt.nodes.new("ShaderNodeMix")
+    mix.data_type = "RGBA"
+    mix.inputs["A"].default_value = (*[c * (1 - CAVITY) for c in colour], 1)
+    mix.inputs["B"].default_value = (*colour, 1)
+    nt.links.new(curve.outputs[0], mix.inputs["Factor"])
+    nt.links.new(mix.outputs["Result"], bsdf.inputs["Base Color"])
+    return mat
+
+
 def _height_of(obj):
     dg = bpy.context.evaluated_depsgraph_get()
     me = obj.evaluated_get(dg).to_mesh()
@@ -219,7 +247,7 @@ def build(name, height=1.7, gender="unspecified", age=25, index=0, build="averag
     rig.name, rig.data.name = "Rig_" + name, "Rig_" + name
     body.name = "Mannequin_" + name
     body.data.materials.clear()
-    body.data.materials.append(material("BT_Figure", CLAY[index % len(CLAY)]))
+    body.data.materials.append(anatomy_shading(material("BT_Figure", CLAY[index % len(CLAY)]), CLAY[index % len(CLAY)]))
     for p in body.data.polygons:
         p.material_index = 0
     body.data.polygons.foreach_set("use_smooth", [True] * len(body.data.polygons))
@@ -344,10 +372,11 @@ def pose(rig, name, mirror=False):
             sx = -1
             if key[-2:] in (".L", ".R"):
                 src = key[:-1] + ("R" if key.endswith("L") else "L")
-        x, y, z = turns.get(src, (0, 0, 0))
+        x, y, z, *tw = turns.get(src, (0, 0, 0))
         n = len(bones)
         turn = (Matrix.Rotation(math.radians(z * sx / n), 3, "Z") @ Matrix.Rotation(math.radians(y * sx / n), 3, "Y")
-                @ Matrix.Rotation(math.radians(x / n), 3, "X"))
+                @ Matrix.Rotation(math.radians(x / n), 3, "X")
+                @ Matrix.Rotation(math.radians((tw[0] if tw else 0) * sx / n), 3, "Z"))  # twist about the bone first
         for b in bones:
             want[b] = turn
     for side, sign in (("l", 1), ("r", -1)):  # the shoulder girdle follows a raised or reaching arm

@@ -461,10 +461,125 @@ def bus(k, night):
                       {"pos": (0.0, -4.6, 1.75), "lens": 22}, True, ["Inside a bus: the aisle runs along Y."])
 
 
+def _studio(k, night, wall, floor, light):
+    """A seamless photo-studio backdrop: floor sweeping up into the back wall, nothing else (portraits,
+    dramatic single-figure panels). The halo light sits behind the figure on the wall."""
+    k.box("StudioFloor", (0, 0, -0.05), (40, 40, 0.1), "plain:" + floor)
+    for i in range(8):  # the sweep: a quarter circle of strips from the floor up into the wall
+        a = math.radians(90 / 8 * (i + 0.5))
+        r = 3.0
+        k.box("Sweep", (0, 6.0 + r * math.sin(a), r - r * math.cos(a)), (40, 0.42, 0.06), "plain:" + floor, rot=(math.degrees(a), 0, 0))
+    k.box("StudioWall", (0, 9.05, 8.0), (40, 0.1, 16.0), "plain:" + wall)
+    k.light("Halo", "AREA", (0, 8.4, 1.8), light, (1.0, 0.98, 0.95), 3.0, rot=(-90, 0, 0))
+    return S.Location("studio", Vector((0, 0, 1.3)), [(0.0, 0.0, 0), (-0.8, 0.6, 20), (0.8, 0.6, -20)],
+                      {"pos": (0.0, -6.0, 1.5), "lens": 50}, True, ["A seamless studio backdrop: no set, only the figures."])
+
+
+def studio_white(k, night):
+    return _studio(k, night, "#f2f2f0", "#e8e8e6", 200)
+
+
+def studio_dark(k, night):
+    return _studio(k, night, "#2a2b2e", "#1c1d20", 120)
+
+
+def open_sky(k, night):
+    """Open sky over a flat roof edge seen from below: a low parapet and nothing above (heroic low angles)."""
+    k.box("Roof", (0, 0, -0.05), (60, 60, 0.1), "concrete:#9a968e")
+    k.box("Parapet", (0, 14, 0.5), (60, 0.3, 1.0), "concrete:#a8a49c")
+    return S.Location("sky", Vector((0, 0, 1.5)), [(0.0, 0.0, 0), (-1.0, 0.5, 15), (1.0, 0.5, -15)],
+                      {"pos": (0.0, -6.0, 1.0), "lens": 28}, False, ["A flat roof under open sky."])
+
+
+def plaza(k, night):
+    """A covered roof plaza: wide floor boards, long low walls of square panels on both sides, patio umbrellas
+    and an open space-frame grid overhead (low camera, a figure from behind)."""
+    w, d, h = 16.0, 40.0, 9.0
+    k.box("Deck", (0, 0, -0.05), (w + 6, d, 0.1), "floorboards")
+    for side in (-1, 1):
+        for y in range(-18, 20, 2):  # the low walls: blocks of square panels
+            k.box("WallBlock", (side * (w / 2), y, 1.0), (1.2, 1.96, 2.0), "plaster:#d8b49a")
+            k.box("WallTop", (side * (w / 2), y, 2.05), (1.4, 1.96, 0.1), "concrete:#c9a58b")
+            for z in (0.5, 1.5):
+                k.box("Panel", (side * (w / 2 - 0.62), y, z), (0.02, 0.9, 0.85), "plaster:#e6c4aa")
+        for y in (-6.0, 6.0, 16.0):
+            g = k.group("Umbrella", (side * (w / 2 - 2.2), y, 0))
+            k.cyl("Pole", (0, 0, 1.15), 0.03, 2.3, "metal:#d0d0d0", g)
+            k.cyl("Canopy", (0, 0, 2.3), 1.3, 0.12, "fabric:#f4f2ee", g)
+            k.cyl("Base", (0, 0, 0.04), 0.3, 0.08, "metal:#555555", g)
+    for x in range(-int(w), int(w) + 1, 2):  # the space-frame grid overhead
+        k.box("GridX", (x, 0, h), (0.08, d, 0.12), "metal:#cfcfcf")
+    for y in range(-20, 21, 2):
+        k.box("GridY", (0, y, h), (2 * w, 0.08, 0.12), "metal:#cfcfcf")
+    k.box("Canopy", (0, 0, h + 0.3), (2 * w, d, 0.05), "plastic:#efefef")
+    k.light("PlazaFill", "AREA", (0, 0, h - 0.5), 1500, (1.0, 0.97, 0.92), 12.0)
+    return S.Location("plaza", Vector((0, 0, 1.4)), [(0.0, 0.0, 0), (-3.0, 7.0, 0), (3.0, 7.0, 0)],
+                      {"pos": (0.0, -5.0, 1.2), "lens": 24}, True,
+                      ["A covered roof plaza; walls of panels on both sides, umbrellas, a grid roof."])
+
+
+def cell(k, night):
+    """A prison cell: concrete walls, a steel bunk with a thin mattress along the left wall, a metal footlocker
+    on it, a barred door on the right and a high window throwing a hard shaft of light."""
+    w, d, h = 3.2, 4.0, 3.0
+    k.box("Floor", (0, 0, -0.05), (w + 0.3, d + 0.3, 0.1), "concrete:#7d8186")
+    k.box("Ceiling", (0, 0, h + 0.05), (w + 0.3, d + 0.3, 0.1), "concrete:#8c9095")
+    k.box("WallBack", (0, d / 2 + 0.05, h / 2), (w + 0.3, 0.1, h), "concrete:#a2a7ad")
+    k.box("WallLeft", (-w / 2 - 0.05, 0, h / 2), (0.1, d, h), "concrete:#9aa0a6")
+    k.box("WallRightLow", (w / 2 + 0.05, 0.9, h / 2), (0.1, 2.2, h), "concrete:#9aa0a6")
+    for y in (-1.7, -1.45, -1.2, -0.95, -0.7, -0.45):  # the barred door
+        k.cyl("Bar", (w / 2 + 0.05, y, h / 2), 0.02, h, "metal:#3d4247")
+    k.box("Window", (0, d / 2 - 0.01, 2.5), (0.9, 0.04, 0.45), "glow:#dfefff")
+    for x in (-0.3, 0.0, 0.3):
+        k.box("WindowBar", (x, d / 2 - 0.04, 2.5), (0.03, 0.03, 0.5), "metal:#3d4247")
+    k.box("Bunk", (-w / 2 + 0.45, 0.3, 0.42), (0.85, 2.0, 0.06), "metal:#596068")
+    for y in (-0.65, 1.25):
+        for x in (-w / 2 + 0.07, -w / 2 + 0.83):
+            k.box("BunkLeg", (x, y, 0.2), (0.05, 0.05, 0.4), "metal:#596068")
+    k.box("Mattress", (-w / 2 + 0.45, 0.3, 0.5), (0.8, 1.9, 0.1), "fabric:#4f6a8a", round_edges=True)
+    k.box("Footlocker", (-w / 2 + 0.4, 0.95, 0.67), (0.55, 0.45, 0.24), "metal:#5f6e5a", round_edges=True)
+    k.box("Toilet", (w / 2 - 0.35, 1.6, 0.22), (0.4, 0.5, 0.44), "plastic:#c9cdd1", round_edges=True)
+    shaft = k.light("WindowShaft", "SPOT", (0, d / 2 - 0.2, 2.5), 900 if not night else 300, (0.85, 0.92, 1.0), 0.1,
+                    rot=(-120, 0, 0))
+    shaft.data.spot_size = math.radians(35)
+    k.light("CellFill", "AREA", (0, 0, h - 0.1), 160, (0.8, 0.88, 1.0), 2.0)
+    return S.Location("cell", Vector((0, 0, 1.0)), [(-0.9, 0.3, 90), (0.6, -0.5, 0)],
+                      {"pos": (0.9, -1.8, 0.4), "lens": 20}, True,
+                      ["A prison cell: the bunk is along the left wall (-X), the barred door on the right."])
+
+
+def dojo(k, night):
+    """A Japanese room: a raised wooden dais, tatami floor, paper screens either side, a tall back panel with a
+    round crest, and warm low sun slanting in from the right."""
+    k.box("Tatami", (0, 0, -0.05), (8, 8, 0.1), "fabric:#b7a97c")
+    for x in range(-3, 4):
+        k.box("TatamiEdge", (x, 0, 0.002), (0.05, 8, 0.004), "plain:#3a3a30")
+    k.box("Dais", (0, 0.6, 0.06), (3.2, 2.0, 0.12), "wood:#7a5232")
+    k.box("BackPanel", (0, 2.3, 2.2), (2.6, 0.08, 4.4), "plaster:#9a7f62")
+    k.cyl("Crest", (0, 2.25, 3.2), 0.75, 0.02, "plain:#4a3626", rot=(90, 0, 0))
+    k.cyl("CrestInner", (0, 2.24, 3.2), 0.45, 0.02, "plaster:#9a7f62", rot=(90, 0, 0))
+    for side in (-1, 1):
+        for i in range(3):
+            x = side * (1.6 + i * 0.95)
+            k.box("Shoji", (x, 2.3, 1.6), (0.9, 0.05, 3.2), "plaster:#efe6d2")
+            for z in (0.6, 1.2, 1.8, 2.4):
+                k.box("ShojiRail", (x, 2.27, z), (0.9, 0.02, 0.03), "wood:#5a3c24")
+            k.box("ShojiStile", (x, 2.27, 1.6), (0.03, 0.02, 3.2), "wood:#5a3c24")
+    for z in (1.3, 1.6, 1.9):  # dark bands across the back
+        k.box("Band", (0, 2.2, z), (2.6, 0.02, 0.12), "plain:#2a211a")
+    sun = k.light("LowSun", "SUN", (3, -2, 4), 3.5 if not night else 0.3, (1.0, 0.82, 0.6), 1.0, rot=(70, 0, 60))
+    k.light("DojoFill", "AREA", (0, -1.5, 3.2), 220, (1.0, 0.9, 0.78), 3.0)
+    return S.Location("dojo", Vector((0, 0.6, 0.8)), [(0.0, 0.6, 0), (-1.0, 0.0, 0), (1.0, 0.0, 0)],
+                      {"pos": (0.0, -3.5, 1.0), "lens": 35}, True, ["A Japanese room with a dais in front of a crested back panel."])
+
+
 LOCATIONS = {
     "street": street, "park": park, "bedroom": bedroom, "living_room": living_room, "kitchen": kitchen,
     "classroom": classroom, "office": office, "cafe": cafe, "shop": shop, "hallway": hallway,
     "alley": alley, "warehouse": warehouse, "bus": bus,
+    "studio_white": studio_white, "studio_dark": studio_dark, "sky": open_sky, "plaza": plaza, "cell": cell, "dojo": dojo,
 }
 ALIASES = {"room": "bedroom", "corridor": "hallway", "backstreet": "alley", "alleyway": "alley", "factory": "warehouse", "bus_interior": "bus", "train": "bus",
-           "storage": "warehouse"}
+           "storage": "warehouse", "studio": "studio_white", "white": "studio_white", "void": "studio_dark", "dark": "studio_dark",
+           "black": "studio_dark", "rooftop_plaza": "plaza", "prison": "cell", "prison_cell": "cell", "japanese_room": "dojo",
+           "temple_room": "dojo"}

@@ -7,7 +7,8 @@ import re
 # bone: (parent, head joint, tail joint)
 BONES = ("pelvis", "spine", "chest", "neck", "head", "upper_arm", "forearm", "hand", "thigh", "shin", "foot")
 
-# world-axis turns in degrees (x: negative swings a limb forward, y: sideways, z: turn), per bone.
+# world-axis turns in degrees (x: negative swings a limb forward, y: sideways, z: turn), per bone; an optional
+# fourth value twists the bone about its own length first (a thigh turned out for crossed legs).
 # ".R" / ".L" name a side; the figure's right side is -x.
 POSES = {
     "relaxed": {"upper_arm.L": (4, -7, 0), "upper_arm.R": (4, 7, 0), "forearm.L": (-14, 0, 0), "forearm.R": (-14, 0, 0),
@@ -53,8 +54,84 @@ POSES = {
                "forearm.R": (-12, 0, 0), "chest": (2, 0, -6), "head": (4, 0, 4)},
     "run": {"pelvis": (12, 0, 0), "thigh.L": (-74, 0, 0), "shin.L": (72, 0, 0), "thigh.R": (28, 0, 0), "shin.R": (58, 0, 0), "foot.R": (30, 0, 0),
             "upper_arm.L": (42, -8, 0), "forearm.L": (-88, 0, 0), "upper_arm.R": (-46, 8, 0), "forearm.R": (-92, 0, 0), "head": (-12, 0, 0)},
+    # --- dramatic and everyday poses from manhwa panels -----------------------------------------------------
+    # standing square, arms hanging a little away from the body, fists (seen from behind: a man facing a crowd)
+    "fists_down": {"upper_arm.L": (2, -12, 0), "upper_arm.R": (2, 12, 0), "forearm.L": (-12, 0, 0), "forearm.R": (-12, 0, 0),
+                   "thigh.L": (0, -5, 0), "thigh.R": (0, 5, 0)},
+    # the same, head bowed and shoulders rounded (brooding, from behind)
+    "brood": {"chest": (8, 0, 0), "neck": (14, 0, 0), "head": (22, 0, 0), "upper_arm.L": (-4, -12, 0), "upper_arm.R": (-4, 12, 0),
+              "forearm.L": (-14, 0, 0), "forearm.R": (-14, 0, 0), "thigh.L": (0, -5, 0), "thigh.R": (0, 5, 0)},
+    # bowed and looking down over the right shoulder
+    "brood_turn": {"chest": (6, 0, -8), "neck": (12, 0, -14), "head": (22, -6, -26), "upper_arm.L": (6, -10, 0), "upper_arm.R": (-8, 10, 0),
+                   "forearm.L": (-10, 0, 0), "forearm.R": (-22, 0, 0), "thigh.L": (0, -4, 0), "thigh.R": (-4, 4, 0)},
+    # staggering: bent forward at the waist, head thrown back, arms hanging limp, one knee forward
+    "stagger": {"spine": (34, 0, 0), "chest": (36, 0, -6), "neck": (-34, 0, 0), "head": (-46, 0, 8),
+                "upper_arm.L": (-66, -6, 0), "upper_arm.R": (-70, 6, 0), "forearm.L": (-10, 0, 0), "forearm.R": (-6, 0, 0),
+                "thigh.L": (-38, -4, 0), "shin.L": (44, 0, 0), "thigh.R": (22, 4, 0), "shin.R": (30, 0, 0)},
+    # chin raised, the face turned up and aside (a close-up)
+    "chin_up": {"neck": (-4, 0, 6), "head": (-11, 4, 18), "upper_arm.L": (4, -7, 0), "upper_arm.R": (4, 7, 0),
+                "forearm.L": (-14, 0, 0), "forearm.R": (-14, 0, 0)},
+    # laughing: head thrown far back
+    "laugh": {"chest": (-6, 0, 0), "neck": (-10, 0, 6), "head": (-22, 8, 14), "upper_arm.L": (4, -10, 0), "upper_arm.R": (4, 10, 0),
+              "forearm.L": (-20, 0, 0), "forearm.R": (-20, 0, 0)},
+    # holding an umbrella (or a strap, a torch) at shoulder height in the right hand
+    "hold_umbrella": {"upper_arm.R": (-20, 20, 0), "forearm.R": (-128, 0, 0), "hand.R": (10, 0, 0),
+                      "upper_arm.L": (3, -6, 0), "forearm.L": (-10, 0, 0), "thigh.L": (0, -3, 0), "thigh.R": (0, 3, 0), "head": (6, 0, 10)},
+    # hanging from an overhead bar by the right hand, one knee pulled up
+    "hang": {"upper_arm.R": (-172, 6, 0), "forearm.R": (-8, 0, 0), "chest": (-4, 0, 10), "head": (-6, 0, -10),
+             "upper_arm.L": (-18, -18, 0), "forearm.L": (-48, 0, 0),
+             "thigh.L": (-78, -6, 0), "shin.L": (86, 0, 0), "thigh.R": (-26, 6, 0), "shin.R": (64, 0, 0), "foot.L": (20, 0, 0), "foot.R": (24, 0, 0)},
+    # slumped in an armchair: forearms on the armrests, head hanging to one side
+    "sit_slump": {"thigh.L": (-84, -8, 0), "thigh.R": (-84, 8, 0), "shin.L": (84, 0, 0), "shin.R": (84, 0, 0),
+                  "spine": (-12, 0, 0), "chest": (10, 8, 0), "neck": (10, 0, 0), "head": (20, 10, 0),
+                  "upper_arm.L": (8, -14, 0), "upper_arm.R": (8, 14, 0), "forearm.L": (-66, 0, -8), "forearm.R": (-66, 0, 8)},
+    # standing tall, looking down at someone
+    "look_down": {"upper_arm.L": (4, -6, 0), "upper_arm.R": (4, 6, 0), "forearm.L": (-12, 0, 0), "forearm.R": (-12, 0, 0),
+                  "neck": (8, 0, 0), "head": (16, 0, 0), "thigh.L": (0, -3, 0), "thigh.R": (0, 3, 0)},
+    # sitting on the edge of a bed, right knee up with the forearm on it, reaching aside with the left hand
+    "sit_reach": {"thigh.L": (-80, -10, 0), "shin.L": (78, 0, 0), "thigh.R": (-112, 8, 0), "shin.R": (120, 0, 0),
+                  "spine": (-6, 0, 0), "chest": (12, -12, 22), "head": (2, 0, 34),
+                  "upper_arm.L": (-24, -52, 0), "forearm.L": (-12, 0, 0), "upper_arm.R": (-34, 12, 0), "forearm.R": (-84, 0, 26)},
+    # eating from the right hand
+    "eat": {"upper_arm.R": (-36, 22, 0), "forearm.R": (-138, 0, 12), "hand.R": (-20, 0, 0), "head": (-4, 0, 0),
+            "upper_arm.L": (4, -10, 0), "forearm.L": (-16, 0, 0)},
+    # strolling with both hands behind the head
+    "hands_behind_head": {"upper_arm.L": (22, -128, 0), "upper_arm.R": (22, 128, 0), "forearm.L": (30, -122, 0), "forearm.R": (30, 122, 0),
+                          "head": (6, 0, 0), "thigh.L": (-16, 0, 0), "shin.L": (10, 0, 0), "thigh.R": (12, 0, 0), "shin.R": (14, 0, 0)},
+    # strolling, hands clasped at the chest (gloves, a cuff)
+    "hand_on_chest": {"upper_arm.L": (-18, -4, 0), "upper_arm.R": (-22, 4, 0), "forearm.L": (-124, 0, -58), "forearm.R": (-116, 0, 62),
+                      "head": (6, 0, 0), "chest": (2, 0, 0), "thigh.L": (-14, 0, 0), "shin.L": (8, 0, 0), "thigh.R": (10, 0, 0), "shin.R": (14, 0, 0)},
+    # strolling, the left hand pushing back the hair
+    "hand_in_hair": {"upper_arm.L": (-6, -124, 0), "forearm.L": (16, -146, 0), "upper_arm.R": (6, 8, 0), "forearm.R": (-14, 0, 0),
+                     "head": (4, -8, 0), "thigh.L": (-14, 0, 0), "shin.L": (8, 0, 0), "thigh.R": (10, 0, 0), "shin.R": (14, 0, 0)},
+    # walking toward the camera, both hands together at the chest (lighting a cigarette, fixing a cuff)
+    "cuff": {"upper_arm.L": (-26, -6, 0), "upper_arm.R": (-26, 6, 0), "forearm.L": (-112, 0, -52), "forearm.R": (-112, 0, 52),
+             "head": (12, 0, -10), "chest": (2, 0, 6), "thigh.L": (-22, 0, 0), "shin.L": (10, 0, 0), "thigh.R": (16, 0, 0), "shin.R": (16, 0, 0), "foot.R": (16, 0, 0)},
+    # standing loose with the weight on the left leg, looking down (a low-angle hero shot)
+    "loose_stand": {"pelvis": (0, -4, 0), "thigh.L": (0, 1, 0), "thigh.R": (-8, 9, 0), "shin.R": (10, 0, 0),
+                    "chest": (0, 4, -4), "neck": (6, 0, 0), "head": (12, -4, 6),
+                    "upper_arm.L": (2, -10, 0), "upper_arm.R": (4, 12, 0), "forearm.L": (-18, 0, 0), "forearm.R": (-10, 0, 0)},
+    # sitting cross-legged, hands resting on the knees
+    "lotus": {"thigh.L": (-66, -58, 0, 80), "thigh.R": (-66, 58, 0, -80), "shin.L": (140, 0, 0), "shin.R": (140, 0, 0),
+              "upper_arm.L": (-8, -22, 0), "upper_arm.R": (-8, 22, 0), "forearm.L": (-42, 0, -14), "forearm.R": (-42, 0, 14),
+              "chest": (-2, 0, 0), "head": (4, 0, 0)},
+    # fight: lunging and smashing down with the right fist, the left arm thrown back
+    "smash_down": {"spine": (20, 0, 0), "chest": (24, 0, -24), "head": (-28, 0, 16),
+                   "upper_arm.R": (-54, 12, 0), "forearm.R": (-8, 0, 0), "upper_arm.L": (58, -40, 0), "forearm.L": (-70, 0, 0),
+                   "thigh.L": (-62, -12, 0), "shin.L": (70, 0, 0), "thigh.R": (30, 14, 0), "shin.R": (24, 0, 0)},
+    # fight: slammed head first, limbs flung (tilt the whole body with characters[].tilt)
+    "slammed": {"upper_arm.L": (-40, -84, 0), "upper_arm.R": (-30, 84, 0), "forearm.L": (-50, 0, 0), "forearm.R": (-34, 0, 0),
+                "thigh.L": (-44, -14, 0), "shin.L": (66, 0, 0), "thigh.R": (12, 16, 0), "shin.R": (40, 0, 0), "head": (-20, 0, 0)},
+    # fight: driving a knee up, one hand grabbing high, the other cocked
+    "knee_up": {"thigh.R": (-118, 6, 0), "shin.R": (112, 0, 0), "thigh.L": (14, -6, 0), "shin.L": (20, 0, 0), "foot.L": (30, 0, 0),
+                "spine": (10, 0, 0), "chest": (12, 0, 24), "head": (-16, 0, -10),
+                "upper_arm.L": (-150, -24, 0), "forearm.L": (-40, 0, 0), "upper_arm.R": (-24, 40, 0), "forearm.R": (-112, 0, 0)},
+    # fight: flipped over in the air, knees bent (tilt the whole body upside down with characters[].tilt)
+    "flipped": {"thigh.L": (-60, -10, 0), "shin.L": (70, 0, 0), "thigh.R": (-30, 10, 0), "shin.R": (90, 0, 0),
+                "upper_arm.L": (-60, -50, 0), "forearm.L": (-40, 0, 0), "upper_arm.R": (-90, 60, 0), "forearm.R": (-20, 0, 0),
+                "chest": (14, 0, 10), "head": (24, 0, 0)},
 }
-FIST_POSES = {"punch", "hook", "guard"}
+FIST_POSES = {"punch", "hook", "guard", "fists_down", "brood", "brood_turn", "smash_down", "knee_up"}
 # which way a figure faces relative to the camera (degrees added to "facing the camera")
 VIEWS = {"front": 0, "three_quarter": 35, "three_quarter_left": -35, "profile": 90, "profile_left": 90, "profile_right": -90,
          "back": 180, "back_three_quarter": 150}

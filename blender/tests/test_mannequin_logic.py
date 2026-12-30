@@ -61,9 +61,9 @@ class StandingPoseSymmetryTest(unittest.TestCase):
         # left and right joints of a standing figure bend the same way: x equal, y and z mirrored
         for name in ("relaxed", "listen", "hands_in_pockets", "confident", "power_stance"):
             pose = M.POSES[name]
-            for bone, (x, y, z) in pose.items():
+            for bone, (x, y, z, *tw) in pose.items():
                 if bone.endswith(".L"):
-                    self.assertEqual(pose.get(bone[:-1] + "R"), (x, -y, -z), f"{name}: {bone}")
+                    self.assertEqual(pose.get(bone[:-1] + "R"), (x, -y, -z, *[-t for t in tw]), f"{name}: {bone}")
 
 
 if __name__ == "__main__":

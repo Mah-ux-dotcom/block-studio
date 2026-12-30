@@ -319,8 +319,9 @@ def pose(rig, name, mirror=False):
         if mirror:
             key = key[:-1] + ("R" if key.endswith("L") else "L") if key[-2:] in (".L", ".R") else key
             sx = -1
-        x, y, z = turns.get(key, (0, 0, 0))
-        turn = Matrix.Rotation(math.radians(z * sx), 3, "Z") @ Matrix.Rotation(math.radians(y * sx), 3, "Y") @ Matrix.Rotation(math.radians(x), 3, "X")
+        x, y, z, *tw = turns.get(key, (0, 0, 0))
+        turn = (Matrix.Rotation(math.radians(z * sx), 3, "Z") @ Matrix.Rotation(math.radians(y * sx), 3, "Y") @ Matrix.Rotation(math.radians(x), 3, "X")
+                @ Matrix.Rotation(math.radians((tw[0] if tw else 0) * sx), 3, "Z"))  # twist about the bone first
         part = pb.name.split(".")[0]
         if pb.name[-2:] in (".L", ".R") and part in ("upper_arm", "forearm", "hand", "thigh", "shin", "foot"):
             c = limb_rest(pb.name[-1], part in ("thigh", "shin", "foot")).inverted()  # undo the spread rest pose

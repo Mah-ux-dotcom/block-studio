@@ -29,10 +29,10 @@ POSES = {
     "walk": {"thigh.L": (-26, 0, 0), "shin.L": (12, 0, 0), "thigh.R": (20, 0, 0), "shin.R": (16, 0, 0), "foot.R": (24, 0, 0),
              "upper_arm.L": (22, -5, 0), "forearm.L": (-18, 0, 0), "upper_arm.R": (-22, 5, 0), "forearm.R": (-26, 0, 0), "chest": (4, 0, -6)},
     # fighting and attitude poses (manhwa action panels)
-    "punch": {"pelvis": (0, 0, 14), "chest": (-6, 0, 26), "head": (4, 0, -30),
-              "upper_arm.R": (-86, 0, -26), "forearm.R": (-4, 0, 0), "hand.R": (0, 0, 0),
-              "upper_arm.L": (-55, -14, 0), "forearm.L": (-125, 0, -22),
-              "thigh.L": (-24, -6, 0), "shin.L": (20, 0, 0), "thigh.R": (16, 6, 0), "shin.R": (14, 0, 0), "foot.R": (18, 0, 0)},
+    "punch": {"pelvis": (4, 0, 18), "chest": (10, 0, 34), "head": (-12, 0, -42),  # leans in, hips and shoulders turned
+              "upper_arm.R": (-96, 0, -38), "forearm.R": (-4, 0, 0), "hand.R": (0, 0, 0),
+              "upper_arm.L": (-62, -14, 0), "forearm.L": (-125, 0, -22),
+              "thigh.L": (-32, -6, 0), "shin.L": (28, 0, 0), "thigh.R": (18, 6, 0), "shin.R": (4, 0, 0)},
     "hook": {"pelvis": (0, 0, -12), "chest": (-4, 0, -30), "head": (4, 0, 28),
              "upper_arm.L": (-84, 0, 48), "forearm.L": (0, 92, 0),
              "upper_arm.R": (-55, 14, 0), "forearm.R": (-125, 0, 22),

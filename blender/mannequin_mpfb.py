@@ -28,7 +28,7 @@ SHAPES = {
                              ("arms/*-upperarm-shoulder-muscle-incr", 1.0), ("arms/*-upperarm-muscle-incr", 1.0),
                              ("arms/*-upperarm-scale-horiz-incr", 0.9), ("arms/*-upperarm-scale-depth-incr", 0.6),
                              ("arms/*-lowerarm-muscle-incr", 1.0), ("arms/*-lowerarm-scale-horiz-incr", 0.7),
-                             ("arms/*-lowerarm-scale-depth-incr", 0.5), ("torso/torso-muscle-pectoral-incr", 0.7),
+                             ("arms/*-lowerarm-scale-depth-incr", 0.5), ("torso/torso-muscle-pectoral-incr", 0.25),
                              ("torso/torso-muscle-dorsi-incr", 0.3), ("hip/hip-scale-horiz-decr", 1.0),
                              ("torso/measure-waist-circ-decr", 0.6), ("neck/measure-neck-circ-incr", 0.5),
                              ("legs/*-lowerleg-muscle-incr", 0.8), ("legs/*-upperleg-muscle-incr", 0.5)]},
@@ -36,7 +36,7 @@ SHAPES = {
                  "targets": [("stomach/stomach-tone-incr", 0.8), ("torso/torso-vshape-incr", 0.75), ("torso/measure-shoulder-dist-incr", 0.6),
                              ("arms/*-upperarm-shoulder-muscle-incr", 0.8), ("arms/*-upperarm-muscle-incr", 0.7),
                              ("arms/*-upperarm-scale-horiz-incr", 0.5), ("arms/*-lowerarm-scale-horiz-incr", 0.4),
-                             ("torso/torso-muscle-pectoral-incr", 0.5), ("hip/hip-scale-horiz-decr", 1.0),
+                             ("torso/torso-muscle-pectoral-incr", 0.2), ("hip/hip-scale-horiz-decr", 1.0),
                              ("torso/measure-waist-circ-decr", 0.6), ("neck/measure-neck-circ-incr", 0.6),
                              ("legs/*-lowerleg-muscle-incr", 0.5)]},
     "average": {"muscle": 0.7, "weight": 0.55, "proportions": 1.0,
@@ -50,14 +50,14 @@ SHAPES = {
     "lean": {"muscle": 0.85, "weight": 0.3, "proportions": 1.0,
              "targets": [("stomach/stomach-tone-incr", 0.8), ("torso/torso-vshape-incr", 0.75), ("torso/measure-shoulder-dist-incr", 0.6),
                          ("arms/*-upperarm-shoulder-muscle-incr", 0.9), ("arms/*-upperarm-muscle-incr", 0.6),
-                         ("torso/torso-muscle-dorsi-incr", 0.3), ("torso/torso-muscle-pectoral-incr", 0.4),
+                         ("torso/torso-muscle-dorsi-incr", 0.3), ("torso/torso-muscle-pectoral-incr", 0.15),
                          ("hip/hip-scale-horiz-decr", 1.0), ("torso/measure-waist-circ-decr", 0.7)]},
     "bulky": {"muscle": 1.0, "weight": 0.9, "proportions": 1.0,
               "targets": [("stomach/stomach-tone-incr", 0.8), ("torso/torso-vshape-incr", 1.0), ("torso/measure-shoulder-dist-incr", 1.0),
                           ("arms/*-upperarm-shoulder-muscle-incr", 1.0), ("arms/*-upperarm-muscle-incr", 1.0),
                           ("arms/*-upperarm-scale-horiz-incr", 1.0), ("arms/*-upperarm-scale-depth-incr", 0.8),
                           ("arms/*-lowerarm-muscle-incr", 1.0), ("arms/*-lowerarm-scale-horiz-incr", 0.9),
-                          ("torso/torso-muscle-pectoral-incr", 1.0), ("torso/torso-muscle-dorsi-incr", 0.6),
+                          ("torso/torso-muscle-pectoral-incr", 0.4), ("torso/torso-muscle-dorsi-incr", 0.6),
                           ("hip/hip-scale-horiz-decr", 1.0), ("neck/measure-neck-circ-incr", 1.0),
                           ("legs/*-upperleg-muscle-incr", 0.8), ("legs/*-lowerleg-muscle-incr", 0.8)]},
     "heavy": {"muscle": 0.5, "weight": 1.0, "proportions": 0.8,  # a big, soft body: belly out, hips held for 2:1
@@ -234,6 +234,7 @@ def build(name, height=1.7, gender="unspecified", age=25, index=0, build="averag
             import json
             neck = json.loads(os.environ["BT_NECK"])
         targets += [tuple(t) for t in neck]
+        targets += [("breast/nipple-size-decr", 0.8), ("breast/nipple-point-decr", 1.0)]  # flat on the chest plate
     if jaw == "sharp" or (jaw is None and M.build_name(build) in SHARP_JAW_BUILDS and gender != "female"):
         targets += [("chin/chin-prognathism-incr", 0.8), ("chin/chin-prominent-incr", 0.7), ("chin/chin-bones-incr", 1.0),
                     ("chin/chin-height-incr", 0.3), ("chin/chin-width-decr", 0.25), ("head/head-invertedtriangular", 0.5),

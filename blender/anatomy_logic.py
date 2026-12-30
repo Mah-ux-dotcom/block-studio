@@ -18,15 +18,20 @@ import math
 import numpy as np
 
 MM = 0.001 * 2.5  # depths below are in these units: about 2.5 mm each, tuned on renders
+# the pectoral's lower edge (X, Z), from the breastbone rising to the armpit
+PEC_EDGE = [(0.02, 0.61), (0.15, 0.575), (0.30, 0.575), (0.45, 0.62), (0.58, 0.73)]
+PEC_HEIGHT = 1.9  # the chest plate's height, in MM, before BULGE
+PEC_TOP = 0.97  # Z of the collarbone, where the plate has thinned to PEC_THIN of its height
+PEC_THIN = 0.35
 # (name, region, points, width m, depth m, who)   who: "all" or "male"
 GROOVES = [
     # front torso
     ("linea_alba", "front", [(0, 0.60), (0, 0.38), (0, 0.12)], 0.009, 6.0 * MM, "all"),
-    ("sternum", "front", [(0, 0.92), (0, 0.62)], 0.016, 2.0 * MM, "male"),
-    ("pec_lower", "front", [(0.02, 0.61), (0.15, 0.575), (0.30, 0.575), (0.45, 0.62), (0.58, 0.73)], 0.014, 6.0 * MM, "male"),
-    ("abs_1", "front", [(0, 0.49), (0.14, 0.495), (0.26, 0.51)], 0.008, 5.5 * MM, "male"),
-    ("abs_2", "front", [(0, 0.385), (0.14, 0.39), (0.25, 0.40)], 0.008, 5.5 * MM, "male"),
-    ("abs_3", "front", [(0, 0.28), (0.13, 0.285), (0.23, 0.29)], 0.008, 5.0 * MM, "male"),
+    ("sternum", "front", [(0, 0.92), (0, 0.62)], 0.012, 1.5 * MM, "male"),
+    ("pec_lower", "front", PEC_EDGE, 0.012, 3.5 * MM, "male"),
+    ("abs_1", "front", [(0, 0.49), (0.14, 0.495), (0.24, 0.51)], 0.008, 3.2 * MM, "male"),
+    ("abs_2", "front", [(0, 0.385), (0.14, 0.39), (0.23, 0.40)], 0.008, 3.2 * MM, "male"),
+    ("abs_3", "front", [(0, 0.28), (0.13, 0.285), (0.21, 0.29)], 0.008, 2.8 * MM, "male"),
     ("semilunaris", "front", [(0.29, 0.56), (0.27, 0.40), (0.24, 0.25), (0.19, 0.12)], 0.010, 5.0 * MM, "male"),
     ("adonis", "front", [(0.45, 0.20), (0.30, 0.08), (0.15, -0.06)], 0.011, 5.0 * MM, "male"),
     ("pec_deltoid", "front", [(0.40, 0.97), (0.50, 0.88), (0.58, 0.76)], 0.018, 2.5 * MM, "male"),
@@ -81,12 +86,11 @@ SMOOTH_PASSES = 2  # surface relaxation of the whole carve (smooth_field)
 # muscle bellies, raised between the grooves: (name, region, centre, (across, along) radii m, height m, who)
 # across/along: X and Z for the torso; around the bone and along it for limbs. A soft rise (_bump).
 BULGES = [
-    ("pectoral", "front", (0.27, 0.665), (0.065, 0.045), 4.5 * MM, "male"),  # thickest low and outside
-    ("pectoral_fan", "front", (0.20, 0.79), (0.075, 0.055), 2.0 * MM, "male"),  # thinning up into the collarbone,
-    ("abs_upper", "front", (0.14, 0.545), (0.022, 0.020), 2.5 * MM, "male"),
-    ("abs_mid", "front", (0.14, 0.437), (0.022, 0.020), 2.8 * MM, "male"),
-    ("abs_low", "front", (0.135, 0.333), (0.021, 0.020), 2.8 * MM, "male"),
-    ("abs_lowest", "front", (0.12, 0.20), (0.020, 0.030), 2.0 * MM, "male"),
+    ("rectus_abdominis", "front", (0.13, 0.36), (0.026, 0.120), 2.2 * MM, "male"),  # one strap down each side
+    ("abs_upper", "front", (0.14, 0.545), (0.022, 0.020), 1.4 * MM, "male"),  # the blocks rise gently on it
+    ("abs_mid", "front", (0.14, 0.437), (0.022, 0.020), 1.6 * MM, "male"),
+    ("abs_low", "front", (0.135, 0.333), (0.021, 0.020), 1.6 * MM, "male"),
+    ("abs_lowest", "front", (0.12, 0.20), (0.020, 0.030), 1.2 * MM, "male"),
     ("oblique", "front", (0.40, 0.30), (0.030, 0.060), 2.5 * MM, "male"),
     ("trapezius", "back", (0.15, 1.05), (0.040, 0.040), 3.0 * MM, "male"),
     ("infraspinatus", "back", (0.36, 0.78), (0.040, 0.040), 3.0 * MM, "male"),
@@ -148,6 +152,25 @@ def _bump(dx, dy, rx, ry):
     bellies flow into each other and into the body (BULGE_SPREAD widens them to overlap)."""
     r2 = (dx / (rx * BULGE_SPREAD)) ** 2 + (dy / (ry * BULGE_SPREAD)) ** 2
     return np.exp(-r2)
+
+
+def pectoral_plate(X, Z, W, L):
+    """The chest as artists draw it: one broad plate per side, not a mound. It is thin at the collarbone,
+    fullest just above its lower edge, and turns under along that edge (a firm, rounded line rising to
+    the armpit); it tapers into the breastbone and under the shoulder. Returns heights 0..1."""
+    xs = np.array([p[0] for p in PEC_EDGE])
+    zs = np.array([p[1] for p in PEC_EDGE])
+    edge = np.interp(X, xs, zs)
+    above = (Z - edge) * L  # metres above the lower edge
+    span = np.maximum((PEC_TOP - edge) * L, 1e-3)
+    rise = np.clip((above + 0.004) / 0.022, 0.0, 1.0)
+    rise = rise * rise * (3 - 2 * rise)
+    thin = 1.0 - (1.0 - PEC_THIN) * np.clip(above / span, 0.0, 1.0)
+    inner = np.clip((X - 0.005) / 0.05, 0.0, 1.0)  # the two plates meet over the breastbone
+    outer = np.clip((0.64 - X) / 0.12, 0.0, 1.0)
+    side = inner * inner * (3 - 2 * inner) * outer * outer * (3 - 2 * outer)
+    top = np.clip((PEC_TOP + 0.05 - Z) / 0.08, 0.0, 1.0)
+    return rise * thin * side * top
 
 
 def smooth_field(values, edges, iterations=SMOOTH_PASSES, keep=0.5):
@@ -281,6 +304,10 @@ def carve_depths(co, normals, region_weights, marks, build="muscular", gender="m
             g = GROOVE * gdepth * np.exp(-(d / (width * GROOVE_WIDTH)) ** 2) * _taper(along) * w[sel]
             depth[sel] = np.maximum(depth[sel], g)
     bump = np.zeros(n)
+    if gender != "female":  # women's chests are left to the body's own shape
+        w = torso * facing["front"]
+        sel = w > 0.01
+        bump[sel] += BULGE * PEC_HEIGHT * MM * pectoral_plate(X[sel], Z[sel], W, L) * w[sel]
     for _name, region, centre, (rx, ry), height, _who in bulges_for(gender):
         if region in ("front", "back"):
             w = torso * facing[region]

@@ -104,6 +104,25 @@ class AnatomyTest(unittest.TestCase):
         self.assertGreater(out[1], 0.0)
         self.assertAlmostEqual(out[1], out[3])
 
+    def test_chest_is_a_plate_fullest_above_its_lower_edge(self):
+        X = np.full(5, 0.3)
+        edge = 0.575
+        Z = np.array([edge - 0.06, edge + 0.04, edge + 0.12, edge + 0.25, 1.1])
+        h = A.pectoral_plate(X, Z, 0.25, 0.5)
+        self.assertEqual(h[0], 0.0)  # below the edge: none
+        self.assertGreater(h[1], h[2])  # fullest just above the edge
+        self.assertGreater(h[2], h[3])  # thinning toward the collarbone
+        self.assertGreater(h[3], 0.0)
+        self.assertEqual(h[4], 0.0)  # nothing on the neck
+        mid = A.pectoral_plate(np.array([0.0, 0.3]), np.array([0.7, 0.7]), 0.25, 0.5)
+        self.assertLess(mid[0], mid[1])  # tapers into the breastbone
+
+    def test_abs_are_one_strap_with_shallow_crossing_lines(self):
+        names = {g[0]: g for g in A.GROOVES}
+        self.assertLess(names["abs_1"][4], names["linea_alba"][4])
+        strap = next(b for b in A.BULGES if b[0] == "rectus_abdominis")
+        self.assertGreater(strap[3][1], 3 * strap[3][0])  # long and narrow, the length of the abs
+
 
 if __name__ == "__main__":
     unittest.main()

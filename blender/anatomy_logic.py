@@ -29,19 +29,19 @@ GROOVES = [
     ("abs_3", "front", [(0, 0.28), (0.13, 0.285), (0.23, 0.29)], 0.008, 4.0 * MM, "male"),
     ("semilunaris", "front", [(0.29, 0.56), (0.27, 0.40), (0.24, 0.25), (0.19, 0.12)], 0.010, 5.0 * MM, "male"),
     ("adonis", "front", [(0.45, 0.20), (0.30, 0.08), (0.15, -0.06)], 0.011, 5.0 * MM, "male"),
-    ("pec_deltoid", "front", [(0.40, 0.97), (0.50, 0.88), (0.58, 0.76)], 0.010, 4.0 * MM, "male"),
+    ("pec_deltoid", "front", [(0.40, 0.97), (0.50, 0.88), (0.58, 0.76)], 0.014, 3.0 * MM, "male"),
     ("serratus_1", "front", [(0.50, 0.56), (0.56, 0.60)], 0.007, 3.0 * MM, "male"),
     ("serratus_2", "front", [(0.48, 0.48), (0.55, 0.53)], 0.007, 3.0 * MM, "male"),
     ("serratus_3", "front", [(0.46, 0.41), (0.52, 0.45)], 0.007, 3.0 * MM, "male"),
     ("neck_scm", "front", [(0.26, 1.42), (0.18, 1.22), (0.08, 1.03)], 0.009, 4.0 * MM, "all"),
     # back
     ("spine", "back", [(0, 1.15), (0, 0.70), (0, 0.35), (0, 0.0)], 0.012, 7.5 * MM, "all"),
-    ("erector", "back", [(0.13, 0.45), (0.12, 0.20), (0.10, 0.0)], 0.010, 4.5 * MM, "male"),
-    ("scapula", "back", [(0.22, 0.93), (0.24, 0.75), (0.30, 0.56), (0.40, 0.55), (0.50, 0.62)], 0.011, 7.0 * MM, "all"),
+    ("erector", "back", [(0.13, 0.45), (0.12, 0.20), (0.10, 0.0)], 0.014, 3.5 * MM, "male"),
+    ("scapula", "back", [(0.22, 0.93), (0.24, 0.75), (0.30, 0.56), (0.40, 0.55), (0.50, 0.62)], 0.013, 6.0 * MM, "all"),
     ("scapula_spine", "back", [(0.22, 0.90), (0.40, 0.94), (0.56, 0.97)], 0.010, 4.5 * MM, "male"),
-    ("teres", "back", [(0.30, 0.56), (0.45, 0.66), (0.58, 0.72)], 0.010, 5.0 * MM, "male"),
-    ("lat_edge", "back", [(0.50, 0.52), (0.38, 0.36), (0.22, 0.18), (0.12, 0.08)], 0.012, 6.0 * MM, "male"),
-    ("trap_lower", "back", [(0.0, 0.45), (0.12, 0.62), (0.22, 0.85)], 0.010, 4.5 * MM, "male"),
+    ("teres", "back", [(0.30, 0.56), (0.45, 0.66), (0.58, 0.72)], 0.013, 4.0 * MM, "male"),
+    ("lat_edge", "back", [(0.50, 0.52), (0.38, 0.36), (0.22, 0.18), (0.12, 0.08)], 0.017, 4.0 * MM, "male"),
+    ("trap_lower", "back", [(0.0, 0.45), (0.12, 0.62), (0.22, 0.85)], 0.014, 3.0 * MM, "male"),
     # upper arm: angle from the outside, + toward the back
     ("deltoid", "upperarm", [(-110, 0.18), (-55, 0.33), (0, 0.50), (55, 0.36), (110, 0.20)], 0.010, 7.5 * MM, "all"),
     ("deltoid_front", "upperarm", [(-40, 0.04), (-40, 0.28)], 0.008, 2.5 * MM, "male"),
@@ -62,15 +62,24 @@ GROOVES = [
     ("gastrocnemius", "calf", [(180, 0.08), (180, 0.42)], 0.009, 4.0 * MM, "all"),
     ("gastrocnemius_lower", "calf", [(-120, 0.48), (-150, 0.52), (180, 0.52), (150, 0.44), (120, 0.40)], 0.010, 4.0 * MM, "all"),
     ("tibialis", "calf", [(25, 0.10), (25, 0.65)], 0.009, 2.5 * MM, "male"),
+    # glutes and the backs of the legs
+    ("glute_fold", "back", [(0.05, -0.27), (0.18, -0.31), (0.32, -0.29), (0.45, -0.21)], 0.010, 6.0 * MM, "all"),
+    ("glute_hollow", "back", [(0.52, 0.04), (0.52, -0.08), (0.48, -0.20)], 0.012, 4.5 * MM, "male"),
+    ("hamstring_tendon_out", "thigh", [(150, 0.75), (170, 0.95)], 0.009, 4.0 * MM, "male"),
+    ("hamstring_tendon_in", "thigh", [(-150, 0.75), (-170, 0.95)], 0.009, 4.0 * MM, "male"),
+    ("vastus_lateralis_back", "thigh", [(110, 0.30), (115, 0.80)], 0.010, 3.5 * MM, "male"),
+    ("kneecap", "thigh", [(-35, 0.92), (0, 0.97), (35, 0.92)], 0.009, 3.0 * MM, "male"),
+    ("achilles_in", "calf", [(-150, 0.70), (-165, 0.90)], 0.008, 3.0 * MM, "all"),
+    ("achilles_out", "calf", [(150, 0.70), (165, 0.90)], 0.008, 3.0 * MM, "all"),
 ]
 
 BULGE = 2.4  # bellies' heights below are scaled by this (tuned on renders)
 GROOVE = 1.3  # grooves' depths are scaled by this
-GROOVE_WIDTH = 0.85  # and their widths by this: narrower reads sharper
+GROOVE_WIDTH = 0.75  # and their widths by this: narrower reads sharper
 # muscle bellies, raised between the grooves: (name, region, centre, (across, along) radii m, height m, who)
 # across/along: X and Z for the torso; around the bone and along it for limbs. A flat-topped bump.
 BULGES = [
-    ("pectoral", "front", (0.24, 0.69), (0.055, 0.045), 4.0 * MM, "male"),
+    ("pectoral", "front", (0.25, 0.68), (0.060, 0.045), 4.5 * MM, "male"),
     ("abs_upper", "front", (0.14, 0.545), (0.022, 0.020), 2.5 * MM, "male"),
     ("abs_mid", "front", (0.14, 0.437), (0.022, 0.020), 2.8 * MM, "male"),
     ("abs_low", "front", (0.135, 0.333), (0.021, 0.020), 2.8 * MM, "male"),
@@ -89,9 +98,10 @@ BULGES = [
     ("rectus_femoris", "thigh", (0, 0.45), (0.030, 0.100), 3.0 * MM, "male"),
     ("vastus_lateralis", "thigh", (55, 0.60), (0.035, 0.090), 2.2 * MM, "male"),
     ("vastus_medialis", "thigh", (-40, 0.80), (0.030, 0.045), 4.5 * MM, "all"),
-    ("hamstrings", "thigh", (165, 0.50), (0.040, 0.100), 2.0 * MM, "male"),
-    ("gastrocnemius_inner", "calf", (-155, 0.28), (0.025, 0.070), 4.5 * MM, "all"),
-    ("gastrocnemius_outer", "calf", (155, 0.25), (0.022, 0.060), 3.5 * MM, "all"),
+    ("biceps_femoris", "thigh", (150, 0.50), (0.030, 0.090), 2.5 * MM, "male"),
+    ("semitendinosus", "thigh", (-155, 0.50), (0.030, 0.090), 2.5 * MM, "male"),
+    ("gastrocnemius_inner", "calf", (-155, 0.28), (0.025, 0.070), 5.5 * MM, "all"),
+    ("gastrocnemius_outer", "calf", (155, 0.25), (0.022, 0.060), 4.5 * MM, "all"),
     ("pectoral_upper", "front", (0.22, 0.86), (0.050, 0.035), 2.5 * MM, "male"),
     ("serratus_1", "front", (0.53, 0.585), (0.012, 0.010), 2.5 * MM, "male"),
     ("serratus_2", "front", (0.515, 0.505), (0.012, 0.010), 2.5 * MM, "male"),
@@ -100,7 +110,8 @@ BULGES = [
     ("sternocleidomastoid", "front", (0.18, 1.22), (0.012, 0.050), 2.5 * MM, "male"),
     ("trapezius_slope", "back", (0.30, 1.00), (0.050, 0.030), 3.0 * MM, "male"),
     ("rhomboid", "back", (0.12, 0.80), (0.025, 0.050), 2.0 * MM, "male"),
-    ("gluteus", "back", (0.30, -0.12), (0.060, 0.060), 3.0 * MM, "all"),
+    ("gluteus", "back", (0.22, -0.06), (0.060, 0.065), 4.5 * MM, "all"),
+    ("gluteus_medius", "back", (0.45, 0.08), (0.030, 0.035), 3.0 * MM, "male"),
     ("forearm_flexors", "lowerarm", (-150, 0.25), (0.025, 0.060), 3.0 * MM, "male"),
     ("forearm_extensors", "lowerarm", (40, 0.25), (0.022, 0.060), 2.5 * MM, "male"),
     ("adductors", "thigh", (-110, 0.25), (0.035, 0.080), 2.5 * MM, "male"),
@@ -206,6 +217,10 @@ def carve_depths(co, normals, region_weights, marks, build="muscular", gender="m
     ny = normals[:, 1]
     facing = {"front": np.clip((0.3 - ny) / 0.6, 0.0, 1.0), "back": np.clip((ny + 0.3) / 0.6, 0.0, 1.0)}
     torso = region_weights.get("torso", np.zeros(n))
+    # the hips belong to the thighs as much as the pelvis: below the waist the thighs count as torso too
+    hips = np.clip((0.15 - Z) / 0.15, 0.0, 1.0)
+    thighs = sum((w for k, w in region_weights.items() if k.startswith("thigh")), np.zeros(n))
+    torso = np.clip(torso + thighs * hips, 0.0, 1.0)
     limbs = {}
     for side, sx in (("l", 1.0), ("r", -1.0)):
         out = np.array([sx, 0.0, 0.0])

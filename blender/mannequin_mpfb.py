@@ -282,13 +282,14 @@ def build(name, height=1.7, gender="unspecified", age=25, index=0, build="averag
 
 
 def carve_anatomy(body, rig, build, gender):
-    """Muscle definition (anatomy_logic): grooves between the muscle groups, pushed in along the normals
-    of the rest-pose body and kept as a shape key, so the joint smoothing bound next keeps them in every
-    pose. BT_ANATOMY scales the depth for tuning (0 turns it off)."""
+    """Muscle definition (anatomy_logic): grooves between the muscle groups and the bellies between them,
+    carved along the normals of the rest-pose body (refined first), before the joint smoothing is bound,
+    so they hold in every pose. BT_ANATOMY scales the depth for tuning (0 turns it off)."""
     import numpy as np
     scale = float(os.environ.get("BT_ANATOMY", "1"))
-    if scale <= 0 or body.data.shape_keys is None:
+    if scale <= 0:
         return
+    refine_body(body)
     rig.data.pose_position = "REST"
     shown = [(m, m.show_viewport) for m in body.modifiers]
     for m, _ in shown:
@@ -341,11 +342,22 @@ def carve_anatomy(body, rig, build, gender):
     depth = A.carve_depths(co, nrm, weights, marks, build, gender) * scale
     if not depth.any():
         return
-    key = body.shape_key_add(name="bt_anatomy", from_mix=False)
-    basis = np.empty(n * 3)
-    key.data.foreach_get("co", basis)
-    key.data.foreach_set("co", (basis.reshape(n, 3) - nrm * depth[:, None]).ravel())
-    key.value = 1.0
+    body.data.vertices.foreach_set("co", (co - nrm * depth[:, None]).ravel())
+    body.data.update()
+
+
+def refine_body(body):
+    """Bake the build into the mesh and subdivide it once for real (weights and UVs carried over), so the
+    muscle grooves are carved on four times the vertices and stay crisp."""
+    if body.data.shape_keys is not None:
+        with bpy.context.temp_override(object=body, active_object=body, selected_objects=[body]):
+            bpy.ops.object.shape_key_remove(all=True, apply_mix=True)
+    sub = body.modifiers.new("Refine", "SUBSURF")
+    sub.levels = sub.render_levels = 1
+    sub.uv_smooth = "PRESERVE_BOUNDARIES"
+    with bpy.context.temp_override(object=body, active_object=body, selected_objects=[body]):
+        bpy.ops.object.modifier_move_to_index(modifier=sub.name, index=0)
+        bpy.ops.object.modifier_apply(modifier=sub.name)
 
 
 def natural_joints(body, rig):

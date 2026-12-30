@@ -67,6 +67,10 @@ CLAVICLE_DROP = 12.0  # degrees
 HEAD_SCALE = {"male": 0.925, "female": 0.965}  # about 8 heads tall, women 7.9
 PRESERVE_VOLUME = False
 JOINT_SMOOTH = 1.0  # corrective smooth strength at the joints
+FINGER_CLOSE = 0.85  # how much of the rest pose's finger fan to close
+THUMB_TUCK = (32.0, "Z")  # thumb folded toward the index
+TOE_SMOOTH = 14  # smoothing passes that melt the toes together
+TOE_PUFF = 0.007  # metres the toe area is pushed back out
 SHRUG = 0.4  # collarbone lift per degree the arm is raised past 50
 
 _mpfb = None
@@ -169,6 +173,7 @@ def build(name, height=1.7, gender="unspecified", age=25, index=0, build="averag
         if ids:
             keep.add(ids, 1.0, "REPLACE")
     natural_joints(body, rig)
+    simple_feet(body)
     sub = body.modifiers.new("Smooth", "SUBSURF")
     sub.levels, sub.render_levels = 1, 1
     rig["bt_fists"] = bool(fists)
@@ -197,6 +202,46 @@ def natural_joints(body, rig):
         bpy.context.view_layer.update()
         bpy.ops.object.correctivesmooth_bind(modifier=cs.name)
         rig.data.pose_position = "POSE"
+
+
+def simple_feet(body):
+    """Toes melted into one rounded front, like a drawing mannequin's foot: a strong smooth
+    limited to the vertices the toe bones move."""
+    toes = [body.vertex_groups[g].index for g in ("ball_l", "ball_r") if g in body.vertex_groups]
+    if not toes:
+        return
+    vg = body.vertex_groups.new(name="bt_toes")
+    for value in (0.25, 0.5, 0.75, 1.0):  # weights in four steps: one call per step
+        ids = [v.index for v in body.data.vertices
+               if value - 0.25 < max([e.weight for e in v.groups if e.group in toes] or [0]) <= value]
+        if ids:
+            vg.add(ids, value, "REPLACE")
+    sm = body.modifiers.new("Feet", "SMOOTH")  # plain averaging fills the valleys between the toes
+    sm.vertex_group = vg.name
+    sm.factor, sm.iterations = 1.0, TOE_SMOOTH
+    puff = body.modifiers.new("FeetVolume", "DISPLACE")  # smoothing thins the front: give it back its volume
+    puff.vertex_group, puff.direction, puff.mid_level, puff.strength = vg.name, "NORMAL", 0.0, TOE_PUFF
+    arm = next((m for m in body.modifiers if m.type == "MASK"), None)
+    if arm is not None:
+        with bpy.context.temp_override(object=body, active_object=body):
+            bpy.ops.object.modifier_move_to_index(modifier=sm.name, index=list(body.modifiers).index(arm))
+            bpy.ops.object.modifier_move_to_index(modifier=puff.name, index=list(body.modifiers).index(arm))
+
+
+def _spread(rig, pb):
+    """Signed angle (radians, about the bone's own Z) between this knuckle and the middle finger's."""
+    side = pb.name.rsplit("_", 1)[1]
+    mid = rig.data.bones.get(f"middle_01_{side}")
+    if mid is None or pb.name.startswith("middle"):
+        return 0.0
+    m = pb.bone.matrix_local.to_3x3()
+    z = m.col[2].normalized()
+    d = (pb.bone.tail_local - pb.bone.head_local)
+    t = (mid.tail_local - mid.head_local)
+    d = (d - z * d.dot(z)).normalized()
+    t = (t - z * t.dot(z)).normalized()
+    ang = d.angle(t, 0.0)
+    return ang if d.cross(t).dot(z) < 0 else -ang
 
 
 def _rest_fix(pb):
@@ -252,12 +297,16 @@ def pose(rig, name, mirror=False):
         head.matrix_basis = head.matrix_basis @ Matrix.Scale(float(rig.get("bt_head", 1.0)), 4)
     fists = rig.get("bt_fists", False) or name in M.FIST_POSES
     pocket = name == "hands_in_pockets"  # fingers tucked away
-    for pb in rig.pose.bones:  # fingers: curled into a fist, or a relaxed half curl
+    for pb in rig.pose.bones:  # fingers: together (no fan), then curled into a fist, a pocket or a relaxed hand
         part = pb.name.split("_")
         if part[0] in FINGERS:
-            curl = (70 if part[1] == "01" else 95) if fists else (50 if part[1] == "01" else 60) if pocket else (18 if part[1] == "01" else 28)
-            pb.matrix_basis = pb.matrix_basis @ Matrix.Rotation(math.radians(curl), 4, "X")
+            spread = _spread(rig, pb) if part[1] == "01" else 0.0
+            curl = {"01": 88, "02": 102, "03": 78}.get(part[1], 90) if fists else (50 if part[1] == "01" else 60) if pocket else (22 if part[1] == "01" else 30)
+            pb.matrix_basis = (pb.matrix_basis @ Matrix.Rotation(-spread * FINGER_CLOSE, 4, "Z")
+                               @ Matrix.Rotation(math.radians(curl), 4, "X"))
         elif part[0] == "thumb":
-            curl = 30 if fists else 8
-            pb.matrix_basis = pb.matrix_basis @ Matrix.Rotation(math.radians(curl), 4, "X")
+            curl = (34 if part[1] == "01" else 48) if fists else (22 if part[1] == "01" else 14)
+            tuck = ((THUMB_TUCK[0] + 22 if fists else THUMB_TUCK[0]), THUMB_TUCK[1]) if part[1] == "01" else (0.0, "Z")
+            pb.matrix_basis = (pb.matrix_basis @ Matrix.Rotation(math.radians(tuck[0] * (1 if pb.name.endswith("_l") else -1)), 4, tuck[1])
+                               @ Matrix.Rotation(math.radians(curl), 4, "X"))
     bpy.context.view_layer.update()

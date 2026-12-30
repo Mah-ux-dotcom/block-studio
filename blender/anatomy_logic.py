@@ -64,6 +64,34 @@ GROOVES = [
     ("tibialis", "calf", [(25, 0.10), (25, 0.65)], 0.009, 2.5 * MM, "male"),
 ]
 
+BULGE = 1.8  # bellies' heights below are scaled by this (tuned on renders)
+# muscle bellies, raised between the grooves: (name, region, centre, (across, along) radii m, height m, who)
+# across/along: X and Z for the torso; around the bone and along it for limbs. A flat-topped bump.
+BULGES = [
+    ("pectoral", "front", (0.24, 0.69), (0.055, 0.045), 4.0 * MM, "male"),
+    ("abs_upper", "front", (0.14, 0.545), (0.022, 0.020), 2.5 * MM, "male"),
+    ("abs_mid", "front", (0.14, 0.437), (0.022, 0.020), 2.8 * MM, "male"),
+    ("abs_low", "front", (0.135, 0.333), (0.021, 0.020), 2.8 * MM, "male"),
+    ("abs_lowest", "front", (0.12, 0.20), (0.020, 0.030), 2.0 * MM, "male"),
+    ("oblique", "front", (0.40, 0.30), (0.030, 0.060), 2.5 * MM, "male"),
+    ("trapezius", "back", (0.15, 1.05), (0.040, 0.040), 3.0 * MM, "male"),
+    ("infraspinatus", "back", (0.36, 0.78), (0.040, 0.040), 3.0 * MM, "male"),
+    ("teres_major", "back", (0.46, 0.62), (0.025, 0.020), 3.0 * MM, "male"),
+    ("latissimus", "back", (0.38, 0.42), (0.040, 0.070), 3.0 * MM, "male"),
+    ("erector", "back", (0.065, 0.18), (0.022, 0.070), 4.0 * MM, "all"),
+    ("deltoid", "upperarm", (0, 0.20), (0.040, 0.050), 4.0 * MM, "all"),
+    ("biceps", "upperarm", (-90, 0.65), (0.030, 0.060), 4.0 * MM, "male"),
+    ("triceps_long", "upperarm", (90, 0.50), (0.030, 0.060), 3.0 * MM, "male"),
+    ("triceps_lateral", "upperarm", (45, 0.55), (0.022, 0.045), 2.5 * MM, "male"),
+    ("brachioradialis", "lowerarm", (-40, 0.20), (0.025, 0.050), 3.0 * MM, "male"),
+    ("rectus_femoris", "thigh", (0, 0.45), (0.030, 0.100), 3.0 * MM, "male"),
+    ("vastus_lateralis", "thigh", (55, 0.60), (0.035, 0.090), 2.2 * MM, "male"),
+    ("vastus_medialis", "thigh", (-40, 0.80), (0.030, 0.045), 4.5 * MM, "all"),
+    ("hamstrings", "thigh", (165, 0.50), (0.040, 0.100), 2.0 * MM, "male"),
+    ("gastrocnemius_inner", "calf", (-155, 0.28), (0.025, 0.070), 4.5 * MM, "all"),
+    ("gastrocnemius_outer", "calf", (155, 0.25), (0.022, 0.060), 3.5 * MM, "all"),
+]
+
 # how deep the definition goes per build (men; women take half)
 DEFINITION = {"skinny": 0.3, "slim": 0.4, "lean": 1.0, "average": 0.45, "athletic": 0.85, "muscular": 1.0,
               "bulky": 0.85, "heavy": 0.12, "curvy": 0.2}
@@ -79,6 +107,16 @@ def definition(build, gender):
 
 def grooves_for(gender):
     return [g for g in GROOVES if g[5] == "all" or gender != "female"]
+
+
+def bulges_for(gender):
+    return [b for b in BULGES if b[5] == "all" or gender != "female"]
+
+
+def _bump(dx, dy, rx, ry):
+    """A muscle belly's profile: flat on top, rounding off at its edge."""
+    r2 = (dx / rx) ** 2 + (dy / ry) ** 2
+    return np.exp(-r2 ** 1.5)
 
 
 def _seg_distance(px, py, ax, ay, bx, by):
@@ -133,7 +171,7 @@ def _limb_coords(co, head, tail, ref, back):
 
 
 def carve_depths(co, normals, region_weights, marks, build="muscular", gender="male"):
-    """How far (metres) to push each vertex in along its normal.
+    """How far (metres) to push each vertex in along its normal: grooves in, muscle bellies out (negative).
 
     co, normals: (n, 3) arrays in the rest pose, the figure at the origin facing -Y.
     region_weights: {"torso": (n,), "upperarm_l": (n,), "lowerarm_l": ..., "thigh_r": ..., "calf_r": ...}
@@ -191,4 +229,20 @@ def carve_depths(co, normals, region_weights, marks, build="muscular", gender="m
             d, along = _polyline(px, py, pts_x, pts_y)
             g = gdepth * np.exp(-(d / width) ** 2) * _taper(along) * w[sel]
             depth[sel] = np.maximum(depth[sel], g)
-    return depth * k
+    bump = np.zeros(n)
+    for _name, region, centre, (rx, ry), height, _who in bulges_for(gender):
+        if region in ("front", "back"):
+            w = torso * facing[region]
+            sel = w > 0.01
+            if sel.any():
+                bump[sel] += BULGE * height * _bump((X[sel] - centre[0]) * W, (Z[sel] - centre[1]) * L, rx, ry) * w[sel]
+            continue
+        for key, (ang, t, radius, length) in limbs.get(region, []):
+            w = region_weights[key]
+            sel = w > 0.01
+            if not sel.any():
+                continue
+            da = (ang[sel] - centre[0] + 180.0) % 360.0 - 180.0
+            around = np.radians(da) * np.maximum(radius[sel], 0.01)
+            bump[sel] += BULGE * height * _bump(around, (t[sel] - centre[1]) * length, rx, ry) * w[sel]
+    return (depth - bump) * k

@@ -29,21 +29,22 @@ class AnatomyTest(unittest.TestCase):
     def test_front_grooves_skip_the_back(self):
         co, nrm, w = torso([(0.0, 0.1, 1.2)], 1.0)  # same height on the back: the spine groove, not the abs
         front_only = [g for g in A.GROOVES if g[1] == "front"]
-        saved = A.GROOVES[:]
+        saved, bulges = A.GROOVES[:], A.BULGES[:]
         try:
-            A.GROOVES[:] = front_only
+            A.GROOVES[:], A.BULGES[:] = front_only, []
             self.assertEqual(A.carve_depths(co, nrm, w, MARKS)[0], 0.0)
         finally:
-            A.GROOVES[:] = saved
+            A.GROOVES[:], A.BULGES[:] = saved, bulges
         self.assertGreater(A.carve_depths(co, nrm, w, MARKS)[0], 0.0)  # the spine
 
     def test_depth_follows_the_build(self):
         co, nrm, w = torso([(0.0, -0.1, 1.2)], -1.0)
-        depth = {b: A.carve_depths(co, nrm, w, MARKS, b, "male")[0] for b in ("lean", "average", "heavy")}
+        depth = {b: abs(A.carve_depths(co, nrm, w, MARKS, b, "male")[0]) for b in ("lean", "average", "heavy")}
         self.assertGreater(depth["lean"], depth["average"])
         self.assertGreater(depth["average"], depth["heavy"])
+        man = A.carve_depths(co, nrm, w, MARKS, "lean", "male")[0]
         woman = A.carve_depths(co, nrm, w, MARKS, "lean", "female")[0]
-        self.assertAlmostEqual(woman, depth["lean"] * A.FEMALE_FACTOR, places=6)
+        self.assertLess(abs(woman), abs(man))
 
     def test_men_only_grooves_are_left_off_women(self):
         names = {g[0] for g in A.grooves_for("female")}
@@ -78,6 +79,19 @@ class AnatomyTest(unittest.TestCase):
         w = {"thigh_l": np.array([1.0, 0.0]), "thigh_r": np.array([0.0, 1.0])}
         d = A.carve_depths(co, nrm, w, MARKS, "muscular", "male")
         self.assertAlmostEqual(d[0], d[1], places=7)
+
+    def test_muscle_bellies_rise_between_the_grooves(self):
+        # middle of the second ab block: raised (negative depth), and higher than the groove beside it
+        z = 1.0 + 0.437 * 0.5
+        co, nrm, w = torso([(0.14 * 0.25, -0.1, z), (0.0, -0.1, z)], -1.0)
+        d = A.carve_depths(co, nrm, w, MARKS, "muscular", "male")
+        self.assertLess(d[0], 0.0)
+        self.assertGreater(d[1], d[0])
+
+    def test_bellies_are_flat_topped_and_fade_out(self):
+        self.assertAlmostEqual(float(A._bump(np.array(0.0), np.array(0.0), 0.03, 0.03)), 1.0)
+        self.assertGreater(float(A._bump(np.array(0.015), np.array(0.0), 0.03, 0.03)), 0.85)
+        self.assertLess(float(A._bump(np.array(0.06), np.array(0.0), 0.03, 0.03)), 0.01)
 
 
 if __name__ == "__main__":

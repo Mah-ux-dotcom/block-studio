@@ -16,6 +16,7 @@ from mathutils import Matrix, Quaternion, Vector  # type: ignore
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import mannequin_logic as M  # noqa: E402
+import anatomy_logic as A  # noqa: E402
 
 # grey clay values, one per figure so two fighters read apart
 CLAY = [(0.52, 0.51, 0.50), (0.40, 0.41, 0.44), (0.58, 0.55, 0.50), (0.45, 0.43, 0.41), (0.55, 0.55, 0.57), (0.37, 0.37, 0.39)]
@@ -257,6 +258,7 @@ def build(name, height=1.7, gender="unspecified", age=25, index=0, build="averag
         ids = [v.index for v in body.data.vertices if any(e.group in eyes and e.weight > 0.5 for e in v.groups)]
         if ids:
             keep.add(ids, 1.0, "REPLACE")
+    carve_anatomy(body, rig, M.build_name(build), gender)
     natural_joints(body, rig)
     simple_feet(body)
     sub = body.modifiers.new("Smooth", "SUBSURF")
@@ -265,6 +267,73 @@ def build(name, height=1.7, gender="unspecified", age=25, index=0, build="averag
     rig["bt_head"] = HEAD_SCALE["female" if gender == "female" else "male"]
     rig["bt_rest"] = {pb.name: list(_rest_fix(pb)) for pb in rig.pose.bones}
     return rig, [body]
+
+
+def carve_anatomy(body, rig, build, gender):
+    """Muscle definition (anatomy_logic): grooves between the muscle groups, pushed in along the normals
+    of the rest-pose body and kept as a shape key, so the joint smoothing bound next keeps them in every
+    pose. BT_ANATOMY scales the depth for tuning (0 turns it off)."""
+    import numpy as np
+    scale = float(os.environ.get("BT_ANATOMY", "1"))
+    if scale <= 0 or body.data.shape_keys is None:
+        return
+    rig.data.pose_position = "REST"
+    shown = [(m, m.show_viewport) for m in body.modifiers]
+    for m, _ in shown:
+        m.show_viewport = False
+    bpy.context.view_layer.update()
+    ev = body.evaluated_get(bpy.context.evaluated_depsgraph_get())
+    me = ev.to_mesh()
+    n = len(me.vertices)
+    co = np.empty(n * 3)
+    nrm = np.empty(n * 3)
+    me.vertices.foreach_get("co", co)
+    me.vertex_normals.foreach_get("vector", nrm)
+    ev.to_mesh_clear()
+    for m, v in shown:
+        m.show_viewport = v
+    rig.data.pose_position = "POSE"
+    if n != len(body.data.vertices):
+        return
+    co, nrm = co.reshape(n, 3), nrm.reshape(n, 3)
+    to_body = body.matrix_world.inverted() @ rig.matrix_world
+    bones = rig.data.bones
+
+    def at(name, end="head"):
+        b = bones[name]
+        return np.array(to_body @ (b.head_local if end == "head" else b.tail_local))
+
+    marks = {"W": abs(at("upperarm_l")[0]), "zP": at("pelvis")[2], "zN": at("clavicle_l")[2]}
+    for side in ("l", "r"):
+        for region in ("upperarm", "lowerarm", "thigh", "calf"):
+            marks[f"{region}_{side}"] = (at(f"{region}_{side}"), at(f"{region}_{side}", "tail"))
+    groups = {g.name: g.index for g in body.vertex_groups}
+    wanted = {gi: name for name, gi in groups.items()}
+    weights = {}
+    keep = groups.get("body")
+    inside = np.zeros(n)
+    for v in body.data.vertices:
+        for e in v.groups:
+            name = wanted.get(e.group)
+            if name is None:
+                continue
+            if e.group == keep:
+                inside[v.index] = 1.0
+            elif name in A.TORSO_BONES:
+                weights.setdefault("torso", np.zeros(n))[v.index] += e.weight
+            elif name.split("_")[0] in A.LIMB_BONES:
+                weights.setdefault(name, np.zeros(n))[v.index] += e.weight
+    if keep is None:
+        inside[:] = 1.0
+    weights = {k: np.clip(w, 0, 1) * inside for k, w in weights.items()}
+    depth = A.carve_depths(co, nrm, weights, marks, build, gender) * scale
+    if not depth.any():
+        return
+    key = body.shape_key_add(name="bt_anatomy", from_mix=False)
+    basis = np.empty(n * 3)
+    key.data.foreach_get("co", basis)
+    key.data.foreach_set("co", (basis.reshape(n, 3) - nrm * depth[:, None]).ravel())
+    key.value = 1.0
 
 
 def natural_joints(body, rig):

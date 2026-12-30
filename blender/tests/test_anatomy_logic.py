@@ -1,0 +1,84 @@
+import os
+import sys
+import unittest
+
+import numpy as np
+
+sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
+import anatomy_logic as A  # noqa: E402
+
+MARKS = {"W": 0.25, "zP": 1.0, "zN": 1.5,
+         "upperarm_l": ((0.25, 0.0, 1.45), (0.45, 0.0, 1.20)), "upperarm_r": ((-0.25, 0.0, 1.45), (-0.45, 0.0, 1.20)),
+         "thigh_l": ((0.09, 0.0, 1.0), (0.14, 0.0, 0.55)), "thigh_r": ((-0.09, 0.0, 1.0), (-0.14, 0.0, 0.55))}
+
+
+def torso(points, ny):
+    co = np.array(points, dtype=float)
+    nrm = np.tile([0.0, ny, 0.0], (len(co), 1))
+    return co, nrm, {"torso": np.ones(len(co))}
+
+
+class AnatomyTest(unittest.TestCase):
+    def test_midline_of_the_abs_is_carved_and_the_flank_is_not(self):
+        # linea alba at x=0 between Z 0.12 and 0.60 -> z 1.06..1.30; z=1.2 is mid-groove
+        co, nrm, w = torso([(0.0, -0.1, 1.22), (0.035, -0.1, 1.22)], -1.0)  # between two rows of abs
+        d = A.carve_depths(co, nrm, w, MARKS, "muscular", "male")
+        self.assertGreater(d[0], 2 * A.MM)
+        self.assertLess(d[1], d[0] / 3)
+
+    def test_front_grooves_skip_the_back(self):
+        co, nrm, w = torso([(0.0, 0.1, 1.2)], 1.0)  # same height on the back: the spine groove, not the abs
+        front_only = [g for g in A.GROOVES if g[1] == "front"]
+        saved = A.GROOVES[:]
+        try:
+            A.GROOVES[:] = front_only
+            self.assertEqual(A.carve_depths(co, nrm, w, MARKS)[0], 0.0)
+        finally:
+            A.GROOVES[:] = saved
+        self.assertGreater(A.carve_depths(co, nrm, w, MARKS)[0], 0.0)  # the spine
+
+    def test_depth_follows_the_build(self):
+        co, nrm, w = torso([(0.0, -0.1, 1.2)], -1.0)
+        depth = {b: A.carve_depths(co, nrm, w, MARKS, b, "male")[0] for b in ("lean", "average", "heavy")}
+        self.assertGreater(depth["lean"], depth["average"])
+        self.assertGreater(depth["average"], depth["heavy"])
+        woman = A.carve_depths(co, nrm, w, MARKS, "lean", "female")[0]
+        self.assertAlmostEqual(woman, depth["lean"] * A.FEMALE_FACTOR, places=6)
+
+    def test_men_only_grooves_are_left_off_women(self):
+        names = {g[0] for g in A.grooves_for("female")}
+        self.assertIn("spine", names)
+        self.assertNotIn("abs_1", names)
+        self.assertNotIn("pec_lower", names)
+
+    def test_grooves_taper_to_nothing_at_their_ends(self):
+        along = np.array([0.0, 0.1, 0.5, 0.9, 1.0])
+        t = A._taper(along)
+        self.assertEqual(t[0], 0.0)
+        self.assertEqual(t[-1], 0.0)
+        self.assertEqual(t[2], 1.0)
+
+    def test_limb_angle_is_zero_outside_the_arm_and_grows_toward_the_back(self):
+        head, tail = (np.array(p) for p in MARKS["upperarm_l"])
+        mid = (head + tail) / 2
+        out = np.array([0.8, 0.0, 0.6])  # outward and perpendicular to the bone
+        co = np.array([mid + 0.05 * out, mid + np.array([0.0, 0.05, 0.0])])
+        ang, t, radius, _ = A._limb_coords(co, head, tail, np.array([1.0, 0, 0]), np.array([0, 1.0, 0]))
+        self.assertAlmostEqual(ang[0], 0.0, delta=1)
+        self.assertAlmostEqual(ang[1], 90.0, delta=1)
+        self.assertAlmostEqual(t[0], 0.5, delta=0.01)
+        self.assertAlmostEqual(radius[0], 0.05, delta=0.001)
+
+    def test_both_sides_carve_the_same(self):
+        head, tail = (np.array(p) for p in MARKS["thigh_l"])
+        p = head + 0.75 * (tail - head) + np.array([0.0, -0.07, 0.0])  # front of the left thigh
+        q = p * np.array([-1, 1, 1])  # the same point on the right
+        co = np.array([p, q])
+        nrm = np.array([[0, -1.0, 0], [0, -1.0, 0]])
+        w = {"thigh_l": np.array([1.0, 0.0]), "thigh_r": np.array([0.0, 1.0])}
+        d = A.carve_depths(co, nrm, w, MARKS, "muscular", "male")
+        self.assertAlmostEqual(d[0], d[1], places=7)
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -1,0 +1,194 @@
+"""Muscle definition carved into the mannequin: the grooves an artist draws between muscle groups.
+
+The MakeHuman base body is smooth: its muscle sliders change volume, not definition. Here each groove
+(the line between the abs, under the pectorals, the deltoid's edge, the vastus teardrop above the knee...)
+is a curve placed from the skeleton, so it follows every height and build. Vertices near a curve are
+pushed in along their normal, fading at the curve's ends, and the depth scales with the build: deepest
+on lean and muscular men, faint on soft bodies.
+
+Coordinates per region:
+  "front"/"back": X = |x| / shoulder half width, Z = 0 at the pelvis joint, 1 at the base of the neck
+                  (front faces -Y; a vertex counts by how much it faces that way);
+  limbs:          (angle in degrees around the bone, t along it 0..1). Arms measure the angle from the
+                  outside of the arm (+ toward the back), legs from the front (+ toward the outside).
+Pure numpy so it is tested without Blender.
+"""
+import math
+
+import numpy as np
+
+MM = 0.001 * 2.5  # depths below are in these units: about 2.5 mm each, tuned on renders
+# (name, region, points, width m, depth m, who)   who: "all" or "male"
+GROOVES = [
+    # front torso
+    ("linea_alba", "front", [(0, 0.60), (0, 0.38), (0, 0.12)], 0.009, 5.0 * MM, "all"),
+    ("sternum", "front", [(0, 0.95), (0, 0.62)], 0.012, 3.0 * MM, "male"),
+    ("pec_lower", "front", [(0.0, 0.60), (0.15, 0.565), (0.32, 0.57), (0.48, 0.62), (0.60, 0.74)], 0.011, 7.0 * MM, "male"),
+    ("abs_1", "front", [(0, 0.49), (0.14, 0.495), (0.26, 0.51)], 0.008, 4.5 * MM, "male"),
+    ("abs_2", "front", [(0, 0.385), (0.14, 0.39), (0.25, 0.40)], 0.008, 4.5 * MM, "male"),
+    ("abs_3", "front", [(0, 0.28), (0.13, 0.285), (0.23, 0.29)], 0.008, 4.0 * MM, "male"),
+    ("semilunaris", "front", [(0.29, 0.56), (0.27, 0.40), (0.24, 0.25), (0.19, 0.12)], 0.010, 5.0 * MM, "male"),
+    ("adonis", "front", [(0.45, 0.20), (0.30, 0.08), (0.15, -0.06)], 0.011, 5.0 * MM, "male"),
+    ("pec_deltoid", "front", [(0.40, 0.97), (0.50, 0.88), (0.58, 0.76)], 0.010, 4.0 * MM, "male"),
+    ("serratus_1", "front", [(0.50, 0.56), (0.56, 0.60)], 0.007, 3.0 * MM, "male"),
+    ("serratus_2", "front", [(0.48, 0.48), (0.55, 0.53)], 0.007, 3.0 * MM, "male"),
+    ("serratus_3", "front", [(0.46, 0.41), (0.52, 0.45)], 0.007, 3.0 * MM, "male"),
+    ("neck_scm", "front", [(0.26, 1.42), (0.18, 1.22), (0.08, 1.03)], 0.009, 4.0 * MM, "all"),
+    # back
+    ("spine", "back", [(0, 1.15), (0, 0.70), (0, 0.35), (0, 0.0)], 0.012, 7.5 * MM, "all"),
+    ("erector", "back", [(0.13, 0.45), (0.12, 0.20), (0.10, 0.0)], 0.010, 4.5 * MM, "male"),
+    ("scapula", "back", [(0.22, 0.93), (0.24, 0.75), (0.30, 0.56), (0.40, 0.55), (0.50, 0.62)], 0.011, 7.0 * MM, "all"),
+    ("scapula_spine", "back", [(0.22, 0.90), (0.40, 0.94), (0.56, 0.97)], 0.010, 4.5 * MM, "male"),
+    ("teres", "back", [(0.30, 0.56), (0.45, 0.66), (0.58, 0.72)], 0.010, 5.0 * MM, "male"),
+    ("lat_edge", "back", [(0.50, 0.52), (0.38, 0.36), (0.22, 0.18), (0.12, 0.08)], 0.012, 6.0 * MM, "male"),
+    ("trap_lower", "back", [(0.0, 0.45), (0.12, 0.62), (0.22, 0.85)], 0.010, 4.5 * MM, "male"),
+    # upper arm: angle from the outside, + toward the back
+    ("deltoid", "upperarm", [(-110, 0.18), (-55, 0.33), (0, 0.50), (55, 0.36), (110, 0.20)], 0.010, 7.5 * MM, "all"),
+    ("deltoid_front", "upperarm", [(-40, 0.04), (-40, 0.28)], 0.008, 2.5 * MM, "male"),
+    ("deltoid_rear", "upperarm", [(45, 0.04), (45, 0.28)], 0.008, 2.5 * MM, "male"),
+    ("biceps_outer", "upperarm", [(-20, 0.50), (-25, 0.75), (-30, 0.95)], 0.009, 4.0 * MM, "male"),
+    ("biceps_inner", "upperarm", [(180, 0.30), (180, 0.60), (175, 0.90)], 0.010, 4.0 * MM, "male"),
+    ("triceps", "upperarm", [(55, 0.52), (70, 0.70), (95, 0.74), (120, 0.70), (135, 0.52)], 0.009, 4.0 * MM, "male"),
+    # forearm
+    ("brachioradialis", "lowerarm", [(-60, 0.05), (-30, 0.35), (0, 0.60)], 0.009, 3.0 * MM, "male"),
+    ("flexors", "lowerarm", [(-150, 0.10), (-170, 0.50)], 0.010, 2.5 * MM, "male"),
+    # thigh: angle from the front, + toward the outside
+    ("teardrop", "thigh", [(-10, 0.55), (-20, 0.75), (-40, 0.88), (-70, 0.90)], 0.010, 5.0 * MM, "all"),
+    ("rectus", "thigh", [(25, 0.25), (25, 0.55), (15, 0.85)], 0.010, 4.0 * MM, "male"),
+    ("it_band", "thigh", [(85, 0.35), (90, 0.60), (90, 0.88)], 0.012, 3.0 * MM, "male"),
+    ("sartorius", "thigh", [(30, 0.02), (0, 0.25), (-50, 0.55), (-95, 0.85)], 0.010, 4.0 * MM, "male"),
+    ("hamstrings", "thigh", [(180, 0.35), (180, 0.85)], 0.010, 3.0 * MM, "male"),
+    # calf
+    ("gastrocnemius", "calf", [(180, 0.08), (180, 0.42)], 0.009, 4.0 * MM, "all"),
+    ("gastrocnemius_lower", "calf", [(-120, 0.48), (-150, 0.52), (180, 0.52), (150, 0.44), (120, 0.40)], 0.010, 4.0 * MM, "all"),
+    ("tibialis", "calf", [(25, 0.10), (25, 0.65)], 0.009, 2.5 * MM, "male"),
+]
+
+# how deep the definition goes per build (men; women take half)
+DEFINITION = {"skinny": 0.3, "slim": 0.4, "lean": 1.0, "average": 0.45, "athletic": 0.85, "muscular": 1.0,
+              "bulky": 0.85, "heavy": 0.12, "curvy": 0.2}
+FEMALE_FACTOR = 0.5
+TORSO_BONES = ("pelvis", "spine_01", "spine_02", "spine_03", "clavicle_l", "clavicle_r", "neck_01")
+LIMB_BONES = {"upperarm": "upperarm", "lowerarm": "lowerarm", "thigh": "thigh", "calf": "calf"}
+
+
+def definition(build, gender):
+    d = DEFINITION.get(build, 0.45)
+    return d * (FEMALE_FACTOR if gender == "female" else 1.0)
+
+
+def grooves_for(gender):
+    return [g for g in GROOVES if g[5] == "all" or gender != "female"]
+
+
+def _seg_distance(px, py, ax, ay, bx, by):
+    """Distance from points (px, py) to segments a-b (all arrays), and where along the segment (0..1)."""
+    dx, dy = bx - ax, by - ay
+    ll = dx * dx + dy * dy
+    u = np.clip(((px - ax) * dx + (py - ay) * dy) / np.maximum(ll, 1e-12), 0.0, 1.0)
+    qx, qy = ax + u * dx - px, ay + u * dy - py
+    return np.sqrt(qx * qx + qy * qy), u
+
+
+def _polyline(px, py, pts_x, pts_y):
+    """Distance to a polyline whose points may differ per vertex (arrays of shape (n,) per point), and the
+    position along it (0 at the first point, 1 at the last) for tapering the ends."""
+    lengths = [np.hypot(pts_x[i + 1] - pts_x[i], pts_y[i + 1] - pts_y[i]) for i in range(len(pts_x) - 1)]
+    total = np.maximum(sum(lengths), 1e-9)
+    best = np.full(px.shape, np.inf)
+    along = np.zeros(px.shape)
+    run = np.zeros(px.shape)
+    for i, seg_len in enumerate(lengths):
+        d, u = _seg_distance(px, py, pts_x[i], pts_y[i], pts_x[i + 1], pts_y[i + 1])
+        closer = d < best
+        best = np.where(closer, d, best)
+        along = np.where(closer, (run + u * seg_len) / total, along)
+        run = run + seg_len
+    return best, along
+
+
+def _taper(along):
+    """Full depth in the middle, easing to nothing over the last fifth at each end."""
+    edge = np.clip(np.minimum(along, 1.0 - along) / 0.2, 0.0, 1.0)
+    return edge * edge * (3 - 2 * edge)
+
+
+def _limb_coords(co, head, tail, ref, back):
+    """(angle in degrees, t along the bone, radius) of each vertex around a bone. `ref` is the direction
+    of angle 0 and `back` the one angles grow toward."""
+    axis = tail - head
+    length = float(np.linalg.norm(axis))
+    a = axis / length
+    rel = co - head
+    t = rel @ a / length
+    radial = rel - np.outer(rel @ a, a)
+    radius = np.linalg.norm(radial, axis=1)
+    r0 = ref - (ref @ a) * a
+    r0 /= np.linalg.norm(r0)
+    r1 = np.cross(a, r0)
+    if r1 @ back < 0:
+        r1 = -r1
+    ang = np.degrees(np.arctan2(radial @ r1, radial @ r0))
+    return ang, t, radius, length
+
+
+def carve_depths(co, normals, region_weights, marks, build="muscular", gender="male"):
+    """How far (metres) to push each vertex in along its normal.
+
+    co, normals: (n, 3) arrays in the rest pose, the figure at the origin facing -Y.
+    region_weights: {"torso": (n,), "upperarm_l": (n,), "lowerarm_l": ..., "thigh_r": ..., "calf_r": ...}
+    marks: {"W": shoulder half width, "zP": pelvis joint height, "zN": neck base height,
+            "upperarm_l": (head, tail), ... for each limb bone}."""
+    n = len(co)
+    depth = np.zeros(n)
+    k = definition(build, gender)
+    if k <= 0:
+        return depth
+    W, zP, zN = marks["W"], marks["zP"], marks["zN"]
+    L = zN - zP
+    X = np.abs(co[:, 0]) / W
+    Z = (co[:, 2] - zP) / L
+    ny = normals[:, 1]
+    facing = {"front": np.clip((0.3 - ny) / 0.6, 0.0, 1.0), "back": np.clip((ny + 0.3) / 0.6, 0.0, 1.0)}
+    torso = region_weights.get("torso", np.zeros(n))
+    limbs = {}
+    for side, sx in (("l", 1.0), ("r", -1.0)):
+        out = np.array([sx, 0.0, 0.0])
+        for region in ("upperarm", "lowerarm", "thigh", "calf"):
+            key = f"{region}_{side}"
+            if key not in marks or key not in region_weights:
+                continue
+            head, tail = (np.asarray(p, dtype=float) for p in marks[key])
+            if region in ("upperarm", "lowerarm"):  # angle 0 on the outside of the arm, + toward the back
+                ref, back = out, np.array([0.0, 1.0, 0.0])
+            else:  # angle 0 at the front of the leg, + toward the outside
+                ref, back = np.array([0.0, -1.0, 0.0]), out
+            limbs.setdefault(region, []).append((key, _limb_coords(co, head, tail, ref, back)))
+    for _name, region, pts, width, gdepth, _who in grooves_for(gender):
+        if region in ("front", "back"):
+            w = torso * facing[region]
+            sel = w > 0.01
+            if not sel.any():
+                continue
+            px, py = X[sel] * W, Z[sel] * L
+            pts_x = [np.full(px.shape, p[0] * W) for p in pts]
+            pts_y = [np.full(px.shape, p[1] * L) for p in pts]
+            d, along = _polyline(px, py, pts_x, pts_y)
+            g = gdepth * np.exp(-(d / width) ** 2) * _taper(along) * w[sel]
+            depth[sel] = np.maximum(depth[sel], g)
+            continue
+        for key, (ang, t, radius, length) in limbs.get(region, []):
+            w = region_weights[key]
+            sel = w > 0.01
+            if not sel.any():
+                continue
+            a, tt, rr = ang[sel], t[sel], np.maximum(radius[sel], 0.01)
+            mid = sum(p[0] for p in pts) / len(pts)
+            a = mid + (a - mid + 180.0) % 360.0 - 180.0  # unwrap the angle next to this groove
+            px, py = np.radians(a) * rr, tt * length
+            pts_x = [np.radians(p[0]) * rr for p in pts]
+            pts_y = [np.full(px.shape, p[1] * length) for p in pts]
+            d, along = _polyline(px, py, pts_x, pts_y)
+            g = gdepth * np.exp(-(d / width) ** 2) * _taper(along) * w[sel]
+            depth[sel] = np.maximum(depth[sel], g)
+    return depth * k

@@ -71,6 +71,7 @@ FINGER_CLOSE = 0.85  # how much of the rest pose's finger fan to close
 THUMB_TUCK = (32.0, "Z")  # thumb folded toward the index
 TOE_SMOOTH = 14  # smoothing passes that melt the toes together
 TOE_PUFF = 0.007  # metres the toe area is pushed back out
+MAX_TIP = 55.0  # degrees a raised foot may tip onto its toes
 SHRUG = 0.4  # collarbone lift per degree the arm is raised past 50
 
 _mpfb = None
@@ -310,3 +311,47 @@ def pose(rig, name, mirror=False):
             pb.matrix_basis = (pb.matrix_basis @ Matrix.Rotation(math.radians(tuck[0] * (1 if pb.name.endswith("_l") else -1)), 4, tuck[1])
                                @ Matrix.Rotation(math.radians(curl), 4, "X"))
     bpy.context.view_layer.update()
+    plant_feet(rig)
+
+
+def _turn_about_head(pb, q):
+    """Rotate a posed bone (armature space) by quaternion q about its own head."""
+    head = pb.matrix.to_translation()
+    pb.matrix = Matrix.Translation(head) @ q.to_matrix().to_4x4() @ Matrix.Translation(-head) @ pb.matrix
+    bpy.context.view_layer.update()
+
+
+def _set_pitch(pb, pitch):
+    """Point a posed bone along its current heading, tilted `pitch` radians below horizontal."""
+    d = (pb.matrix.to_3x3() @ Vector((0, 1, 0))).normalized()
+    h = Vector((d.x, d.y, 0))
+    if h.length < 1e-4:
+        return
+    h.normalize()
+    target = h * math.cos(pitch) - Vector((0, 0, 1)) * math.sin(pitch)
+    _turn_about_head(pb, d.rotation_difference(target))
+
+
+def plant_feet(rig):
+    """Feet on the floor: the lower foot flat, a raised foot tipped until its toes touch the floor with the
+    toes bent back flat (a fighter's rear heel up). Pose tables don't know where the floor is."""
+    feet = []
+    for side in ("l", "r"):
+        foot, ball = rig.pose.bones.get(f"foot_{side}"), rig.pose.bones.get(f"ball_{side}")
+        if foot is None or ball is None:
+            return
+        fr = foot.bone.tail_local - foot.bone.head_local
+        br = ball.bone.tail_local - ball.bone.head_local
+        feet.append((foot, ball, math.asin(max(-1, min(1, -fr.z / fr.length))), math.asin(max(-1, min(1, -br.z / br.length))),
+                     foot.bone.head_local.z, fr.length + br.length))
+    for foot, ball, fp, bp, _, _ in feet:  # level both
+        _set_pitch(foot, fp)
+        _set_pitch(ball, bp)
+    floor = min(foot.matrix.to_translation().z - h0 for foot, _, _, _, h0, _ in feet)
+    for foot, ball, fp, bp, h0, length in feet:
+        drop = foot.matrix.to_translation().z - h0 - floor
+        if drop > 0.01:  # this foot is off the floor: tip it toward the toes, toes back flat
+            tip = math.asin(min(drop / (length * 0.85), math.sin(math.radians(MAX_TIP))))
+            _set_pitch(foot, fp + tip)
+            _set_pitch(ball, bp)
+

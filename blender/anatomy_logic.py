@@ -64,7 +64,9 @@ GROOVES = [
     ("tibialis", "calf", [(25, 0.10), (25, 0.65)], 0.009, 2.5 * MM, "male"),
 ]
 
-BULGE = 1.8  # bellies' heights below are scaled by this (tuned on renders)
+BULGE = 2.4  # bellies' heights below are scaled by this (tuned on renders)
+GROOVE = 1.3  # grooves' depths are scaled by this
+GROOVE_WIDTH = 0.85  # and their widths by this: narrower reads sharper
 # muscle bellies, raised between the grooves: (name, region, centre, (across, along) radii m, height m, who)
 # across/along: X and Z for the torso; around the bone and along it for limbs. A flat-topped bump.
 BULGES = [
@@ -90,6 +92,21 @@ BULGES = [
     ("hamstrings", "thigh", (165, 0.50), (0.040, 0.100), 2.0 * MM, "male"),
     ("gastrocnemius_inner", "calf", (-155, 0.28), (0.025, 0.070), 4.5 * MM, "all"),
     ("gastrocnemius_outer", "calf", (155, 0.25), (0.022, 0.060), 3.5 * MM, "all"),
+    ("pectoral_upper", "front", (0.22, 0.86), (0.050, 0.035), 2.5 * MM, "male"),
+    ("serratus_1", "front", (0.53, 0.585), (0.012, 0.010), 2.5 * MM, "male"),
+    ("serratus_2", "front", (0.515, 0.505), (0.012, 0.010), 2.5 * MM, "male"),
+    ("serratus_3", "front", (0.495, 0.43), (0.012, 0.010), 2.5 * MM, "male"),
+    ("oblique_upper", "front", (0.44, 0.40), (0.025, 0.040), 2.0 * MM, "male"),
+    ("sternocleidomastoid", "front", (0.18, 1.22), (0.012, 0.050), 2.5 * MM, "male"),
+    ("trapezius_slope", "back", (0.30, 1.00), (0.050, 0.030), 3.0 * MM, "male"),
+    ("rhomboid", "back", (0.12, 0.80), (0.025, 0.050), 2.0 * MM, "male"),
+    ("gluteus", "back", (0.30, -0.12), (0.060, 0.060), 3.0 * MM, "all"),
+    ("forearm_flexors", "lowerarm", (-150, 0.25), (0.025, 0.060), 3.0 * MM, "male"),
+    ("forearm_extensors", "lowerarm", (40, 0.25), (0.022, 0.060), 2.5 * MM, "male"),
+    ("adductors", "thigh", (-110, 0.25), (0.035, 0.080), 2.5 * MM, "male"),
+    ("tibialis", "calf", (25, 0.30), (0.015, 0.080), 2.0 * MM, "male"),
+    ("soleus_inner", "calf", (-120, 0.60), (0.015, 0.050), 2.0 * MM, "male"),
+    ("soleus_outer", "calf", (120, 0.60), (0.015, 0.050), 2.0 * MM, "male"),
 ]
 
 # how deep the definition goes per build (men; women take half)
@@ -212,7 +229,7 @@ def carve_depths(co, normals, region_weights, marks, build="muscular", gender="m
             pts_x = [np.full(px.shape, p[0] * W) for p in pts]
             pts_y = [np.full(px.shape, p[1] * L) for p in pts]
             d, along = _polyline(px, py, pts_x, pts_y)
-            g = gdepth * np.exp(-(d / width) ** 2) * _taper(along) * w[sel]
+            g = GROOVE * gdepth * np.exp(-(d / (width * GROOVE_WIDTH)) ** 2) * _taper(along) * w[sel]
             depth[sel] = np.maximum(depth[sel], g)
             continue
         for key, (ang, t, radius, length) in limbs.get(region, []):
@@ -227,7 +244,7 @@ def carve_depths(co, normals, region_weights, marks, build="muscular", gender="m
             pts_x = [np.radians(p[0]) * rr for p in pts]
             pts_y = [np.full(px.shape, p[1] * length) for p in pts]
             d, along = _polyline(px, py, pts_x, pts_y)
-            g = gdepth * np.exp(-(d / width) ** 2) * _taper(along) * w[sel]
+            g = GROOVE * gdepth * np.exp(-(d / (width * GROOVE_WIDTH)) ** 2) * _taper(along) * w[sel]
             depth[sel] = np.maximum(depth[sel], g)
     bump = np.zeros(n)
     for _name, region, centre, (rx, ry), height, _who in bulges_for(gender):

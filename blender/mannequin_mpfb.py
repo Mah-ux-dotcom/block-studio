@@ -167,6 +167,8 @@ def shape_for(build, gender):
 
 
 CAVITY = 0.55  # how dark the creases between muscles go (0: none)
+RIDGE = 0.22  # how much lighter ridges and darker valleys get from surface curvature
+RIDGE_RANGE = 0.06  # the curvature (around 0.5, flat) that gives the full RIDGE
 CAVITY_DISTANCE = 0.12  # metres: the size of the creases that darken (muscle separations, not whole limbs)
 
 
@@ -189,7 +191,17 @@ def anatomy_shading(mat, colour):
     mix.inputs["A"].default_value = (*[c * (1 - CAVITY) for c in colour], 1)
     mix.inputs["B"].default_value = (*colour, 1)
     nt.links.new(curve.outputs[0], mix.inputs["Factor"])
-    nt.links.new(mix.outputs["Result"], bsdf.inputs["Base Color"])
+    # ridges catch the light and valleys darken: Cycles' surface curvature (0.5 on a flat surface)
+    geo = nt.nodes.new("ShaderNodeNewGeometry")
+    lift = nt.nodes.new("ShaderNodeMapRange")
+    lift.inputs["From Min"].default_value, lift.inputs["From Max"].default_value = 0.5 - RIDGE_RANGE, 0.5 + RIDGE_RANGE
+    lift.inputs["To Min"].default_value, lift.inputs["To Max"].default_value = 1.0 - RIDGE, 1.0 + RIDGE
+    nt.links.new(geo.outputs["Pointiness"], lift.inputs["Value"])
+    tint = nt.nodes.new("ShaderNodeVectorMath")
+    tint.operation = "SCALE"
+    nt.links.new(mix.outputs["Result"], tint.inputs[0])
+    nt.links.new(lift.outputs["Result"], tint.inputs["Scale"])
+    nt.links.new(tint.outputs["Vector"], bsdf.inputs["Base Color"])
     return mat
 
 

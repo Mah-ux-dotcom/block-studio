@@ -166,7 +166,7 @@ def shape_for(build, gender):
     return (FEMALE_SHAPES.get(build) if f else None) or SHAPES.get(build) or SHAPES["average"]
 
 
-CAVITY = 0.55  # how dark the creases between muscles go (0: none)
+CAVITY = 0.62  # how dark the creases between muscles go (0: none)
 RIDGE = 0.22  # how much lighter ridges and darker valleys get from surface curvature
 RIDGE_RANGE = 0.06  # the curvature (around 0.5, flat) that gives the full RIDGE
 CAVITY_DISTANCE = 0.12  # metres: the size of the creases that darken (muscle separations, not whole limbs)

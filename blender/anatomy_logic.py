@@ -21,12 +21,12 @@ MM = 0.001 * 2.5  # depths below are in these units: about 2.5 mm each, tuned on
 # (name, region, points, width m, depth m, who)   who: "all" or "male"
 GROOVES = [
     # front torso
-    ("linea_alba", "front", [(0, 0.60), (0, 0.38), (0, 0.12)], 0.009, 5.0 * MM, "all"),
+    ("linea_alba", "front", [(0, 0.60), (0, 0.38), (0, 0.12)], 0.009, 6.0 * MM, "all"),
     ("sternum", "front", [(0, 0.92), (0, 0.62)], 0.016, 2.0 * MM, "male"),
     ("pec_lower", "front", [(0.02, 0.61), (0.15, 0.575), (0.30, 0.575), (0.45, 0.62), (0.58, 0.73)], 0.014, 6.0 * MM, "male"),
-    ("abs_1", "front", [(0, 0.49), (0.14, 0.495), (0.26, 0.51)], 0.008, 4.5 * MM, "male"),
-    ("abs_2", "front", [(0, 0.385), (0.14, 0.39), (0.25, 0.40)], 0.008, 4.5 * MM, "male"),
-    ("abs_3", "front", [(0, 0.28), (0.13, 0.285), (0.23, 0.29)], 0.008, 4.0 * MM, "male"),
+    ("abs_1", "front", [(0, 0.49), (0.14, 0.495), (0.26, 0.51)], 0.008, 5.5 * MM, "male"),
+    ("abs_2", "front", [(0, 0.385), (0.14, 0.39), (0.25, 0.40)], 0.008, 5.5 * MM, "male"),
+    ("abs_3", "front", [(0, 0.28), (0.13, 0.285), (0.23, 0.29)], 0.008, 5.0 * MM, "male"),
     ("semilunaris", "front", [(0.29, 0.56), (0.27, 0.40), (0.24, 0.25), (0.19, 0.12)], 0.010, 5.0 * MM, "male"),
     ("adonis", "front", [(0.45, 0.20), (0.30, 0.08), (0.15, -0.06)], 0.011, 5.0 * MM, "male"),
     ("pec_deltoid", "front", [(0.40, 0.97), (0.50, 0.88), (0.58, 0.76)], 0.018, 2.5 * MM, "male"),
@@ -73,11 +73,11 @@ GROOVES = [
     ("achilles_out", "calf", [(150, 0.70), (165, 0.90)], 0.008, 3.0 * MM, "all"),
 ]
 
-BULGE = 2.4  # bellies' heights below are scaled by this (tuned on renders)
-GROOVE = 1.6  # grooves' depths are scaled by this
+BULGE = 2.8  # bellies' heights below are scaled by this (tuned on renders)
+GROOVE = 2.0  # grooves' depths are scaled by this
 GROOVE_WIDTH = 0.9  # and their widths by this
 BULGE_SPREAD = 1.25  # bellies are widened by this so they overlap and blend
-SMOOTH_PASSES = 3  # surface relaxation of the whole carve (smooth_field)
+SMOOTH_PASSES = 2  # surface relaxation of the whole carve (smooth_field)
 # muscle bellies, raised between the grooves: (name, region, centre, (across, along) radii m, height m, who)
 # across/along: X and Z for the torso; around the bone and along it for limbs. A soft rise (_bump).
 BULGES = [

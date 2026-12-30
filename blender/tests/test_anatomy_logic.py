@@ -88,10 +88,21 @@ class AnatomyTest(unittest.TestCase):
         self.assertLess(d[0], 0.0)
         self.assertGreater(d[1], d[0])
 
-    def test_bellies_are_flat_topped_and_fade_out(self):
-        self.assertAlmostEqual(float(A._bump(np.array(0.0), np.array(0.0), 0.03, 0.03)), 1.0)
-        self.assertGreater(float(A._bump(np.array(0.015), np.array(0.0), 0.03, 0.03)), 0.85)
-        self.assertLess(float(A._bump(np.array(0.06), np.array(0.0), 0.03, 0.03)), 0.01)
+    def test_bellies_ease_out_without_an_edge(self):
+        r = np.linspace(0, 0.12, 25)
+        b = A._bump(r, np.zeros_like(r), 0.03, 0.03)
+        self.assertAlmostEqual(float(b[0]), 1.0)
+        self.assertTrue(np.all(np.diff(b) < 0))
+        self.assertLess(float(b[-1]), 0.01)
+        steps = -np.diff(b)
+        self.assertLess(steps.max(), 0.2)  # no cliff anywhere
+
+    def test_smoothing_blends_a_spike_into_its_neighbours(self):
+        edges = np.array([[0, 1], [1, 2], [2, 3], [3, 4]])
+        out = A.smooth_field(np.array([0, 0, 1.0, 0, 0]), edges, iterations=3)
+        self.assertLess(out[2], 1.0)
+        self.assertGreater(out[1], 0.0)
+        self.assertAlmostEqual(out[1], out[3])
 
 
 if __name__ == "__main__":

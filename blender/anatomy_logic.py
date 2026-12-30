@@ -22,14 +22,14 @@ MM = 0.001 * 2.5  # depths below are in these units: about 2.5 mm each, tuned on
 GROOVES = [
     # front torso
     ("linea_alba", "front", [(0, 0.60), (0, 0.38), (0, 0.12)], 0.009, 5.0 * MM, "all"),
-    ("sternum", "front", [(0, 0.95), (0, 0.62)], 0.012, 3.0 * MM, "male"),
-    ("pec_lower", "front", [(0.0, 0.60), (0.15, 0.565), (0.32, 0.57), (0.48, 0.62), (0.60, 0.74)], 0.011, 7.0 * MM, "male"),
+    ("sternum", "front", [(0, 0.92), (0, 0.62)], 0.016, 2.0 * MM, "male"),
+    ("pec_lower", "front", [(0.02, 0.61), (0.15, 0.575), (0.30, 0.575), (0.45, 0.62), (0.58, 0.73)], 0.014, 6.0 * MM, "male"),
     ("abs_1", "front", [(0, 0.49), (0.14, 0.495), (0.26, 0.51)], 0.008, 4.5 * MM, "male"),
     ("abs_2", "front", [(0, 0.385), (0.14, 0.39), (0.25, 0.40)], 0.008, 4.5 * MM, "male"),
     ("abs_3", "front", [(0, 0.28), (0.13, 0.285), (0.23, 0.29)], 0.008, 4.0 * MM, "male"),
     ("semilunaris", "front", [(0.29, 0.56), (0.27, 0.40), (0.24, 0.25), (0.19, 0.12)], 0.010, 5.0 * MM, "male"),
     ("adonis", "front", [(0.45, 0.20), (0.30, 0.08), (0.15, -0.06)], 0.011, 5.0 * MM, "male"),
-    ("pec_deltoid", "front", [(0.40, 0.97), (0.50, 0.88), (0.58, 0.76)], 0.014, 3.0 * MM, "male"),
+    ("pec_deltoid", "front", [(0.40, 0.97), (0.50, 0.88), (0.58, 0.76)], 0.018, 2.5 * MM, "male"),
     ("serratus_1", "front", [(0.50, 0.56), (0.56, 0.60)], 0.007, 3.0 * MM, "male"),
     ("serratus_2", "front", [(0.48, 0.48), (0.55, 0.53)], 0.007, 3.0 * MM, "male"),
     ("serratus_3", "front", [(0.46, 0.41), (0.52, 0.45)], 0.007, 3.0 * MM, "male"),
@@ -74,12 +74,15 @@ GROOVES = [
 ]
 
 BULGE = 2.4  # bellies' heights below are scaled by this (tuned on renders)
-GROOVE = 1.3  # grooves' depths are scaled by this
-GROOVE_WIDTH = 0.75  # and their widths by this: narrower reads sharper
+GROOVE = 1.6  # grooves' depths are scaled by this
+GROOVE_WIDTH = 0.9  # and their widths by this
+BULGE_SPREAD = 1.25  # bellies are widened by this so they overlap and blend
+SMOOTH_PASSES = 3  # surface relaxation of the whole carve (smooth_field)
 # muscle bellies, raised between the grooves: (name, region, centre, (across, along) radii m, height m, who)
-# across/along: X and Z for the torso; around the bone and along it for limbs. A flat-topped bump.
+# across/along: X and Z for the torso; around the bone and along it for limbs. A soft rise (_bump).
 BULGES = [
-    ("pectoral", "front", (0.25, 0.68), (0.060, 0.045), 4.5 * MM, "male"),
+    ("pectoral", "front", (0.27, 0.665), (0.065, 0.045), 4.5 * MM, "male"),  # thickest low and outside
+    ("pectoral_fan", "front", (0.20, 0.79), (0.075, 0.055), 2.0 * MM, "male"),  # thinning up into the collarbone,
     ("abs_upper", "front", (0.14, 0.545), (0.022, 0.020), 2.5 * MM, "male"),
     ("abs_mid", "front", (0.14, 0.437), (0.022, 0.020), 2.8 * MM, "male"),
     ("abs_low", "front", (0.135, 0.333), (0.021, 0.020), 2.8 * MM, "male"),
@@ -102,7 +105,6 @@ BULGES = [
     ("semitendinosus", "thigh", (-155, 0.50), (0.030, 0.090), 2.5 * MM, "male"),
     ("gastrocnemius_inner", "calf", (-155, 0.28), (0.025, 0.070), 5.5 * MM, "all"),
     ("gastrocnemius_outer", "calf", (155, 0.25), (0.022, 0.060), 4.5 * MM, "all"),
-    ("pectoral_upper", "front", (0.22, 0.86), (0.050, 0.035), 2.5 * MM, "male"),
     ("serratus_1", "front", (0.53, 0.585), (0.012, 0.010), 2.5 * MM, "male"),
     ("serratus_2", "front", (0.515, 0.505), (0.012, 0.010), 2.5 * MM, "male"),
     ("serratus_3", "front", (0.495, 0.43), (0.012, 0.010), 2.5 * MM, "male"),
@@ -142,9 +144,26 @@ def bulges_for(gender):
 
 
 def _bump(dx, dy, rx, ry):
-    """A muscle belly's profile: flat on top, rounding off at its edge."""
-    r2 = (dx / rx) ** 2 + (dy / ry) ** 2
-    return np.exp(-r2 ** 1.5)
+    """A muscle belly's profile: highest in the middle and easing out with no edge, so neighbouring
+    bellies flow into each other and into the body (BULGE_SPREAD widens them to overlap)."""
+    r2 = (dx / (rx * BULGE_SPREAD)) ** 2 + (dy / (ry * BULGE_SPREAD)) ** 2
+    return np.exp(-r2)
+
+
+def smooth_field(values, edges, iterations=SMOOTH_PASSES, keep=0.5):
+    """Relax a per-vertex field over the mesh surface: each pass moves every value toward the mean of its
+    neighbours, like smoothing clay with a thumb, so carved forms blend into the body around them.
+    edges: (m, 2) vertex indices."""
+    v = np.asarray(values, dtype=float).copy()
+    if len(edges) == 0 or iterations <= 0:
+        return v
+    a, b = edges[:, 0], edges[:, 1]
+    count = np.bincount(a, minlength=len(v)) + np.bincount(b, minlength=len(v))
+    count = np.maximum(count, 1)
+    for _ in range(iterations):
+        total = np.bincount(a, weights=v[b], minlength=len(v)) + np.bincount(b, weights=v[a], minlength=len(v))
+        v = keep * v + (1 - keep) * total / count
+    return v
 
 
 def _seg_distance(px, py, ax, ay, bx, by):

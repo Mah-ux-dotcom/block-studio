@@ -340,6 +340,9 @@ def carve_anatomy(body, rig, build, gender):
         inside[:] = 1.0
     weights = {k: np.clip(w, 0, 1) * inside for k, w in weights.items()}
     depth = A.carve_depths(co, nrm, weights, marks, build, gender) * scale
+    edges = np.empty(len(body.data.edges) * 2, dtype=np.int64)
+    body.data.edges.foreach_get("vertices", edges)
+    depth = A.smooth_field(depth, edges.reshape(-1, 2))
     if not depth.any():
         return
     body.data.vertices.foreach_set("co", (co - nrm * depth[:, None]).ravel())

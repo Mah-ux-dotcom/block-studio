@@ -1,10 +1,29 @@
 import { randomUUID } from "node:crypto";
+import { BODY_BUILDS, BUILD_MACROS, type BodyBuild } from "./bodyBuilds";
+export { BODY_BUILDS, BUILD_LABELS, BUILD_MACROS, type BodyBuild } from "./bodyBuilds";
 export type HairLength="bald"|"short"|"medium"|"long";
+// words in a description -> a build (first match wins, so specific words come before general ones)
+const BUILD_WORDS:[RegExp,BodyBuild][]=[
+ [/\b(bulky|brawny|hulking|massive|bodybuilder|muscle[- ]?bound|heavyweight)\b/,"bulky"],
+ [/\b(very muscular|muscular|ripped|buff|jacked|swole)\b/,"muscular"],
+ [/\b(heavy[- ]?set|heavy|stocky|chubby|fat|overweight|plump|portly|big[- ]bellied)\b/,"heavy"],
+ [/\b(curvy|hourglass|voluptuous)\b/,"curvy"],
+ [/\b(skinny|scrawny|thin|bony|lanky|gaunt)\b/,"skinny"],
+ [/\b(lean|wiry|toned|shredded)\b/,"lean"],
+ [/\b(athletic|fit|sporty)\b/,"athletic"],
+ [/\b(slim|slender|petite)\b/,"slim"],
+ [/\b(average build|normal build|medium build)\b/,"average"]];
+export function isBodyBuild(v:unknown):v is BodyBuild{return typeof v==="string"&&(BODY_BUILDS as readonly string[]).includes(v);}
+/** set a spec's build and the muscle and weight that go with it */
+export function applyBuild(spec:CharacterSpec,build:BodyBuild):CharacterSpec{spec.build=build;spec.muscle=BUILD_MACROS[build].muscle;spec.weight=BUILD_MACROS[build].weight;return spec;}
+const LADDER:BodyBuild[]=["skinny","slim","lean","athletic","muscular","bulky"]; // "bulkier"/"leaner" step along this
 export interface CharacterSpec {
  id:string; name:string; description:string; gender:"female"|"male"|"androgynous"|"unspecified";
  age:number; muscle:number; weight:number; height:number; race:string; proportions:{shoulderWidth:number;hipWidth:number;legLength:number};
  skinTone:string; hair:{length:HairLength;style:string;color:string}; facialHair:string;
  clothing:string[]; details:string[]; revision:number; updatedAt:string;
+ /** body build; older specs have none and read as their muscle and weight */
+ build?:BodyBuild;
 }
 const clamp=(n:number,min:number,max:number)=>Math.max(min,Math.min(max,n));
 const has=(s:string,re:RegExp)=>re.test(s);
@@ -26,9 +45,7 @@ export function parseCharacterSpec(description:string,base?:CharacterSpec):Chara
  else if(has(s,/\b(african|black (?:man|woman|person|character))\b/))spec.race="African";
  else if(has(s,/\b(european|white (?:man|woman|person|character))\b/))spec.race="European";
  else if(has(s,/\b(latino|latina|hispanic)\b/))spec.race="Latino/Hispanic";
- if(has(s,/\b(muscular|muscle[- ]?bound|bodybuilder|very muscular)\b/))spec.muscle=0.9;
- else if(has(s,/\b(athletic|toned|fit)\b/))spec.muscle=0.7;
- else if(has(s,/\b(slim|lean|slender)\b/))spec.muscle=0.3;
+ const named=BUILD_WORDS.find(([re])=>has(s,re));if(named)applyBuild(spec,named[1]);
  // "short"/"long" also describe hair, legs and sleeves; only bare body descriptors set height.
  const BODY_PART="(?!\\s*[- ]?(?:hair|haired|legs?|legged|sleeves?|sleeved|torso|neck|arms?|beard|skirt|shorts|coat|dress))";
  const relative=!!base;
@@ -43,10 +60,11 @@ export function parseCharacterSpec(description:string,base?:CharacterSpec):Chara
  else if(has(s,new RegExp("\\b(?:very )?short(?:er)?\\b"+BODY_PART+"(?!\\s+(?:red|black|blonde|blond|brown|grey|gray|white|silver|ginger|blue|pink|purple|curly|wavy|straight|spiky)\\s+hair)")))spec.height=1.58;
  else if(has(s,/\baverage height\b/))spec.height=1.7;
  if(relative){
-  if(has(s,/\b(more muscular|bulkier|buffer)\b/))spec.muscle=clamp(spec.muscle+0.15,0,1);
-  else if(has(s,/\b(less muscular|leaner|skinnier)\b/))spec.muscle=clamp(spec.muscle-0.15,0,1);
-  if(has(s,/\b(heavier|chubbier|fatter)\b/))spec.weight=clamp(spec.weight+0.15,0,1);
-  else if(has(s,/\b(lighter|thinner|slimmer)\b/))spec.weight=clamp(spec.weight-0.15,0,1);
+  const step=has(s,/\b(more muscular|bulkier|buffer|beefier)\b/)?1:has(s,/\b(less muscular|leaner|skinnier)\b/)?-1:0;
+  if(step&&!named){const at=LADDER.indexOf(spec.build&&LADDER.includes(spec.build)?spec.build:spec.muscle>=0.85?"muscular":spec.muscle>=0.6?"athletic":"slim");
+   applyBuild(spec,LADDER[clamp(at+step,0,LADDER.length-1)]);}
+  if(has(s,/\b(heavier|chubbier|fatter)\b/)&&!named){spec.weight=clamp(spec.weight+0.15,0,1);if(spec.weight>=0.9)spec.build="heavy";}
+  else if(has(s,/\b(lighter|thinner|slimmer)\b/)&&!named){spec.weight=clamp(spec.weight-0.15,0,1);if(spec.build==="heavy")spec.build="average";}
   if(has(s,/\bolder\b/))spec.age=clamp(spec.age+10,1,90);
   else if(has(s,/\byounger\b/))spec.age=clamp(spec.age-10,1,90);
  }

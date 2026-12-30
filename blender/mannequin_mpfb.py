@@ -42,16 +42,49 @@ SHAPES = {
                 "targets": [("torso/torso-vshape-incr", 0.75), ("torso/measure-shoulder-dist-incr", 1.0),
                             ("arms/*-upperarm-shoulder-muscle-incr", 0.9), ("arms/*-upperarm-scale-horiz-incr", 0.6),
                             ("hip/hip-scale-horiz-decr", 1.0), ("torso/measure-waist-circ-decr", 0.5)]},
+    "skinny": {"muscle": 0.3, "weight": 0.12, "proportions": 1.0,
+               "targets": [("torso/torso-vshape-incr", 0.75), ("torso/measure-shoulder-dist-incr", 1.0),
+                           ("arms/*-upperarm-shoulder-muscle-incr", 0.6), ("hip/hip-scale-horiz-decr", 0.45),
+                           ("torso/measure-waist-circ-decr", 0.4)]},
+    "lean": {"muscle": 0.85, "weight": 0.3, "proportions": 1.0,
+             "targets": [("torso/torso-vshape-incr", 0.75), ("torso/measure-shoulder-dist-incr", 0.6),
+                         ("arms/*-upperarm-shoulder-muscle-incr", 0.9), ("arms/*-upperarm-muscle-incr", 0.6),
+                         ("torso/torso-muscle-dorsi-incr", 0.3), ("torso/torso-muscle-pectoral-incr", 0.4),
+                         ("hip/hip-scale-horiz-decr", 1.0), ("torso/measure-waist-circ-decr", 0.7)]},
+    "bulky": {"muscle": 1.0, "weight": 0.9, "proportions": 1.0,
+              "targets": [("torso/torso-vshape-incr", 1.0), ("torso/measure-shoulder-dist-incr", 1.0),
+                          ("arms/*-upperarm-shoulder-muscle-incr", 1.0), ("arms/*-upperarm-muscle-incr", 1.0),
+                          ("arms/*-upperarm-scale-horiz-incr", 1.0), ("arms/*-upperarm-scale-depth-incr", 0.8),
+                          ("arms/*-lowerarm-muscle-incr", 1.0), ("arms/*-lowerarm-scale-horiz-incr", 0.9),
+                          ("torso/torso-muscle-pectoral-incr", 1.0), ("torso/torso-muscle-dorsi-incr", 0.6),
+                          ("hip/hip-scale-horiz-decr", 1.0), ("neck/measure-neck-circ-incr", 1.0),
+                          ("legs/*-upperleg-muscle-incr", 0.8), ("legs/*-lowerleg-muscle-incr", 0.8)]},
+    "heavy": {"muscle": 0.5, "weight": 1.0, "proportions": 0.8,  # a big, soft body: belly out, hips held for 2:1
+              "targets": [("torso/torso-vshape-incr", 1.0), ("torso/measure-shoulder-dist-incr", 1.0),
+                          ("arms/*-upperarm-shoulder-muscle-incr", 1.0), ("arms/*-upperarm-scale-horiz-incr", 1.0),
+                          ("hip/hip-scale-horiz-decr", 1.0), ("stomach/stomach-pregnant-incr", 0.45),
+                          ("stomach/stomach-tone-decr", 0.8), ("neck/neck-double-incr", 0.6),
+                          ("legs/*-upperleg-scale-horiz-decr", 0.5)]},
     "slim": {"muscle": 0.5, "weight": 0.35, "proportions": 1.0,
-             "targets": [("torso/torso-vshape-incr", 0.6), ("torso/measure-shoulder-dist-incr", 0.6),
-                         ("hip/hip-scale-horiz-decr", 1.0)]},
+             "targets": [("torso/torso-vshape-incr", 0.75), ("torso/measure-shoulder-dist-incr", 1.0),
+                         ("arms/*-upperarm-shoulder-muscle-incr", 0.8), ("arms/*-upperarm-scale-horiz-incr", 0.4),
+                         ("hip/hip-scale-horiz-decr", 1.0), ("torso/measure-waist-circ-decr", 0.4)]},
     "curvy": {"muscle": 0.5, "weight": 0.55, "proportions": 1.0,
               "targets": [("torso/measure-waist-circ-decr", 0.6), ("hip/hip-scale-horiz-incr", 0.25)]},
 }
 FEMALE_SHAPES = {  # women keep an hourglass
-    "muscular": {"muscle": 0.85, "weight": 0.45, "proportions": 1.0, "targets": [("torso/measure-waist-circ-decr", 0.4)]},
-    "athletic": {"muscle": 0.7, "weight": 0.42, "proportions": 1.0, "targets": [("torso/measure-waist-circ-decr", 0.5)]},
+    "skinny": {"muscle": 0.3, "weight": 0.12, "proportions": 1.0, "targets": [("torso/measure-waist-circ-decr", 0.3)]},
+    "slim": {"muscle": 0.45, "weight": 0.3, "proportions": 1.0, "targets": [("torso/measure-waist-circ-decr", 0.4)]},
+    "lean": {"muscle": 0.65, "weight": 0.3, "proportions": 1.0,
+             "targets": [("torso/measure-waist-circ-decr", 0.5), ("arms/*-upperarm-muscle-incr", 0.4)]},
     "average": {"muscle": 0.5, "weight": 0.45, "proportions": 1.0, "targets": [("torso/measure-waist-circ-decr", 0.4)]},
+    "athletic": {"muscle": 0.7, "weight": 0.42, "proportions": 1.0, "targets": [("torso/measure-waist-circ-decr", 0.5)]},
+    "muscular": {"muscle": 0.85, "weight": 0.45, "proportions": 1.0, "targets": [("torso/measure-waist-circ-decr", 0.4)]},
+    "bulky": {"muscle": 1.0, "weight": 0.65, "proportions": 1.0,
+              "targets": [("torso/measure-shoulder-dist-incr", 0.4), ("arms/*-upperarm-muscle-incr", 0.8),
+                          ("arms/*-upperarm-scale-horiz-incr", 0.5), ("legs/*-upperleg-muscle-incr", 0.6)]},
+    "heavy": {"muscle": 0.4, "weight": 0.95, "proportions": 0.8,
+              "targets": [("stomach/stomach-pregnant-incr", 0.3), ("stomach/stomach-tone-decr", 0.8)]},
 }
 
 # mannequin_logic bone -> MPFB game-engine bones (a turn shared over several bones is split evenly)
@@ -67,8 +100,17 @@ CLAVICLE_DROP = 12.0  # degrees
 HEAD_SCALE = {"male": 0.925, "female": 0.965}  # about 8 heads tall, women 7.9
 PRESERVE_VOLUME = False
 JOINT_SMOOTH = 1.0  # corrective smooth strength at the joints
-FINGER_CLOSE = 0.85  # how much of the rest pose's finger fan to close
-THUMB_TUCK = (32.0, "Z")  # thumb folded toward the index
+# hand shapes: per finger, the curl (degrees) of its three joints, knuckle first; the share of the rest pose's finger
+# fan to close; the finger joint the thumb closes toward and how far, and its joint curls. A relaxed hand curls in a cascade, index least
+# and pinky most; a fist rolls the fingers into the palm with the thumb wrapped across them.
+HANDS = {
+    "relaxed": {"close": 1.0, "index": (14, 24, 16), "middle": (20, 30, 20), "ring": (26, 36, 24), "pinky": (32, 42, 28),
+                "thumb_to": "index_03", "thumb_close": 0.5, "thumb": (0, 14, 12)},
+    "fist": {"close": 1.0, "index": (84, 104, 72), "middle": (90, 106, 74), "ring": (94, 108, 76), "pinky": (98, 110, 78),
+             "thumb_to": "index_01", "thumb_close": 0.5, "thumb": (0, 55, 58)},
+    "pocket": {"close": 1.0, "index": (44, 56, 40), "middle": (48, 58, 42), "ring": (52, 60, 44), "pinky": (56, 62, 46),
+               "thumb_to": "index_02", "thumb_close": 0.6, "thumb": (0, 24, 20)},
+}
 TOE_SMOOTH = 14  # smoothing passes that melt the toes together
 TOE_PUFF = 0.007  # metres the toe area is pushed back out
 MAX_TIP = 55.0  # degrees a raised foot may tip onto its toes
@@ -108,6 +150,7 @@ def material(name, colour):
 
 def shape_for(build, gender):
     f = gender == "female"
+    build = M.build_name(build)
     if os.environ.get("BT_MQ_SHAPE"):  # tuning: a whole shape as JSON
         import json
         return json.loads(os.environ["BT_MQ_SHAPE"])
@@ -229,6 +272,22 @@ def simple_feet(body):
             bpy.ops.object.modifier_move_to_index(modifier=puff.name, index=list(body.modifiers).index(arm))
 
 
+def _flex(pb):
+    """How far a bone is bent from its parent (degrees), about the bone's own X axis."""
+    bpy.context.view_layer.update()
+    m, pm = pb.matrix.to_3x3(), pb.parent.matrix.to_3x3()
+    c, p, ax = m @ Vector((0, 1, 0)), pm @ Vector((0, 1, 0)), m @ Vector((1, 0, 0))
+    return math.degrees(math.atan2(p.cross(c).dot(ax), p.dot(c)))
+
+
+def _bend_to(pb, degrees):
+    """Bend a finger joint to an absolute angle from its parent (the rest pose's own tilt does not count)."""
+    before = _flex(pb)
+    pb.matrix_basis = pb.matrix_basis @ Matrix.Rotation(math.radians(10), 4, "X")
+    sign = 1.0 if _flex(pb) > before else -1.0  # +X curls toward the palm on both hands; measure the bend that way
+    pb.matrix_basis = pb.matrix_basis @ Matrix.Rotation(math.radians(degrees - before * sign - 10), 4, "X")
+
+
 def _spread(rig, pb):
     """Signed angle (radians, about the bone's own Z) between this knuckle and the middle finger's."""
     side = pb.name.rsplit("_", 1)[1]
@@ -298,18 +357,28 @@ def pose(rig, name, mirror=False):
         head.matrix_basis = head.matrix_basis @ Matrix.Scale(float(rig.get("bt_head", 1.0)), 4)
     fists = rig.get("bt_fists", False) or name in M.FIST_POSES
     pocket = name == "hands_in_pockets"  # fingers tucked away
-    for pb in rig.pose.bones:  # fingers: together (no fan), then curled into a fist, a pocket or a relaxed hand
+    hand = HANDS["fist" if fists else "pocket" if pocket else "relaxed"]
+    if os.environ.get("BT_HAND"):  # tuning: a whole hand shape as JSON
+        import json
+        hand = json.loads(os.environ["BT_HAND"])
+    joint = {"01": 0, "02": 1, "03": 2}
+    for pb in rig.pose.bones:  # fingers together (no fan), then curled into the hand shape
         part = pb.name.split("_")
+        if len(part) < 3 or part[1] not in joint:
+            continue
         if part[0] in FINGERS:
-            spread = _spread(rig, pb) if part[1] == "01" else 0.0
-            curl = {"01": 88, "02": 102, "03": 78}.get(part[1], 90) if fists else (50 if part[1] == "01" else 60) if pocket else (22 if part[1] == "01" else 30)
-            pb.matrix_basis = (pb.matrix_basis @ Matrix.Rotation(-spread * FINGER_CLOSE, 4, "Z")
-                               @ Matrix.Rotation(math.radians(curl), 4, "X"))
+            if part[1] == "01":
+                pb.matrix_basis = pb.matrix_basis @ Matrix.Rotation(-_spread(rig, pb) * hand["close"], 4, "Z")
+            _bend_to(pb, hand[part[0]][joint[part[1]]])
         elif part[0] == "thumb":
-            curl = (34 if part[1] == "01" else 48) if fists else (22 if part[1] == "01" else 14)
-            tuck = ((THUMB_TUCK[0] + 22 if fists else THUMB_TUCK[0]), THUMB_TUCK[1]) if part[1] == "01" else (0.0, "Z")
-            pb.matrix_basis = (pb.matrix_basis @ Matrix.Rotation(math.radians(tuck[0] * (1 if pb.name.endswith("_l") else -1)), 4, tuck[1])
-                               @ Matrix.Rotation(math.radians(curl), 4, "X"))
+            if part[1] == "01":  # close the thumb: aim it part of the way at a joint of the fingers
+                bpy.context.view_layer.update()
+                d = (pb.matrix.to_3x3() @ Vector((0, 1, 0))).normalized()
+                to = (rig.pose.bones[f"{hand['thumb_to']}_{part[2]}"].matrix.to_translation() - pb.matrix.to_translation()).normalized()
+                _turn_about_head(pb, Quaternion().slerp(d.rotation_difference(to), hand["thumb_close"]))
+                pb.matrix_basis = pb.matrix_basis @ Matrix.Rotation(math.radians(hand["thumb"][0]), 4, "X")
+            else:
+                _bend_to(pb, hand["thumb"][joint[part[1]]])
     bpy.context.view_layer.update()
     plant_feet(rig)
 

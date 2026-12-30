@@ -84,7 +84,17 @@ BUILDS = {"average": {"sh": 1.10, "sh_female": 1.0, "waist": 1.0, "limb": 1.0, "
           "muscular": {"sh": 1.30, "waist": 0.94, "limb": 1.42, "head": 0.93, "chest_depth": 1.10, "neck": 1.35, "legs": 0.86},
           # curvy: narrow waist, full hips and thighs (female leads)
           "curvy": {"sh": 1.0, "waist": 0.90, "limb": 1.02, "head": 0.98, "chest_depth": 1.0, "neck": 0.95, "hip": 1.10},
-          "slim": {"sh": 0.95, "waist": 0.92, "limb": 0.88, "head": 1.0, "chest_depth": 0.94, "neck": 0.92}}
+          "slim": {"sh": 0.95, "waist": 0.92, "limb": 0.88, "head": 1.0, "chest_depth": 0.94, "neck": 0.92},
+          # skinny: thin limbs and a narrow frame; lean: defined muscle with little fat; bulky: heavyweight muscle
+          # and mass; heavy: a big, soft body
+          "skinny": {"sh": 1.0, "waist": 0.88, "limb": 0.78, "head": 1.0, "chest_depth": 0.88, "neck": 0.88, "legs": 0.74},
+          "lean": {"sh": 1.14, "waist": 0.92, "limb": 1.05, "head": 0.97, "chest_depth": 1.0, "neck": 1.05, "legs": 0.78},
+          "bulky": {"sh": 1.38, "waist": 1.02, "limb": 1.6, "head": 0.92, "chest_depth": 1.18, "neck": 1.5, "legs": 0.92},
+          "heavy": {"sh": 1.2, "waist": 1.25, "limb": 1.3, "head": 0.98, "chest_depth": 1.25, "neck": 1.3, "legs": 0.95}}
+BUILD_ALIASES = {"thin": "skinny", "scrawny": "skinny", "slender": "slim", "wiry": "lean", "toned": "lean", "fit": "athletic",
+                 "ripped": "muscular", "buff": "muscular", "brawny": "bulky", "hulking": "bulky", "massive": "bulky",
+                 "bodybuilder": "bulky", "stocky": "heavy", "chubby": "heavy", "fat": "heavy", "big": "heavy",
+                 "hourglass": "curvy"}
 
 
 # a man's upper body is twice as wide as his lower body: chest (with the lats) : hips = 2 : 1
@@ -92,8 +102,15 @@ UPPER_TO_LOWER = 2.0
 CHEST_WIDEN, PELVIS_NARROW = 1.25, 0.80  # tuned so every male build measures UPPER_TO_LOWER (test in blender)
 
 
+def build_name(name):
+    """A known build name for any name or alias ("ripped" -> muscular); unknown -> average."""
+    n = str(name or "average").strip().lower()
+    n = BUILD_ALIASES.get(n, n)
+    return n if n in BUILDS else "average"
+
+
 def build_of(name):
-    return BUILDS.get(str(name or "average").lower(), BUILDS["average"])
+    return BUILDS[build_name(name)]
 
 
 def facing_for(view, towards_camera):

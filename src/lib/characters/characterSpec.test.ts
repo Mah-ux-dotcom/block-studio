@@ -71,3 +71,15 @@ test("more garments are recognised, with or without a colour",()=>{
  assert.deepEqual(parseCharacterSpec("a girl with a white t-shirt and blue jeans").clothing.sort(),["blue jeans","white t-shirt"]);
  assert.deepEqual(parseCharacterSpec("a man wearing a grey sweater and shorts").clothing.sort(),["grey sweater","shorts"]);
 });
+
+test("body builds come from description words and step with revisions", () => {
+ const cases:[string,string][]=[["a skinny teenage boy","skinny"],["a lean wiry fighter, male","lean"],["a bulky bodybuilder man","bulky"],
+  ["a heavyset stocky man","heavy"],["a curvy woman","curvy"],["a ripped man","muscular"],["a slim girl","slim"],["an athletic man","athletic"]];
+ for(const [text,build] of cases)assert.equal(parseCharacterSpec(text).build,build,text);
+ const bulky=parseCharacterSpec("a bulky man");assert.ok(bulky.muscle>=0.95&&bulky.weight>0.8);
+ const heavy=parseCharacterSpec("a fat man");assert.equal(heavy.weight,1);
+ const lean=parseCharacterSpec("a lean man");
+ assert.equal(reviseCharacterSpec(lean,"make him bulkier").build,"athletic");
+ assert.equal(reviseCharacterSpec(lean,"make him skinnier").build,"slim");
+ assert.equal(parseCharacterSpec("a man with long hair").build,undefined);
+});

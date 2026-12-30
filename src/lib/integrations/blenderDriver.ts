@@ -139,9 +139,9 @@ async function renderScene(context:DriverContext){
    ...(typeof c.mirror==="boolean"?{mirror:c.mirror}:{})}; // which hand gestures: false = the pose as written, true = swapped
   if(mannequins){ // stand-ins need no build, only the character's size
    const id=String(c.characterId||"");const specPath=path.join(charactersDir(),id+".json");
-   const spec=uuid.test(id)&&await exists(specPath)?await readJson<{name?:string;height?:number;gender?:string;age?:number}>(specPath):{};
+   const spec=uuid.test(id)&&await exists(specPath)?await readJson<{name?:string;height?:number;gender?:string;age?:number;build?:string}>(specPath):{};
    characters.push({name:String(c.name||spec.name||"Character "+(characters.length+1)),height:Number(c.height)||spec.height||1.7,gender:String(c.gender||spec.gender||"unspecified"),age:Number(c.age)||spec.age||25,...(c.pose?{pose:String(c.pose)}:{}),
-    ...(c.build?{build:String(c.build)}:{}),...(c.jaw?{jaw:String(c.jaw)}:{}),...place});
+    ...(c.build||spec.build?{build:String(c.build||spec.build)}:{}),...(c.jaw?{jaw:String(c.jaw)}:{}),...place});
    continue;
   }
   const blend=c.blendFile?String(c.blendFile):await latestCharacterBlend(String(c.characterId||""));

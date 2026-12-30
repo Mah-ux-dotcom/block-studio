@@ -54,8 +54,11 @@ def measure(build, gender, height):
 
 if __name__ == "__main__":
     fails = 0
-    for build, gender, h in (("muscular", "male", 1.9), ("athletic", "male", 1.85), ("average", "male", 1.8),
-                             ("curvy", "female", 1.68), ("average", "female", 1.65)):
+    import os as _os
+    only = _os.environ.get("BT_BUILDS")
+    cases = [(b, "male", 1.85) for b in ("skinny", "slim", "lean", "average", "athletic", "muscular", "bulky", "heavy")]
+    cases += [(b, "female", 1.66) for b in ("skinny", "slim", "lean", "average", "athletic", "muscular", "bulky", "heavy", "curvy")]
+    for build, gender, h in [c for c in cases if not only or c[0] in only.split(",")]:
         upper, lower = measure(build, gender, h)
         ratio = upper / lower
         ok = gender != "male" or abs(ratio - ML.UPPER_TO_LOWER) <= 0.12

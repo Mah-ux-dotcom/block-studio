@@ -100,6 +100,10 @@ CLAVICLE_DROP = 12.0  # degrees
 HEAD_SCALE = {"male": 0.925, "female": 0.965}  # about 8 heads tall, women 7.9
 PRESERVE_VOLUME = False
 JOINT_SMOOTH = 1.0  # corrective smooth strength at the joints
+MALE_NECK = [("neck/measure-neck-height-incr", 0.8)]
+# poses where one hand has its own shape, by the pose's side (R/L); mirror swaps them
+POSE_HANDS = {"point": {"R": "point"}}
+SHARP_JAW_BUILDS = ("lean", "athletic", "muscular", "bulky")  # the manhwa lead's jaw by default
 # hand shapes: per finger, the curl (degrees) of its three joints, knuckle first; the share of the rest pose's finger
 # fan to close; the finger joint the thumb closes toward and how far, and its joint curls. A relaxed hand curls in a cascade, index least
 # and pinky most; a fist rolls the fingers into the palm with the thumb wrapped across them.
@@ -108,6 +112,9 @@ HANDS = {
                 "thumb_to": "index_03", "thumb_close": 0.5, "thumb": (0, 14, 12)},
     "fist": {"close": 1.0, "index": (84, 104, 72), "middle": (90, 106, 74), "ring": (94, 108, 76), "pinky": (98, 110, 78),
              "thumb_to": "index_01", "thumb_close": 0.5, "thumb": (0, 55, 58)},
+    # pointing: the index finger straight, the rest rolled in, the thumb over them
+    "point": {"close": 1.0, "index": (0, 6, 4), "middle": (88, 104, 72), "ring": (94, 108, 76), "pinky": (98, 110, 78),
+              "thumb_to": "middle_02", "thumb_close": 0.6, "thumb": (0, 40, 30)},
     "pocket": {"close": 1.0, "index": (44, 56, 40), "middle": (48, 58, 42), "ring": (52, 60, 44), "pinky": (56, 62, 46),
                "thumb_to": "index_02", "thumb_close": 0.6, "thumb": (0, 24, 20)},
 }
@@ -180,7 +187,13 @@ def build(name, height=1.7, gender="unspecified", age=25, index=0, build="averag
     mp.TargetService.reapply_macro_details(body)
     root = mp.LocationService.get_mpfb_data("targets")
     targets = list(sh["targets"])
-    if jaw == "sharp" or (jaw is None and build == "muscular" and gender != "female"):
+    if gender != "female":  # a manhwa man's neck: long and strong, clear of the trapezius
+        neck = MALE_NECK
+        if os.environ.get("BT_NECK"):  # tuning: the neck targets as JSON
+            import json
+            neck = json.loads(os.environ["BT_NECK"])
+        targets += [tuple(t) for t in neck]
+    if jaw == "sharp" or (jaw is None and M.build_name(build) in SHARP_JAW_BUILDS and gender != "female"):
         targets += [("chin/chin-prognathism-incr", 0.8), ("chin/chin-prominent-incr", 0.7), ("chin/chin-bones-incr", 1.0),
                     ("chin/chin-height-incr", 0.3), ("chin/chin-width-decr", 0.25), ("head/head-invertedtriangular", 0.5),
                     ("head/head-fat-decr", 0.8), ("cheek/*-cheek-bones-incr", 0.5), ("cheek/*-cheek-volume-decr", 0.5),
@@ -357,15 +370,19 @@ def pose(rig, name, mirror=False):
         head.matrix_basis = head.matrix_basis @ Matrix.Scale(float(rig.get("bt_head", 1.0)), 4)
     fists = rig.get("bt_fists", False) or name in M.FIST_POSES
     pocket = name == "hands_in_pockets"  # fingers tucked away
-    hand = HANDS["fist" if fists else "pocket" if pocket else "relaxed"]
+    default = HANDS["fist" if fists else "pocket" if pocket else "relaxed"]
     if os.environ.get("BT_HAND"):  # tuning: a whole hand shape as JSON
         import json
-        hand = json.loads(os.environ["BT_HAND"])
+        default = json.loads(os.environ["BT_HAND"])
+    hands = {"l": default, "r": default}
+    for side, shape in POSE_HANDS.get(name, {}).items():
+        hands[{"R": "l", "L": "r"}[side] if mirror else side.lower()] = HANDS[shape]
     joint = {"01": 0, "02": 1, "03": 2}
     for pb in rig.pose.bones:  # fingers together (no fan), then curled into the hand shape
         part = pb.name.split("_")
         if len(part) < 3 or part[1] not in joint:
             continue
+        hand = hands.get(part[2], default)
         if part[0] in FINGERS:
             if part[1] == "01":
                 pb.matrix_basis = pb.matrix_basis @ Matrix.Rotation(-_spread(rig, pb) * hand["close"], 4, "Z")

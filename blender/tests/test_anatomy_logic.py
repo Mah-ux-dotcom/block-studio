@@ -140,6 +140,17 @@ class AnatomyTest(unittest.TestCase):
         self.assertFalse(woman.any())
         self.assertTrue(np.all(A.chest_flatten(co, X, np.full(20, 0.2), np.ones(20)) == 0))  # not the belly
 
+    def test_trapezius_pressed_down_beside_the_neck_only(self):
+        up = np.tile([0.0, 0.0, 1.0], (3, 1))
+        X = np.array([0.1, 0.45, 0.45])
+        Z = np.array([1.05, 1.05, 0.6])
+        d = A.trap_lower(X, Z, up, np.ones(3))
+        self.assertEqual(d[0], 0.0)  # the neck itself
+        self.assertGreater(d[1], 0.0)  # the top of the trapezius
+        self.assertEqual(d[2], 0.0)  # not the chest
+        side = A.trap_lower(X, Z, np.tile([1.0, 0.0, 0.0], (3, 1)), np.ones(3))
+        self.assertFalse(side.any())  # only surfaces facing up
+
 
 if __name__ == "__main__":
     unittest.main()

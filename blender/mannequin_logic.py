@@ -77,10 +77,10 @@ POSES = {
     # holding an umbrella (or a strap, a torch) at shoulder height in the right hand
     "hold_umbrella": {"upper_arm.R": (-20, 20, 0), "forearm.R": (-128, 0, 0), "hand.R": (10, 0, 0),
                       "upper_arm.L": (3, -6, 0), "forearm.L": (-10, 0, 0), "thigh.L": (0, -3, 0), "thigh.R": (0, 3, 0), "head": (6, 0, 10)},
-    # hanging from an overhead bar by the right hand, one knee pulled up
+    # hanging from an overhead bar by the right hand, legs dangling
     "hang": {"upper_arm.R": (-172, 6, 0), "forearm.R": (-8, 0, 0), "chest": (-4, 0, 10), "head": (-6, 0, -10),
-             "upper_arm.L": (-18, -18, 0), "forearm.L": (-48, 0, 0),
-             "thigh.L": (-78, -6, 0), "shin.L": (86, 0, 0), "thigh.R": (-26, 6, 0), "shin.R": (64, 0, 0), "foot.L": (20, 0, 0), "foot.R": (24, 0, 0)},
+             "upper_arm.L": (-10, -14, 0), "forearm.L": (-30, 0, 0),
+             "thigh.L": (-34, -6, 0), "shin.L": (44, 0, 0), "thigh.R": (-12, 6, 0), "shin.R": (26, 0, 0), "foot.L": (30, 0, 0), "foot.R": (24, 0, 0)},
     # slumped in an armchair: forearms on the armrests, head hanging to one side
     "sit_slump": {"thigh.L": (-84, -8, 0), "thigh.R": (-84, 8, 0), "shin.L": (84, 0, 0), "shin.R": (84, 0, 0),
                   "spine": (-12, 0, 0), "chest": (10, 8, 0), "neck": (10, 0, 0), "head": (20, 10, 0),
@@ -112,9 +112,10 @@ POSES = {
                     "chest": (0, 4, -4), "neck": (6, 0, 0), "head": (12, -4, 6),
                     "upper_arm.L": (2, -10, 0), "upper_arm.R": (4, 12, 0), "forearm.L": (-18, 0, 0), "forearm.R": (-10, 0, 0)},
     # sitting cross-legged, hands resting on the knees
-    "lotus": {"thigh.L": (-66, -58, 0, 80), "thigh.R": (-66, 58, 0, -80), "shin.L": (140, 0, 0), "shin.R": (140, 0, 0),
-              "upper_arm.L": (-8, -22, 0), "upper_arm.R": (-8, 22, 0), "forearm.L": (-42, 0, -14), "forearm.R": (-42, 0, 14),
-              "chest": (-2, 0, 0), "head": (4, 0, 0)},
+    "lotus": {"thigh.L": (-86, 0, 50), "thigh.R": (-86, 0, -50), "shin.L": (0, 80, 26), "shin.R": (0, -80, -26),
+              "foot.L": (0, 0, -75), "foot.R": (0, 0, 75), "upper_arm.L": (-14, -16, 0), "upper_arm.R": (-14, 16, 0),
+              "forearm.L": (-46, -24, 0), "forearm.R": (-46, 24, 0), "hand.L": (-40, -20, 0), "hand.R": (-40, 20, 0),
+              "spine": (-2, 0, 0), "head": (4, 0, 0)},
     # fight: lunging and smashing down with the right fist, the left arm thrown back
     "smash_down": {"spine": (20, 0, 0), "chest": (24, 0, -24), "head": (-28, 0, 16),
                    "upper_arm.R": (-54, 12, 0), "forearm.R": (-8, 0, 0), "upper_arm.L": (58, -40, 0), "forearm.L": (-70, 0, 0),

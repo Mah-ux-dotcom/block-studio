@@ -86,10 +86,11 @@ def place_props(p):
     p["prop_objs"] = []
     if p.get("grip") is not None:  # hanging from a bar at this height: lift until the hand closes on it
         bpy.context.view_layer.update()
-        side = "l" if p.get("mirror") else "r"
-        hb = p["rig"].pose.bones.get(f"hand_{side}")
-        if hb is not None:
-            hand = p["rig"].matrix_world @ (hb.head + (hb.tail - hb.head) * 0.7)
+        # the hand on the bar is the raised one, whichever side the pose was mirrored to
+        hands = [p["rig"].matrix_world @ (hb.head + (hb.tail - hb.head) * 0.7)
+                 for hb in (p["rig"].pose.bones.get(f"hand_{s}") for s in ("l", "r")) if hb is not None]
+        if hands:
+            hand = max(hands, key=lambda v: v.z)
             p["rig"].location.z += float(p["grip"]) - hand.z
             bpy.context.view_layer.update()
     if not p.get("props"):

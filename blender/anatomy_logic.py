@@ -23,6 +23,7 @@ PEC_EDGE = [(0.02, 0.600), (0.40, 0.585), (0.60, 0.750)]  # level, a corner, the
 PEC_HEIGHT = 1.5  # the chest plate's height, in MM, before BULGE
 PEC_TOP = 0.97  # Z of the collarbone, where the plate has thinned to PEC_THIN of its height
 PEC_THIN = 0.75
+TRAP_LOWER = 0.024  # metres the top of a man's trapezius is pressed down, between neck and shoulder
 PEC_FLATTEN = 0.85  # share of the chest's forward bulge (past PEC_FLAT_REF) pushed back, men only
 PEC_FLAT_CELL = 0.03  # metres the chest's shape is averaged over before flattening
 PEC_FLAT_REF = 15  # percentile of the chest's forward positions taken as its plane
@@ -227,6 +228,18 @@ def chest_push(co, normals, region_weights, marks, gender="male"):
     return chest_flatten(co, X, Z, torso * front)
 
 
+def trap_lower(X, Z, normals, torso):
+    """How far (metres) to press the top of the trapezius in, so the neck stands longer and the shoulder
+    line reads instead of one slope from ear to shoulder. Only surfaces facing up, beside the neck."""
+    def ease(v):
+        v = np.clip(v, 0.0, 1.0)
+        return v * v * (3 - 2 * v)
+    up = np.clip((normals[:, 2] - 0.2) / 0.4, 0.0, 1.0)
+    side = ease((X - 0.24) / 0.10) * ease((0.70 - X) / 0.14)
+    height = ease((Z - 0.90) / 0.10)
+    return TRAP_LOWER * up * side * height * torso
+
+
 def smooth_field(values, edges, iterations=SMOOTH_PASSES, keep=0.5):
     """Relax a per-vertex field over the mesh surface: each pass moves every value toward the mean of its
     neighbours, like smoothing clay with a thumb, so carved forms blend into the body around them.
@@ -377,4 +390,5 @@ def carve_depths(co, normals, region_weights, marks, build="muscular", gender="m
             da = (ang[sel] - centre[0] + 180.0) % 360.0 - 180.0
             around = np.radians(da) * np.maximum(radius[sel], 0.01)
             bump[sel] += BULGE * height * _bump(around, (t[sel] - centre[1]) * length, rx, ry) * w[sel]
-    return (depth - bump) * k
+    lower = trap_lower(X, Z, normals, torso) if gender != "female" else 0.0
+    return (depth - bump) * k + lower

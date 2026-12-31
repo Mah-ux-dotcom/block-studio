@@ -346,7 +346,10 @@ def carve_anatomy(body, rig, build, gender):
     depth = A.smooth_field(depth, edges.reshape(-1, 2))
     if not depth.any():
         return
-    body.data.vertices.foreach_set("co", (co - nrm * depth[:, None]).ravel())
+    back = A.smooth_field(A.chest_push(co, nrm, weights, marks, gender) * scale, edges.reshape(-1, 2))
+    co = co - nrm * depth[:, None]
+    co[:, 1] += back  # the chest flattened straight back, keeping its small forms
+    body.data.vertices.foreach_set("co", co.ravel())
     body.data.update()
 
 

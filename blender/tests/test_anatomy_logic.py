@@ -123,6 +123,23 @@ class AnatomyTest(unittest.TestCase):
         strap = next(b for b in A.BULGES if b[0] == "rectus_abdominis")
         self.assertGreater(strap[3][1], 3 * strap[3][0])  # long and narrow, the length of the abs
 
+    def test_chest_flatten_pushes_back_only_what_sticks_out(self):
+        X = np.full(20, 0.3)
+        Z = np.full(20, 0.75)
+        co = np.zeros((20, 3))
+        co[:, 0] = np.linspace(0.0, 0.3, 20)  # across the chest, one cell after another
+        co[:, 1] = -np.linspace(0.10, 0.16, 20)  # forward positions, the outer ones furthest out
+        push = A.chest_flatten(co, X, Z, np.ones(20))
+        self.assertEqual(push[0], 0.0)
+        self.assertGreater(push[-1], push[10])
+        man = A.chest_push(co, np.tile([0.0, -1.0, 0.0], (20, 1)), {"torso": np.ones(20)},
+                           {"W": 1.0, "zP": 0.0, "zN": 1.0})
+        self.assertTrue(np.all(man >= 0))
+        woman = A.chest_push(co, np.tile([0.0, -1.0, 0.0], (20, 1)), {"torso": np.ones(20)},
+                             {"W": 1.0, "zP": 0.0, "zN": 1.0}, "female")
+        self.assertFalse(woman.any())
+        self.assertTrue(np.all(A.chest_flatten(co, X, np.full(20, 0.2), np.ones(20)) == 0))  # not the belly
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -23,6 +23,9 @@ PEC_EDGE = [(0.02, 0.600), (0.40, 0.585), (0.60, 0.750)]  # level, a corner, the
 PEC_HEIGHT = 1.5  # the chest plate's height, in MM, before BULGE
 PEC_TOP = 0.97  # Z of the collarbone, where the plate has thinned to PEC_THIN of its height
 PEC_THIN = 0.75
+PEC_FLATTEN = 0.85  # share of the chest's forward bulge (past PEC_FLAT_REF) pushed back, men only
+PEC_FLAT_CELL = 0.03  # metres the chest's shape is averaged over before flattening
+PEC_FLAT_REF = 15  # percentile of the chest's forward positions taken as its plane
 # (name, region, points, width m, depth m, who)   who: "all" or "male"
 GROOVES = [
     # front torso
@@ -171,6 +174,57 @@ def pectoral_plate(X, Z, W, L):
     side = inner * inner * (3 - 2 * inner) * outer * outer * (3 - 2 * outer)
     top = np.clip((PEC_TOP + 0.05 - Z) / 0.08, 0.0, 1.0)
     return rise * thin * side * top
+
+
+def chest_flatten(co, X, Z, front):
+    """How far (metres) to push the chest back so it sits flatter in profile: the part of it forward of
+    its own plane (the PEC_FLAT_REF percentile of its forward positions) goes back by PEC_FLATTEN."""
+    def ease(v):
+        v = np.clip(v, 0.0, 1.0)
+        return v * v * (3 - 2 * v)
+    mask = ease((0.66 - X) / 0.12) * ease((Z - 0.50) / 0.10) * ease((1.0 - Z) / 0.10) * front
+    out = np.zeros(len(co))
+    core = mask > 0.5
+    if core.sum() < 10:
+        return out
+    f = -co[:, 1]  # forward: the figure faces -Y
+    ref = np.percentile(f[core], PEC_FLAT_REF)
+    # the chest's broad shape: forward positions averaged over PEC_FLAT_CELL, so small forms (the
+    # nipples) ride along instead of being pressed flat
+    c = PEC_FLAT_CELL
+    x, z = co[:, 0], co[:, 2]
+    x0, z0 = x[core].min() - c, z[core].min() - c
+    nx = int((x[core].max() - x0) / c) + 3
+    nz = int((z[core].max() - z0) / c) + 3
+    ix = np.clip(((x[core] - x0) / c).astype(int), 0, nx - 1)
+    iz = np.clip(((z[core] - z0) / c).astype(int), 0, nz - 1)
+    total = np.zeros((nx, nz))
+    count = np.zeros((nx, nz))
+    np.add.at(total, (ix, iz), f[core])
+    np.add.at(count, (ix, iz), 1)
+    grid = np.where(count > 0, total / np.maximum(count, 1), ref)
+    gx = np.clip((x - x0) / c - 0.5, 0, nx - 1.001)
+    gz = np.clip((z - z0) / c - 0.5, 0, nz - 1.001)
+    i0, j0 = gx.astype(int), gz.astype(int)
+    i1, j1 = np.minimum(i0 + 1, nx - 1), np.minimum(j0 + 1, nz - 1)
+    u, v = gx - i0, gz - j0
+    broad = (grid[i0, j0] * (1 - u) * (1 - v) + grid[i1, j0] * u * (1 - v)
+             + grid[i0, j1] * (1 - u) * v + grid[i1, j1] * u * v)
+    out = PEC_FLATTEN * np.maximum(broad - ref, 0.0) * mask
+    return out
+
+
+def chest_push(co, normals, region_weights, marks, gender="male"):
+    """How far (metres) to move each vertex straight back (+Y) so a man's chest sits flatter in profile.
+    Straight back rather than along the normal, so the nipples and other small forms keep their shape."""
+    if gender == "female":
+        return np.zeros(len(co))
+    W, zP, zN = marks["W"], marks["zP"], marks["zN"]
+    X = np.abs(co[:, 0]) / W
+    Z = (co[:, 2] - zP) / (zN - zP)
+    front = np.clip((0.3 - normals[:, 1]) / 0.6, 0.0, 1.0)
+    torso = region_weights.get("torso", np.zeros(len(co)))
+    return chest_flatten(co, X, Z, torso * front)
 
 
 def smooth_field(values, edges, iterations=SMOOTH_PASSES, keep=0.5):

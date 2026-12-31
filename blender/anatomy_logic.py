@@ -19,16 +19,16 @@ import numpy as np
 
 MM = 0.001 * 2.5  # depths below are in these units: about 2.5 mm each, tuned on renders
 # the pectoral's lower edge (X, Z), from the breastbone rising to the armpit
-PEC_EDGE = [(0.02, 0.61), (0.15, 0.575), (0.30, 0.575), (0.45, 0.62), (0.58, 0.73)]
-PEC_HEIGHT = 1.9  # the chest plate's height, in MM, before BULGE
+PEC_EDGE = [(0.02, 0.600), (0.40, 0.585), (0.60, 0.750)]  # level, a corner, then straight up to the armpit
+PEC_HEIGHT = 1.5  # the chest plate's height, in MM, before BULGE
 PEC_TOP = 0.97  # Z of the collarbone, where the plate has thinned to PEC_THIN of its height
-PEC_THIN = 0.35
+PEC_THIN = 0.75
 # (name, region, points, width m, depth m, who)   who: "all" or "male"
 GROOVES = [
     # front torso
     ("linea_alba", "front", [(0, 0.60), (0, 0.38), (0, 0.12)], 0.009, 6.0 * MM, "all"),
     ("sternum", "front", [(0, 0.92), (0, 0.62)], 0.012, 1.5 * MM, "male"),
-    ("pec_lower", "front", PEC_EDGE, 0.012, 3.5 * MM, "male"),
+    ("pec_lower", "front", PEC_EDGE, 0.008, 4.5 * MM, "male"),
     ("abs_1", "front", [(0, 0.49), (0.14, 0.495), (0.24, 0.51)], 0.008, 3.2 * MM, "male"),
     ("abs_2", "front", [(0, 0.385), (0.14, 0.39), (0.23, 0.40)], 0.008, 3.2 * MM, "male"),
     ("abs_3", "front", [(0, 0.28), (0.13, 0.285), (0.21, 0.29)], 0.008, 2.8 * MM, "male"),
@@ -163,7 +163,7 @@ def pectoral_plate(X, Z, W, L):
     edge = np.interp(X, xs, zs)
     above = (Z - edge) * L  # metres above the lower edge
     span = np.maximum((PEC_TOP - edge) * L, 1e-3)
-    rise = np.clip((above + 0.004) / 0.022, 0.0, 1.0)
+    rise = np.clip((above + 0.003) / 0.012, 0.0, 1.0)  # a tight, angular turn-under
     rise = rise * rise * (3 - 2 * rise)
     thin = 1.0 - (1.0 - PEC_THIN) * np.clip(above / span, 0.0, 1.0)
     inner = np.clip((X - 0.005) / 0.05, 0.0, 1.0)  # the two plates meet over the breastbone

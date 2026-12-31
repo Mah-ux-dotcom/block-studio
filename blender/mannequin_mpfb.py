@@ -36,7 +36,7 @@ SHAPES = {
                  "targets": [("stomach/stomach-tone-incr", 0.8), ("torso/torso-vshape-incr", 0.75), ("torso/measure-shoulder-dist-incr", 0.6),
                              ("arms/*-upperarm-shoulder-muscle-incr", 0.8), ("arms/*-upperarm-muscle-incr", 0.7),
                              ("arms/*-upperarm-scale-horiz-incr", 0.5), ("arms/*-lowerarm-scale-horiz-incr", 0.4),
-                             ("torso/torso-muscle-pectoral-incr", 0.2), ("hip/hip-scale-horiz-decr", 1.0),
+                             ("hip/hip-scale-horiz-decr", 1.0),
                              ("torso/measure-waist-circ-decr", 0.6), ("neck/measure-neck-circ-incr", 0.6),
                              ("legs/*-lowerleg-muscle-incr", 0.5)]},
     "average": {"muscle": 0.7, "weight": 0.55, "proportions": 1.0,
@@ -57,7 +57,7 @@ SHAPES = {
                           ("arms/*-upperarm-shoulder-muscle-incr", 1.0), ("arms/*-upperarm-muscle-incr", 1.0),
                           ("arms/*-upperarm-scale-horiz-incr", 1.0), ("arms/*-upperarm-scale-depth-incr", 0.8),
                           ("arms/*-lowerarm-muscle-incr", 1.0), ("arms/*-lowerarm-scale-horiz-incr", 0.9),
-                          ("torso/torso-muscle-pectoral-incr", 0.4), ("torso/torso-muscle-dorsi-incr", 0.6),
+                          ("torso/torso-muscle-dorsi-incr", 0.6),
                           ("hip/hip-scale-horiz-decr", 1.0), ("neck/measure-neck-circ-incr", 1.0),
                           ("legs/*-upperleg-muscle-incr", 0.8), ("legs/*-lowerleg-muscle-incr", 0.8)]},
     "heavy": {"muscle": 0.5, "weight": 1.0, "proportions": 0.8,  # a big, soft body: belly out, hips held for 2:1

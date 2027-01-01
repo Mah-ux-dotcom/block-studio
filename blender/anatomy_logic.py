@@ -20,11 +20,12 @@ import numpy as np
 MM = 0.001 * 2.5  # depths below are in these units: about 2.5 mm each, tuned on renders
 # the pectoral's lower edge (X, Z), from the breastbone rising to the armpit
 PEC_EDGE = [(0.02, 0.600), (0.40, 0.585), (0.60, 0.750)]  # level, a corner, then straight up to the armpit
-PEC_HEIGHT = 1.5  # the chest plate's height, in MM, before BULGE
+PEC_HEIGHT = 2.6  # the chest plate's height, in MM, before BULGE
 PEC_TOP = 0.97  # Z of the collarbone, where the plate has thinned to PEC_THIN of its height
-PEC_THIN = 0.75
-TRAP_LOWER = 0.024  # metres the top of a man's trapezius is pressed down, between neck and shoulder
-PEC_FLATTEN = 0.85  # share of the chest's forward bulge (past PEC_FLAT_REF) pushed back, men only
+PEC_THIN = 0.9
+TRAP_LOWER = 0.034  # metres the top of a man's trapezius is pressed down, between neck and shoulder
+SHOULDER_ROUND = 0.045  # metres the top of a man's shoulder cap is pressed in, so it rounds over instead of a shelf
+PEC_FLATTEN = 0.6  # share of the chest's forward bulge (past PEC_FLAT_REF) pushed back, men only
 PEC_FLAT_CELL = 0.03  # metres the chest's shape is averaged over before flattening
 PEC_FLAT_REF = 15  # percentile of the chest's forward positions taken as its plane
 # (name, region, points, width m, depth m, who)   who: "all" or "male"
@@ -37,11 +38,11 @@ GROOVES = [
     ("abs_2", "front", [(0, 0.385), (0.14, 0.39), (0.23, 0.40)], 0.008, 3.2 * MM, "male"),
     ("abs_3", "front", [(0, 0.28), (0.13, 0.285), (0.21, 0.29)], 0.008, 2.8 * MM, "male"),
     ("semilunaris", "front", [(0.29, 0.56), (0.27, 0.40), (0.24, 0.25), (0.19, 0.12)], 0.010, 5.0 * MM, "male"),
-    ("adonis", "front", [(0.45, 0.20), (0.30, 0.08), (0.15, -0.06)], 0.011, 5.0 * MM, "male"),
-    ("pec_deltoid", "front", [(0.40, 0.97), (0.50, 0.88), (0.58, 0.76)], 0.018, 2.5 * MM, "male"),
-    ("serratus_1", "front", [(0.50, 0.56), (0.56, 0.60)], 0.007, 3.0 * MM, "male"),
-    ("serratus_2", "front", [(0.48, 0.48), (0.55, 0.53)], 0.007, 3.0 * MM, "male"),
-    ("serratus_3", "front", [(0.46, 0.41), (0.52, 0.45)], 0.007, 3.0 * MM, "male"),
+    ("adonis", "front", [(0.45, 0.20), (0.32, 0.10), (0.22, 0.02)], 0.011, 4.0 * MM, "male"),
+    ("pec_deltoid", "front", [(0.40, 0.97), (0.50, 0.88), (0.58, 0.76)], 0.014, 4.2 * MM, "male"),
+    ("serratus_1", "front", [(0.50, 0.56), (0.56, 0.60)], 0.007, 4.2 * MM, "male"),
+    ("serratus_2", "front", [(0.48, 0.48), (0.55, 0.53)], 0.007, 4.2 * MM, "male"),
+    ("serratus_3", "front", [(0.46, 0.41), (0.52, 0.45)], 0.007, 4.2 * MM, "male"),
     ("neck_scm", "front", [(0.26, 1.42), (0.18, 1.22), (0.08, 1.03)], 0.009, 4.0 * MM, "all"),
     # back
     ("spine", "back", [(0, 1.15), (0, 0.70), (0, 0.35), (0, 0.0)], 0.012, 7.5 * MM, "all"),
@@ -96,14 +97,14 @@ BULGES = [
     ("abs_mid", "front", (0.14, 0.437), (0.022, 0.020), 1.6 * MM, "male"),
     ("abs_low", "front", (0.135, 0.333), (0.021, 0.020), 1.6 * MM, "male"),
     ("abs_lowest", "front", (0.12, 0.20), (0.020, 0.030), 1.2 * MM, "male"),
-    ("oblique", "front", (0.40, 0.30), (0.030, 0.060), 2.5 * MM, "male"),
+    ("oblique", "front", (0.40, 0.30), (0.030, 0.060), 3.5 * MM, "male"),
     ("trapezius", "back", (0.15, 1.05), (0.040, 0.040), 3.6 * MM, "male"),
     ("infraspinatus", "back", (0.36, 0.78), (0.045, 0.045), 6.5 * MM, "male"),
     ("teres_major", "back", (0.46, 0.62), (0.028, 0.024), 5.5 * MM, "male"),
     ("latissimus", "back", (0.38, 0.42), (0.050, 0.085), 6.5 * MM, "male"),
     ("erector", "back", (0.065, 0.18), (0.022, 0.070), 6.0 * MM, "all"),
     ("deltoid", "upperarm", (0, 0.24), (0.040, 0.060), 3.0 * MM, "all"),
-    ("biceps", "upperarm", (-90, 0.65), (0.030, 0.060), 4.0 * MM, "male"),
+    ("biceps", "upperarm", (-90, 0.62), (0.032, 0.052), 6.0 * MM, "male"),
     ("triceps_long", "upperarm", (112, 0.42), (0.032, 0.080), 6.2 * MM, "male"),  # the inner back, the biggest head
     ("triceps_lateral", "upperarm", (52, 0.40), (0.026, 0.065), 5.0 * MM, "male"),  # the outer back, under the deltoid
     ("triceps_medial", "upperarm", (100, 0.66), (0.030, 0.030), 1.6 * MM, "male"),  # fills in above the tendon
@@ -115,9 +116,9 @@ BULGES = [
     ("semitendinosus", "thigh", (-155, 0.50), (0.030, 0.090), 4.2 * MM, "male"),
     ("gastrocnemius_inner", "calf", (-155, 0.28), (0.025, 0.070), 4.0 * MM, "all"),
     ("gastrocnemius_outer", "calf", (155, 0.25), (0.022, 0.060), 3.3 * MM, "all"),
-    ("serratus_1", "front", (0.53, 0.585), (0.012, 0.010), 2.5 * MM, "male"),
-    ("serratus_2", "front", (0.515, 0.505), (0.012, 0.010), 2.5 * MM, "male"),
-    ("serratus_3", "front", (0.495, 0.43), (0.012, 0.010), 2.5 * MM, "male"),
+    ("serratus_1", "front", (0.53, 0.585), (0.012, 0.010), 3.6 * MM, "male"),
+    ("serratus_2", "front", (0.515, 0.505), (0.012, 0.010), 3.6 * MM, "male"),
+    ("serratus_3", "front", (0.495, 0.43), (0.012, 0.010), 3.6 * MM, "male"),
     ("oblique_upper", "front", (0.44, 0.40), (0.025, 0.040), 2.0 * MM, "male"),
     ("sternocleidomastoid", "front", (0.18, 1.22), (0.012, 0.050), 2.5 * MM, "male"),
     ("trapezius_slope", "back", (0.30, 1.00), (0.050, 0.030), 3.0 * MM, "male"),
@@ -237,7 +238,7 @@ def trap_lower(X, Z, normals, torso):
         v = np.clip(v, 0.0, 1.0)
         return v * v * (3 - 2 * v)
     up = np.clip((normals[:, 2] - 0.2) / 0.4, 0.0, 1.0)
-    side = ease((X - 0.24) / 0.10) * ease((0.70 - X) / 0.14)
+    side = ease((X - 0.24) / 0.10) * (0.6 + 0.4 * ease((X - 0.45) / 0.35)) * ease((1.05 - X) / 0.12)  # deeper toward the shoulder: a slope
     height = ease((Z - 0.90) / 0.10)
     return TRAP_LOWER * up * side * height * torso
 
@@ -393,4 +394,10 @@ def carve_depths(co, normals, region_weights, marks, build="muscular", gender="m
             around = np.radians(da) * np.maximum(radius[sel], 0.01)
             bump[sel] += BULGE * height * _bump(around, (t[sel] - centre[1]) * length, rx, ry) * w[sel]
     lower = trap_lower(X, Z, normals, torso) if gender != "female" else 0.0
+    if gender != "female":  # the top of the shoulder cap rounds over into the arm
+        up = np.clip((normals[:, 2] - 0.5) / 0.35, 0.0, 1.0)  # the top only, so the shoulders keep their width
+        for key, (ang, t, radius, length) in limbs.get("upperarm", []):
+            top = np.clip((0.32 - t) / 0.18, 0.0, 1.0)
+            top = top * top * (3 - 2 * top)
+            lower = lower + SHOULDER_ROUND * min(k, 1.0) * up * top * region_weights[key]  # as muscled as the build
     return (depth - bump) * k + lower

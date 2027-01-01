@@ -52,7 +52,7 @@ GROOVES = [
     ("lat_edge", "back", [(0.50, 0.52), (0.38, 0.36), (0.22, 0.18), (0.12, 0.08)], 0.017, 4.0 * MM, "male"),
     ("trap_lower", "back", [(0.0, 0.45), (0.12, 0.62), (0.22, 0.85)], 0.014, 3.0 * MM, "male"),
     # upper arm: angle from the outside, + toward the back
-    ("deltoid", "upperarm", [(-110, 0.18), (-55, 0.33), (0, 0.50), (55, 0.36), (110, 0.20)], 0.010, 7.5 * MM, "all"),
+    ("deltoid", "upperarm", [(-110, 0.18), (-55, 0.33), (0, 0.50), (55, 0.36), (110, 0.20)], 0.013, 4.0 * MM, "all"),
     ("deltoid_front", "upperarm", [(-40, 0.04), (-40, 0.28)], 0.008, 2.5 * MM, "male"),
     ("deltoid_rear", "upperarm", [(45, 0.04), (45, 0.28)], 0.008, 2.5 * MM, "male"),
     ("biceps_outer", "upperarm", [(-20, 0.50), (-25, 0.75), (-30, 0.95)], 0.009, 4.0 * MM, "male"),
@@ -101,7 +101,7 @@ BULGES = [
     ("teres_major", "back", (0.46, 0.62), (0.025, 0.020), 3.0 * MM, "male"),
     ("latissimus", "back", (0.38, 0.42), (0.040, 0.070), 3.0 * MM, "male"),
     ("erector", "back", (0.065, 0.18), (0.022, 0.070), 4.0 * MM, "all"),
-    ("deltoid", "upperarm", (0, 0.20), (0.040, 0.050), 4.0 * MM, "all"),
+    ("deltoid", "upperarm", (0, 0.24), (0.040, 0.060), 3.0 * MM, "all"),
     ("biceps", "upperarm", (-90, 0.65), (0.030, 0.060), 4.0 * MM, "male"),
     ("triceps_long", "upperarm", (90, 0.50), (0.030, 0.060), 3.0 * MM, "male"),
     ("triceps_lateral", "upperarm", (45, 0.55), (0.022, 0.045), 2.5 * MM, "male"),

@@ -58,6 +58,7 @@ GROOVES = [
     ("biceps_outer", "upperarm", [(-20, 0.50), (-25, 0.75), (-30, 0.95)], 0.009, 4.0 * MM, "male"),
     ("biceps_inner", "upperarm", [(180, 0.30), (180, 0.60), (175, 0.90)], 0.010, 4.0 * MM, "male"),
     ("triceps", "upperarm", [(55, 0.52), (70, 0.70), (95, 0.74), (120, 0.70), (135, 0.52)], 0.009, 4.0 * MM, "male"),
+    ("triceps_split", "upperarm", [(82, 0.16), (80, 0.34), (82, 0.52)], 0.008, 2.2 * MM, "male"),  # long from lateral head
     # forearm
     ("brachioradialis", "lowerarm", [(-60, 0.05), (-30, 0.35), (0, 0.60)], 0.009, 3.0 * MM, "male"),
     ("flexors", "lowerarm", [(-150, 0.10), (-170, 0.50)], 0.010, 2.5 * MM, "male"),
@@ -103,9 +104,10 @@ BULGES = [
     ("erector", "back", (0.065, 0.18), (0.022, 0.070), 4.0 * MM, "all"),
     ("deltoid", "upperarm", (0, 0.24), (0.040, 0.060), 3.0 * MM, "all"),
     ("biceps", "upperarm", (-90, 0.65), (0.030, 0.060), 4.0 * MM, "male"),
-    ("triceps_long", "upperarm", (90, 0.50), (0.030, 0.060), 3.0 * MM, "male"),
-    ("triceps_lateral", "upperarm", (45, 0.55), (0.022, 0.045), 2.5 * MM, "male"),
-    ("brachioradialis", "lowerarm", (-40, 0.20), (0.025, 0.050), 3.0 * MM, "male"),
+    ("triceps_long", "upperarm", (112, 0.42), (0.032, 0.080), 6.2 * MM, "male"),  # the inner back, the biggest head
+    ("triceps_lateral", "upperarm", (52, 0.40), (0.026, 0.065), 5.0 * MM, "male"),  # the outer back, under the deltoid
+    ("triceps_medial", "upperarm", (100, 0.66), (0.030, 0.030), 1.6 * MM, "male"),  # fills in above the tendon
+    ("brachioradialis", "lowerarm", (-40, 0.18), (0.028, 0.060), 4.2 * MM, "male"),
     ("rectus_femoris", "thigh", (0, 0.45), (0.030, 0.100), 3.0 * MM, "male"),
     ("vastus_lateralis", "thigh", (55, 0.60), (0.035, 0.090), 2.2 * MM, "male"),
     ("vastus_medialis", "thigh", (-40, 0.80), (0.030, 0.045), 4.5 * MM, "all"),
@@ -122,8 +124,8 @@ BULGES = [
     ("rhomboid", "back", (0.12, 0.80), (0.025, 0.050), 2.0 * MM, "male"),
     ("gluteus", "back", (0.22, -0.06), (0.060, 0.065), 3.4 * MM, "all"),
     ("gluteus_medius", "back", (0.45, 0.08), (0.030, 0.035), 3.0 * MM, "male"),
-    ("forearm_flexors", "lowerarm", (-150, 0.25), (0.025, 0.060), 3.0 * MM, "male"),
-    ("forearm_extensors", "lowerarm", (40, 0.25), (0.022, 0.060), 2.5 * MM, "male"),
+    ("forearm_flexors", "lowerarm", (-150, 0.24), (0.027, 0.065), 4.0 * MM, "male"),
+    ("forearm_extensors", "lowerarm", (50, 0.22), (0.024, 0.065), 3.8 * MM, "male"),
     ("adductors", "thigh", (-110, 0.25), (0.035, 0.080), 2.5 * MM, "male"),
     ("tibialis", "calf", (25, 0.30), (0.015, 0.080), 2.0 * MM, "male"),
     ("soleus_inner", "calf", (-120, 0.60), (0.015, 0.050), 2.0 * MM, "male"),

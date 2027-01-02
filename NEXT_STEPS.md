@@ -70,6 +70,21 @@ Not tested in real Studio yet, so do this before building on it (details: GAME_A
 5. Showcase scene after each job = yes: OBS switches to "BlockTales showcase" playing the result.
 6. PhotoStage: on (executable path optional), then a manga job. Open `data/handoff/photostage/blocktales-…`: watch `slideshow.mp4`, then follow `README-PhotoStage.md` to build the same in PhotoStage and add music or narration.
 
+## 3c. AI drawing of the characters in Krita (the step that draws your characters onto the panels)
+With mannequins (the default), Krita's AI engine draws each character where its mannequin stands, in its pose,
+and blends it into Blender's set; the characters land on their own layer, **Characters (AI)**, in the pages,
+the Krita files and the Clip Studio PSD.
+1. Krita → Settings → Manage Resources → Open Resource Folder; install the **Krita AI Diffusion** plugin from its releases page (github.com/Acly/krita-ai-diffusion), restart Krita.
+2. Open its docker (Settings → Dockers → AI Image Generation) → Configure → Connection → *Local managed server* → install. Pick the backend its installer offers for your graphics (DirectML for AMD/Intel graphics, or CPU), the **SD 1.5** workload, and in the optional control models tick **Pose** (needed: it makes the drawing follow the mannequin) and **Line art**. It downloads several GB.
+3. Recommended: an anime/comic SD 1.5 checkpoint (.safetensors) in the server's `models/checkpoints` folder. Tested here: `AnyLoRA_bakedVae_blessed_fp16.safetensors` (Hugging Face, Lykon/AnyLoRA).
+4. Start the server from the plugin and note its URL (usually http://127.0.0.1:8188).
+5. BlockTales → Studios & integrations → Krita: AI drawing = on, AI engine URL = that URL. Leave Blender → People = mannequin.
+6. Run a manhwa job (draft). The plan shows "Draw the characters over the mannequins in Krita's AI engine". The log gives seconds per panel (here, on a 4-core CPU: 4–6 min per panel). Check:
+   - `final/krita/page-01.kra`: layer **Characters (AI)** above Lines, an empty **Touch-ups** above it. Hide Characters (AI) to see the set alone.
+   - `final/krita/panels/panel-01.kra`: Blender background, lines, Mannequins (hidden), Characters (AI), Touch-ups: refine a face or hand there with the plugin's Refine on a selection.
+   - Hair colour and clothes match each character; the same character looks alike from panel to panel (same seed, same tags; not guaranteed).
+7. Then a manga job: the characters come out in grey on the screentone page.
+
 ## 4. Send back
 - Any failed stage text from the job logs or `character-stage-report.json`.
 - The probe report `data/characters/probes/<job>/character-stage-report.json`.

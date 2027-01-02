@@ -109,10 +109,15 @@ export const LOCATIONS=["street","park","bedroom","living_room","kitchen","class
 
 /** Scene shots join the job's panel list, so pages.assemble, krita.compose and handoff.prepare use them. */
 export interface PanelHead{name:string;x:number;y:number;mouthX:number;mouthY:number;visible:boolean}
+/** One mannequin in a shot, for the AI character pass: where it shows (white on black) and its OpenPose skeleton. */
+export interface PanelFigure{name:string;mask:string;pose:string;coverage:number;/** x0, y0, x1, y1 in pixels */box:[number,number,number,number]|null;joints?:Record<string,[number,number]>}
 export interface PanelEntry{index:number;/** stand-in figures alone (transparent), for the artist to draw over */mannequin?:string;lines:string|null;tone:string;flat:string;shot?:string;scene?:number;heads?:PanelHead[];line?:{speaker:string;text:string};style?:string;render?:string;
- location?:string;timeOfDay?:string;
-}
-type ShotOut={file:string;mannequin?:string;tone?:string;lines?:string|null;flat?:string;shot?:string;heads?:PanelHead[];line?:{speaker:string;text:string};style?:string;render?:string};
+ location?:string;timeOfDay?:string;figures?:PanelFigure[];
+ /** krita.redraw: with mannequins, the characters the AI drew (transparent, the panel's size) */
+ characters?:string;
+ /** krita.redraw: the redrawn art (used by pages.compose instead of tone) and the Blender originals. */
+ redraw?:string;redrawKeepLines?:boolean;blender?:{tone:string;lines:string|null}}
+type ShotOut={file:string;mannequin?:string;tone?:string;lines?:string|null;flat?:string;shot?:string;heads?:PanelHead[];line?:{speaker:string;text:string};style?:string;render?:string;figures?:PanelFigure[]};
 async function appendPanels(context:DriverContext,shots:ShotOut[],where:{location?:string;timeOfDay?:string}={}){
  const dir=await ensureDir(path.join(context.workspace,"panels"));
  const manifest=path.join(dir,"panels.json");
@@ -120,7 +125,7 @@ async function appendPanels(context:DriverContext,shots:ShotOut[],where:{locatio
  let index=cur.panels.reduce((m,p)=>Math.max(m,p.index),0);
  for(const s of shots)cur.panels.push({index:++index,lines:s.lines??null,tone:s.tone||s.file,flat:s.flat||s.file,scene:context.stepIndex+1,
   ...(s.shot?{shot:s.shot}:{}),...(s.mannequin?{mannequin:s.mannequin}:{}),...(s.heads?{heads:s.heads}:{}),...(s.line?{line:s.line}:{}),
-  ...(s.style?{style:s.style}:{}),...(s.render?{render:s.render}:{}),...where});
+  ...(s.style?{style:s.style}:{}),...(s.render?{render:s.render}:{}),...(s.figures?.length?{figures:s.figures}:{}),...where});
  cur.status="succeeded";
  await writeJson(manifest,cur);
 }
@@ -165,7 +170,7 @@ async function renderScene(context:DriverContext){
  await context.addOutputs("backgrounds",report.renders);
  if(report.shots?.length){
   await context.addOutputs("shots",report.shots.map(s=>s.file));
-  await appendPanels(context,report.shots);
+  await appendPanels(context,report.shots,{location:preset,timeOfDay:String(config.timeOfDay)});
  }
  if(report.blend)await context.addOutputs("exports",[report.blend]);
  await context.log("Location built from "+(report.objects??"?")+" objects; "+report.renders.length+" background(s), "+(report.shots?.length||0)+" shot(s).");

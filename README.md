@@ -39,6 +39,7 @@ implemented but were tested only with stand-ins. See IMPLEMENTATION_STATUS.md fo
 verification of each piece and NEXT_STEPS.md for the first run on Windows.
 
 **OBS Studio and PhotoStage:** OBS records the Roblox Studio cutscene as it plays and shows finished work in a showcase scene; finished manga/manhwa pages become a motion comic (slides for PhotoStage plus a preview video). See IMPLEMENTATION_STATUS.md and NEXT_STEPS.md 3b.
+**Manga and manhwa with AI-drawn characters:** with Krita's AI engine on, the characters are drawn where the posed mannequins stand, on a layer of their own in the pages, Krita and Clip Studio (IMPLEMENTATION_STATUS.md, NEXT_STEPS.md 3c).
 
 **Video maker:** type an idea and get a story, a finished vertical video, a cover and a caption: see STORY_VIDEOS.md.
 

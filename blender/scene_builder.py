@@ -39,6 +39,7 @@ import mannequin_mpfb as MQ_BODY  # noqa: E402
 MQ = MQ_BODY if MQ_BODY.available() else MQ_CLAY  # anatomical MPFB mannequins; the clay figure without MPFB
 import mannequin_logic as ML  # noqa: E402
 import npr_logic as N  # noqa: E402
+import pose_logic as PL  # noqa: E402
 import set_library as S  # noqa: E402
 import set_locations as L  # noqa: E402
 import shot_logic as SL  # noqa: E402
@@ -606,7 +607,75 @@ def drawing_layers(scene, cam, base, placed, target, style, report, i, seed):
     rgb = art if art.ndim == 3 else N.np.dstack([art] * 3)
     rgb = rgb * (1 - ink[..., 3:4])
     write_png(files["flat"], rgb * (1 - a) + fig[..., :3] * a)
+    try:  # per figure: where it shows and its pose, for the AI to draw the character there
+        files["figures"] = figure_layers(scene, cam, base, placed)
+    except Exception as exc:  # the drawing layers above are still good
+        report.setdefault("warnings", []).append(f"Shot {i}: figure masks and poses failed ({exc}).")
     return files
+
+
+def figure_layers(scene, cam, base, placed):
+    """For the AI character pass: per figure, a mask of where it shows (cut by the set and by the
+    other figures) and its pose as an OpenPose picture, both the size of the shot."""
+    from bpy_extras.object_utils import world_to_camera_view  # type: ignore
+    W, H = scene.render.resolution_x, scene.render.resolution_y
+    mats = {sl.material for o in bpy.data.objects if o.type in {"MESH", "CURVES", "CURVE"} and not o.hide_render
+            for sl in o.material_slots if sl.material}
+    saved = (scene.cycles.samples, scene.cycles.use_denoising, scene.world, scene.render.film_transparent,
+             scene.view_settings.view_transform, scene.view_settings.look, scene.view_settings.exposure)
+    out = []
+    try:
+        scene.cycles.samples, scene.cycles.use_denoising, scene.world = 4, False, None
+        scene.render.film_transparent = False
+        scene.view_settings.view_transform, scene.view_settings.exposure = "Standard", 0.0
+        try:
+            scene.view_settings.look = "None"
+        except TypeError:
+            pass
+        for k, p in enumerate(placed):
+            own = {sl.material for o in p["objs"] for sl in o.material_slots if sl.material}
+            undo = swap_emission(mats, lambda m, own=own: (1, 1, 1, 1) if m in own else (0, 0, 0, 1))
+            mask = f"{base}-figure-{k + 1}-mask.png"
+            try:
+                scene.render.filepath = mask
+                bpy.ops.render.render(write_still=True)
+            finally:
+                restore_materials(undo)
+            m = read_png(mask)[..., 0] > 0.5
+            cover = float(m.mean())
+            ys, xs = N.np.nonzero(m)
+            box = [int(xs.min()), int(ys.min()), int(xs.max()) + 1, int(ys.max()) + 1] if len(xs) else None
+            # the pose: bone joints, and the face from the head bone (eyes and ears only where seen)
+            rig = p["rig"]
+            world = {}
+            for name, bone in PL.BONE_JOINTS.items():
+                pb = rig.pose.bones.get(bone) or rig.pose.bones.get(PL.MPFB_BONES.get(bone, ""))
+                if pb:
+                    world[name] = rig.matrix_world @ pb.head
+            hb = rig.pose.bones.get("head")
+            if hb and p.get("dims"):
+                height, hw, hd, hh = p["dims"]
+                move = rig.matrix_world @ hb.matrix @ hb.bone.matrix_local.inverted()
+                face = {n: move @ Vector(v) for n, v in PL.face_points(height, hw, hd, hh).items()}
+                centre = face.pop("centre")
+                world.update(PL.visible_face(face, centre, cam.location))
+            neck = PL.neck_point(world)
+            if neck is not None:
+                world["neck"] = Vector(neck)
+            joints = {}
+            for name, v in world.items():
+                c = world_to_camera_view(scene, cam, Vector(v))
+                if c.z > 0:
+                    joints[name] = (c.x * W, (1 - c.y) * H)
+            joints = PL.in_frame(joints, W, H)
+            pose = f"{base}-figure-{k + 1}-pose.png"
+            write_png(pose, N.np.asarray(PL.draw(H, W, [joints]), dtype=N.np.float32) / 255.0)
+            out.append({"name": p["name"], "mask": mask, "pose": pose, "coverage": round(cover, 4), "box": box,
+                        "joints": {n: [round(x, 1), round(y, 1)] for n, (x, y) in joints.items()}})
+    finally:
+        (scene.cycles.samples, scene.cycles.use_denoising, scene.world, scene.render.film_transparent,
+         scene.view_settings.view_transform, scene.view_settings.look, scene.view_settings.exposure) = saved
+    return out
 
 
 # ---------------------------------------------------------------- clear view
@@ -791,9 +860,13 @@ def main():
             lift = float(ch.get("lift") or 0.0)  # airborne: metres above the floor (hanging, jumping, flipping)
             rig.location = (x, y, floor - low + lift)
             _, head = character_feet_and_head(rig, objs)
+            dims = None
+            if mannequins:
+                hgt = float(ch.get("height") or 1.7)
+                dims = (hgt, *ML.joints(hgt, ch.get("gender") or "unspecified", float(ch.get("age") or 25))[1])
             placed.append({"rig": rig, "head": head, "facing": facing, "name": ch.get("name") or f"Character {i + 1}",
                            "objs": objs, "pose": ch.get("pose"), "floor": floor, "lift": lift, "height": float(ch.get("height") or 1.7), "mirror": ch.get("mirror"),
-                           "props": list(ch.get("props") or []), "prop_objs": [], "grip": ch.get("grip"),
+                           "props": list(ch.get("props") or []), "prop_objs": [], "grip": ch.get("grip"), "dims": dims,
                            "turned": bool(ch.get("view") or ch.get("faceTo") is not None or ch.get("facing") is not None)})
             place_props(placed[-1])
             report["characters"].append({"name": ch.get("name"), "at": [round(x, 2), round(y, 2)], "facing": facing})

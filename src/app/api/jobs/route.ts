@@ -34,11 +34,13 @@ if(body.planner==="ollama"){const plan=await createProductionPlan({prompt,mode,q
 const allowed=allowedIntegrations(enabled,mode);if(!allowed.length)return NextResponse.json({error:"Enable at least one studio allowed in this workspace mode (Integrations tab)."},{status:400});
 const saved=await savedCharacters();const built=new Set<string>();
 for(const c of saved)if(await latestCharacterBlend(c.id))built.add(c.id);
-// mannequins by default (posed stand-ins to draw over); figures = character: finished 3D characters
+const redraw=settings.krita?.enabled===true&&settings.krita.options?.redraw==="on";
+// mannequins by default; with AI redraw on, Krita's AI engine draws the characters in their place.
+// figures = character: finished 3D characters (and the AI redraw repaints the whole panel)
 const mannequins=settings.blender?.options?.figures?.trim().toLowerCase()!=="character";
 const o=settings.obs?.options||{};const obs={recordRoblox:o.recordRoblox?.trim().toLowerCase()!=="no",scene:o.recordScene?.trim()||undefined,showcase:o.showcase?.trim().toLowerCase()==="yes"};
 const slides=settings.photoStage?.options?.by?.trim().toLowerCase()==="page"?"page" as const:"panel" as const;
-const result=direct({prompt,mode,allowed,saved,built,mannequins,obs,slides});
+const result=direct({prompt,mode,allowed,saved,built,redraw,mannequins,obs,slides});
 if(!result.steps.length)return NextResponse.json({error:"The director found nothing to make. "+result.notes.join(" ")},{status:400});
 const steps=validateSteps(result.steps,allowed);
 for(const spec of result.newCharacters)await saveCharacter(spec);

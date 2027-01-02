@@ -119,7 +119,7 @@ def image(path):
     return img
 
 
-def art_material(name, tone_path, mode, page_w, page_h, cell=7.0, ink=False):
+def art_material(name, tone_path, mode, page_w, page_h, cell=7.0, ink=False, drawn=False):
     """Manhwa: the colour art as is. Manga: B/W at page resolution. With ink=True the art is an
     ink plan from scene_builder (grey levels: 0 solid black, 1/3 hatching, 2/3 dot tone, 1 paper);
     otherwise screentone steps are cut from the render's brightness."""
@@ -135,6 +135,12 @@ def art_material(name, tone_path, mode, page_w, page_h, cell=7.0, ink=False):
     nt.links.new(em.outputs[0], out.inputs["Surface"])
     if mode != "manga":
         nt.links.new(tex.outputs["Color"], em.inputs["Color"])
+        return mat
+    if drawn:
+        # a redrawn manga panel already has its inks and tones: keep it, in grey
+        bw = nt.nodes.new("ShaderNodeRGBToBW")
+        nt.links.new(tex.outputs["Color"], bw.inputs[0])
+        nt.links.new(bw.outputs[0], em.inputs["Color"])
         return mat
     tex.image.colorspace_settings.name = "Non-Color" if ink else "sRGB"
 
@@ -224,6 +230,19 @@ def layer_material(name, path):
     return mat
 
 
+def characters_material(name, path, grey=False):
+    """The characters the AI drew (transparent around them); in grey on manga pages."""
+    mat = layer_material(name, path)
+    if grey:
+        nt = mat.node_tree
+        tex = next(n for n in nt.nodes if n.type == "TEX_IMAGE")
+        em = next(n for n in nt.nodes if n.type == "EMISSION")
+        bw = nt.nodes.new("ShaderNodeRGBToBW")
+        nt.links.new(tex.outputs["Color"], bw.inputs[0])
+        nt.links.new(bw.outputs[0], em.inputs["Color"])
+    return mat
+
+
 def text_object(name, lines, cx, cy, font_px, font, z, mat, col):
     curve = bpy.data.curves.new(name, "FONT")
     curve.body = "\n".join(lines)
@@ -286,7 +305,7 @@ def compose_page(cfg, page, n, out, font):
     scene.collection.objects.link(cam)
     scene.camera = cam
 
-    art, lines_col, figures, frames, balloons, text = (collection(n_) for n_ in ("Art", "Lines", "Mannequins", "Frames", "Balloons", "Text"))
+    art, lines_col, drawn, figures, frames, balloons, text = (collection(n_) for n_ in ("Art", "Lines", "Characters", "Mannequins", "Frames", "Balloons", "Text"))
     white, black = emission("White", (1, 1, 1)), emission("Black", (0, 0, 0))
     quad("Paper", 0, 0, W, H, 0.0, white, art)
     border = 6 if mode == "manga" else 0
@@ -297,20 +316,26 @@ def compose_page(cfg, page, n, out, font):
         x, y, w, h = slot["rect"]
         src = panel.get("tone") if mode == "manga" else (panel.get("tone") if panel.get("lines") else panel.get("flat"))
         src = src or panel.get("flat")
+        redrawn = bool(panel.get("redraw"))
+        if redrawn:  # krita.redraw: the AI-redrawn panel replaces the 3D art
+            src = panel["redraw"]
         img = image(src)
         focus = [(hd["x"], hd["y"]) for hd in panel.get("heads") or [] if hd.get("visible")]
         crop = P.cover_crop(img.size[0], img.size[1], w, h, focus)
-        quad(f"Panel{k}", x, y, w, h, 0.01, art_material(f"Art{k}", src, mode, W, H, ink=panel.get("style") == "manga"), art, crop)
-        if panel.get("lines"):
+        quad(f"Panel{k}", x, y, w, h, 0.01, art_material(f"Art{k}", src, mode, W, H, ink=panel.get("style") == "manga" and not redrawn,
+                                                         drawn=redrawn), art, crop)
+        if panel.get("lines") and (not redrawn or panel.get("redrawKeepLines")):
             quad(f"Lines{k}", x, y, w, h, 0.02, lines_material(f"LinesMat{k}", panel["lines"]), lines_col, crop)
-        if panel.get("mannequin"):
+        if panel.get("characters"):  # krita.redraw drew the characters where the mannequins stood
+            quad(f"Characters{k}", x, y, w, h, 0.022, characters_material(f"CharactersMat{k}", panel["characters"], mode == "manga"), drawn, crop)
+        elif panel.get("mannequin") and not redrawn:
             quad(f"Mannequin{k}", x, y, w, h, 0.025, layer_material(f"MannequinMat{k}", panel["mannequin"]), figures, crop)
         if border:
             for bx, by, bw, bh in ((x - border, y - border, w + 2 * border, border), (x - border, y + h, w + 2 * border, border),
                                    (x - border, y, border, h), (x + w, y, border, h)):
                 quad(f"Frame{k}", bx, by, bw, bh, 0.03, black, frames)
-        layout["panels"].append({"index": slot["index"], "rect": [x, y, w, h], "crop": crop, "source": src, "lines": panel.get("lines"),
-                                 "style": panel.get("style")})
+        layout["panels"].append({"index": slot["index"], "rect": [x, y, w, h], "crop": crop, "source": src, "lines": panel.get("lines") if (not redrawn or panel.get("redrawKeepLines")) else None,
+                                 "style": panel.get("style"), "characters": panel.get("characters")})
         line = panel.get("line")
         if not line or not line.get("text"):
             continue
@@ -345,8 +370,10 @@ def compose_page(cfg, page, n, out, font):
         "frames": render(scene, d / "frames.png", {"Frames"}, True),
         "balloons": render(scene, d / "balloons.png", {"Balloons"}, True),
         "text": render(scene, d / "text.png", {"Text"}, True),
-        "page": render(scene, out / f"page-{n:02d}.png", {"Art", "Lines", "Mannequins", "Frames", "Balloons", "Text"}, False),
+        "page": render(scene, out / f"page-{n:02d}.png", {"Art", "Lines", "Characters", "Mannequins", "Frames", "Balloons", "Text"}, False),
     }
+    if len(drawn.objects):  # the AI's characters on their own layer, to touch up or redo
+        files["characters"] = render(scene, d / "characters.png", {"Characters"}, True)
     if len(figures.objects):  # stand-ins on their own layer: draw over them, then hide it
         files["mannequins"] = render(scene, d / "mannequins.png", {"Mannequins"}, True)
     layout["files"] = files
@@ -357,10 +384,13 @@ def compose_page(cfg, page, n, out, font):
                  ("Frames", "frames", "norm"), ("Balloons", "balloons", "norm"), ("Lettering", "text", "norm")]
         if files.get("mannequins"):
             names.insert(2, ("Mannequins (hide when done)", "mannequins", "norm"))
+        if files.get("characters"):
+            names.insert(2, ("Characters (AI)", "characters", "norm"))
         layers = [{"name": nm, "rgba": load_rgba(files[key], W, H), "blend": blend} for nm, key, blend in names]
-        if files.get("mannequins"):
+        if files.get("mannequins") or files.get("characters"):  # an empty layer above the figures for the artist
             import numpy as np
-            layers.insert(3, {"name": "Draw characters here", "rgba": np.zeros((H, W, 4), dtype=np.uint8), "blend": "norm"})
+            layers.insert(3, {"name": "Draw characters here" if files.get("mannequins") and not files.get("characters") else "Touch-ups",
+                              "rgba": np.zeros((H, W, 4), dtype=np.uint8), "blend": "norm"})
         psd = out / f"page-{n:02d}.psd"
         psd_writer.write_psd(str(psd), W, H, layers, load_rgba(files["page"], W, H))
         files["psd"] = str(psd)

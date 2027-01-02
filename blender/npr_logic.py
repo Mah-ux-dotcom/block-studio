@@ -172,38 +172,97 @@ def manga_levels(lit, albedo, mask, shot="medium", focus=None, seed=7):
     return out
 
 
-def background(lit, albedo, style=None, seed=7):
+def background(lit, albedo, style=None, seed=7, mood="day"):
     """The place alone, for pages where the artist draws the characters: crisp, not softened.
     manga: ink plan; manhwa: cel shading eased toward the painted light; None: the render."""
     if style == "manga":
         return manga_levels(lit, albedo, np.zeros(lit.shape[:2], dtype=np.float32), "medium", None, seed)
     if style != "manhwa":
         return lit
-    return painted_background(lit, albedo)
+    return painted_background(lit, albedo, mood, seed)
 
 
 # background shadows lean cool (blue-violet), the way webtoon background painters shade a set
-BG_SHADOW = np.array([0.56, 0.62, 0.80], dtype=np.float32)
+BG_SHADOW = np.array([0.46, 0.51, 0.70], dtype=np.float32)
+
+# colour moods, as a webtoon background painter grades a scene: the light's tint, the shadow's tint, how much the
+# picture's edges fall into shadow (vignette), and the sky's top and horizon colours (painted in for a washed-out sky)
+MOODS = {
+    "day": {"light": (1.00, 0.97, 0.90), "shadow": (0.46, 0.51, 0.70), "vignette": 0.22,
+            "sky": ((0.40, 0.60, 0.88), (0.86, 0.92, 0.98))},
+    "dusk": {"light": (1.00, 0.80, 0.60), "shadow": (0.46, 0.36, 0.58), "vignette": 0.30,
+             "sky": ((0.26, 0.24, 0.52), (0.98, 0.62, 0.40))},
+    "night": {"light": (0.80, 0.88, 1.00), "shadow": (0.22, 0.26, 0.46), "vignette": 0.40,
+              "sky": ((0.03, 0.05, 0.14), (0.12, 0.17, 0.32))},
+    "interior": {"light": (1.00, 0.94, 0.84), "shadow": (0.44, 0.46, 0.62), "vignette": 0.28, "sky": None},
+    "dramatic": {"light": (1.00, 0.55, 0.45), "shadow": (0.34, 0.12, 0.16), "vignette": 0.45,
+                 "sky": ((0.35, 0.05, 0.06), (0.90, 0.30, 0.20))},
+}
 
 
-def painted_background(lit, albedo):
+def mood_for(time_of_day, interior=False, mood=None):
+    """The mood asked for, else the time of day's (rooms by day take the interior one)."""
+    if mood in MOODS:
+        return mood
+    if time_of_day in ("dusk", "night"):
+        return time_of_day
+    return "interior" if interior else "day"
+
+
+def painted_sky(h, w, top, horizon, seed=7):
+    """A webtoon sky: a smooth gradient with a few soft, flat-bottomed clouds."""
+    y = np.linspace(0, 1, h, dtype=np.float32)[:, None, None]
+    sky = np.array(top, np.float32) * (1 - y ** 0.8) + np.array(horizon, np.float32) * y ** 0.8
+    sky = np.broadcast_to(sky, (h, w, 3)).copy()
+    rng = np.random.default_rng(seed)
+    yy, xx = np.mgrid[0:h, 0:w].astype(np.float32)
+    cloud = np.zeros((h, w), np.float32)
+    for _ in range(7):
+        cx, cy, r = rng.uniform(0, w), rng.uniform(0.1, 0.6) * h, rng.uniform(0.08, 0.2) * w
+        for k in range(5):
+            ox, oy, rk = rng.uniform(-1.2, 1.2) * r, rng.uniform(-0.35, 0) * r, r * rng.uniform(0.45, 0.8)
+            d = ((xx - cx - ox) / (rk * 1.6)) ** 2 + ((yy - cy - oy) / (rk * 0.35)) ** 2  # long and thin
+            cloud = np.maximum(cloud, np.clip(1.6 - d, 0, 1) * (yy < cy + 0.15 * r))
+    cloud = smoothstep(0.2, 0.8, blur(cloud, max(1.0, w / 120)))[..., None]
+    white = np.array(horizon, np.float32) * 0.25 + 0.75
+    return sky * (1 - cloud * 0.6) + white * cloud * 0.6
+
+
+def painted_background(lit, albedo, mood="day", seed=7):
     """A webtoon background: each surface in its own flat colour, lit parts warm and clean, one cool shadow
-    tone where the light does not reach, the render's soft light gradients kept underneath, a gentle bloom
-    around lamps and windows. Emitters and sky keep their rendered colour."""
+    tone where the light does not reach (a second, darker step in corners), the render's light fall-off kept
+    underneath, graded to the scene's mood (light and shadow tint, a vignette into shadow), a painted sky
+    where the render's sky is washed out, and a soft bloom around lamps and windows."""
+    m = MOODS.get(mood, MOODS["day"])
     k = _scale(lit.shape[:2])
+    h, w = lit.shape[:2]
     s = shade(lit, albedo, None, 1.2 * k)
     base = np.clip(albedo * 1.02, 0, 1)
     lit_part = smoothstep(0.34, 0.46, s)[..., None]
-    shadow = base * BG_SHADOW
-    cel = shadow + (base - shadow) * lit_part
+    shadow = base * np.array(m["shadow"], np.float32)
+    light = np.clip(base * np.array(m["light"], np.float32) * 1.06, 0, 1)
+    cel = shadow + (light - shadow) * lit_part
     deep = smoothstep(0.16, 0.06, s)[..., None]                    # contact and corner shadow: one darker step
-    cel = cel * (1 - 0.22 * deep)
+    cel = cel * (1 - 0.35 * deep)
     soft = np.clip(s, 0.0, 1.5)[..., None]                        # keep the painted fall-off of the light
-    out = cel * (0.82 + 0.18 * soft)
-    out = out * 0.78 + lit * 0.22
-    glow = blur(np.maximum(luminance(lit) - 0.75, 0)[..., None] * lit, 14.0 * k) * 0.8
+    out = cel * (0.80 + 0.20 * soft)
+    out = out * 0.85 + lit * 0.15
+    out = np.clip((out - 0.5) * 1.12 + 0.5, 0, 1)                  # a little more contrast: crisp, not grey
     sky = smoothstep(0.03, 0.0, luminance(albedo))[..., None]    # sky and lamps have no surface colour
-    out = out * (1 - sky) + lit * sky + glow
+    emit = lit
+    out = out * (1 - sky) + emit * sky
+    if m["sky"] is not None:  # the open sky (pure white in the colour pass, above the ground) is painted in
+        open_sky = blur(((albedo.min(axis=-1) > 0.985) & (luminance(lit) > 0.45)).astype(np.float32), 1.0 * k)
+        top_rows = smoothstep(0.95, 0.55, np.linspace(0, 1, h, dtype=np.float32))[:, None]
+        open_sky = (open_sky * top_rows)[..., None]
+        out = out * (1 - open_sky) + painted_sky(h, w, *m["sky"], seed=seed) * open_sky
+        sky = np.maximum(sky, open_sky)
+    glow = blur(np.maximum(luminance(lit) - 0.72, 0)[..., None] * lit * (1 - sky * 0.7), 22.0 * k) * 1.1
+    out = out + glow * np.array(m["light"], np.float32)
+    yy, xx = np.mgrid[0:h, 0:w].astype(np.float32)
+    r = np.hypot((xx - w / 2) / (w / 2), (yy - h * 0.45) / (h / 2))
+    vig = (smoothstep(0.55, 1.35, r) * m["vignette"])[..., None]
+    out = out * (1 - vig) + out * np.array(m["shadow"], np.float32) * 0.6 * vig
     return np.clip(out, 0, 1).astype(np.float32)
 
 

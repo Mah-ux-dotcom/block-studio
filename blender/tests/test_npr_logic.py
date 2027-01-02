@@ -117,3 +117,26 @@ def test_cel_figure_makes_three_hard_bands():
     levels = np.unique(np.round(out[20, 10:190:5, 0], 2))
     assert all(np.isclose(levels, c[0], atol=0.006).any() for c in CEL_TONES)
     assert len(levels) <= 5  # three tones, at most a pixel of antialiasing between them
+
+
+def test_mood_for_picks_time_of_day_interior_or_the_asked_mood():
+    from npr_logic import mood_for
+    assert mood_for("day") == "day" and mood_for("day", interior=True) == "interior"
+    assert mood_for("night", interior=True) == "night" and mood_for("day", mood="dramatic") == "dramatic"
+    assert mood_for("day", mood="nonsense") == "day"
+
+
+def test_painted_background_paints_a_white_sky_blue_and_darkens_the_edges():
+    import numpy as np
+    from npr_logic import painted_background
+    h, w = 120, 80
+    lit = np.full((h, w, 3), 0.55, np.float32)
+    albedo = np.full((h, w, 3), 0.5, np.float32)
+    lit[:40], albedo[:40] = 0.85, 1.0  # a washed-out sky over the ground
+    out = painted_background(lit, albedo, "day")
+    sky = out[5:30, 30:50]
+    assert sky[..., 2].mean() > sky[..., 0].mean() + 0.1  # blue, not white
+    ground = out[60:110]
+    assert ground[:, :6].mean() < ground[:, 35:45].mean()  # vignette: the edges fall darker
+    night = painted_background(lit, albedo, "night")
+    assert night[60:110].mean() < ground.mean()

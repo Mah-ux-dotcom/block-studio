@@ -33,7 +33,7 @@ const NOT_NAMES=new Set(["The","A","An","In","At","On","Then","Later","She","He"
  "My","Your","Panel","Page","Chapter","Episode","Manga","Manhwa","Roblox","Blender","Krita","Clip","Studio","Piper","FFmpeg","Both","Everyone",
  "Nobody","Someone","One","Two","Three","Hello","Hi","Hey","Yes","No","Okay","Ok","Please","Thanks","Thank","Oh","Wow","Good","Sorry","What","Why","How","Where","Who"]);
 
-export interface DirectedScene{preset:string;timeOfDay:"day"|"dusk"|"night";characters:string[];lines:{speaker:string;text:string}[];text:string}
+export interface DirectedScene{preset:string;timeOfDay:"day"|"dusk"|"night";/** the background painter's colour grade, when the text calls for one */mood?:"dramatic";characters:string[];lines:{speaker:string;text:string}[];text:string}
 export interface DirectorResult{
  summary:string;
  newCharacters:CharacterSpec[];
@@ -62,6 +62,10 @@ function sentences(text:string):string[]{
  if(cur.trim())out.push(cur.trim());
  return out;
 }
+
+const DRAMATIC=/\b(blood(y)?|rage|furious|fury|menac\w*|crimson|red light|danger(ous)?|murder\w*|kill\w*|brutal\w*)\b/i;
+/** A scene whose text is violent or menacing gets the dramatic (red) grade. */
+export function moodOf(text:string):DirectedScene["mood"]{return DRAMATIC.test(text)?"dramatic":undefined;}
 
 function timeOf(text:string,fallback:DirectedScene["timeOfDay"]):DirectedScene["timeOfDay"]{
  const s=text.toLowerCase();return NIGHT.test(s)?"night":DUSK.test(s)?"dusk":fallback;
@@ -228,7 +232,7 @@ export function direct(input:{prompt:string;mode:WorkspaceMode;allowed:Integrati
     if(cast.length)shots.push({shot:"close",target:0,yaw:10});
    }
    steps.push({action:"scene.render",title:"Shoot scene "+(i+1)+": "+sc.preset.replace("_"," ")+(cast.length?" with "+cast.map(c=>c.name).join(" & "):""),
-    params:{preset:sc.preset,timeOfDay:sc.timeOfDay,...(mannequins?{figures:"mannequin"}:{}),angles:cast.length?[0]:[0,45,90],characters:cast.map(c=>({characterId:c.id,name:c.name})),shots}});
+    params:{preset:sc.preset,timeOfDay:sc.timeOfDay,...(moodOf(sc.text)?{mood:moodOf(sc.text)}:{}),...(mannequins?{figures:"mannequin"}:{}),angles:cast.length?[0]:[0,45,90],characters:cast.map(c=>({characterId:c.id,name:c.name})),shots}});
   });
  }
  if(comic&&scenes.length){

@@ -154,7 +154,7 @@ async function renderScene(context:DriverContext){
   characters.push({blend,name:c.name?String(c.name):undefined,...place});
  }
  const vertical=context.job.plan.mode==="manhwa";
- const config={preset,timeOfDay:p.timeOfDay||"day",angles:Array.isArray(p.angles)?p.angles:(characters.length?[0]:[0,45,90]),
+ const config={preset,timeOfDay:p.timeOfDay||"day",...(typeof p.mood==="string"?{mood:p.mood}:{}),angles:Array.isArray(p.angles)?p.angles:(characters.length?[0]:[0,45,90]),
   characters,figures:mannequins?"mannequin":"character",shots:Array.isArray(p.shots)?p.shots:[],staging:p.staging||"conversation",
   quality:context.job.plan.quality,width:Number(p.width)||(vertical?1080:1280),height:Number(p.height)||(vertical?1350:720),seed:Number(p.seed)||7,
   lineArt:context.job.plan.mode==="manga"||context.job.plan.mode==="manhwa",

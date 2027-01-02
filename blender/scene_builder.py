@@ -514,7 +514,7 @@ def comic_layers(scene, cam, base, placed, report, i):
     return files
 
 
-def drawing_layers(scene, cam, base, placed, target, style, report, i, seed):
+def drawing_layers(scene, cam, base, placed, target, style, report, i, seed, mood="day"):
     """Layers for an artist who draws the characters: the finished background and its ink lines without
     any figure, and the mannequins alone (cut where the set hides them)."""
     files = {"tone": str(base) + "-tone.png", "lines": str(base) + "-lines.png", "flat": str(base) + "-flat.png",
@@ -530,7 +530,7 @@ def drawing_layers(scene, cam, base, placed, target, style, report, i, seed):
     passes = render_passes(scene, base, figures)
     files["albedo"], files["mask"] = passes["albedo"], passes["mask"]
     lit, albedo = read_png(files["render"])[..., :3], read_png(files["albedo"])[..., :3]
-    art = N.background(lit, albedo, style, seed)
+    art = N.background(lit, albedo, style, seed, mood)
     write_png(files["tone"], art)
     cov, n = LA.draw(scene, cam, objs[2:], None, seed=i)
     report.setdefault("lineArt", []).append({"shot": i, "strokes": n})
@@ -817,6 +817,8 @@ def main():
             bpy.context.scene.collection.objects.link(moon)
             moon.rotation_euler = (math.radians(50), 0, math.radians(-30))
         report["sky"] = sky(tod, loc.interior)
+        mood = N.mood_for(tod, loc.interior, cfg.get("mood"))  # the background painter's colour grade
+        report["mood"] = mood
 
         # characters: staged at the location's spots, on clear floor, facing the camera or each other
         chars = cfg.get("characters", []) or []
@@ -981,7 +983,7 @@ def main():
                 entry["line"] = shot["line"]
             if mannequins and placed:
                 entry.update(drawing_layers(scene, cam, out / f"shot-{i:02d}", placed, target, style, report, i,
-                                            int(cfg.get("seed", 7)) + i))
+                                            int(cfg.get("seed", 7)) + i, mood))
                 entry["file"] = entry["flat"]
                 if style:
                     entry["style"] = style

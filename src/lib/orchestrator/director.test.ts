@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { direct, findCharacterIntros, findDialogue } from "./director";
+import { direct, findCharacterIntros, findDialogue, moodOf } from "./director";
 import { parseCharacterSpec } from "../characters/characterSpec";
 import type { IntegrationId } from "../types";
 
@@ -93,4 +93,9 @@ test("with AI redraw and mannequins, the AI draws the characters over the manneq
  assert.equal(p.draw,"characters");
  assert.ok(p.characters.every(c=>c.figureTags.length>0));
  assert.match(String(r.steps[2].title),/mannequins/);
+});
+
+test("a violent scene gets the dramatic background grade; a calm one none",()=>{
+ assert.equal(moodOf("Blood on the floor, Kai stares at him in rage."),"dramatic");
+ assert.equal(moodOf("Mara drinks coffee in the sun."),undefined);
 });

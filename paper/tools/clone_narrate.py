@@ -13,7 +13,16 @@ gap=int(sr*0.4)
 sil=np.zeros(gap,dtype=np.float32)
 chunks=[]; caps=[]; t=0.0
 for i,ln in enumerate(lines):
-    w=voice.generate(ln, exaggeration=0.5, cfg_weight=0.35, temperature=0.7).squeeze().numpy()
+    cap=max(5.0, len(ln)*0.085)*2.2 + 2.0   # plausible upper bound; guard against TTS looping
+    w=None; d=0.0
+    for attempt in range(5):
+        temp=0.7 if attempt==0 else 0.4
+        cand=voice.generate(ln, exaggeration=0.5, cfg_weight=0.35, temperature=temp).squeeze().numpy()
+        d=len(cand)/sr
+        if d<=cap or w is None or d<len(w)/sr:
+            w=cand                            # keep the shortest so far
+        if len(w)/sr<=cap: break
+        print("  retry line %d (%.1fs > cap %.1fs)"%(i+1,d,cap), flush=True)
     d=len(w)/sr
     caps.append({"text":ln,"start":round(t,3),"end":round(t+d,3)})
     chunks+= [w, sil]; t+=d+gap/sr

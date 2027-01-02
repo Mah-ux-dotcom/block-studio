@@ -9,7 +9,7 @@ import { animationModelXml, validateClips } from "./robloxAnimations";
 import { estimateTimeline, sliceTimeline, type ClipInfo, type Cue } from "./animationPlan";
 import { renderStory } from "./storyVideo";
 
-const script=(name:string)=>path.resolve(process.cwd(),"blender",name);
+export const script=(name:string)=>path.resolve(process.cwd(),"blender",name);
 const uuid=/^[a-f0-9-]{36}$/i;
 const charactersDir=()=>path.join(dataRoot(),"characters");
 export const buildsDir=(characterId:string)=>{if(!uuid.test(characterId))throw new Error("Invalid character id.");return path.join(charactersDir(),"builds",characterId);};
@@ -20,7 +20,7 @@ async function blenderExecutable(){
 }
 
 /** Run a BlockTales Blender script headless. Never uses --factory-startup: that would disable MPFB2. */
-async function runBlender(context:DriverContext,args:string[],label:string,timeoutMs:number){
+export async function runBlender(context:DriverContext,args:string[],label:string,timeoutMs:number){
  const exe=await blenderExecutable();
  const r=await runProcess(context,exe,["--background",...args],{timeoutMs,label:"Blender ("+label+")"});
  if(r.code!==0)throw new Error("Blender exited with code "+r.code+" during "+label+". Output: "+tail(r.stdout+r.stderr));
@@ -111,20 +111,20 @@ export const LOCATIONS=["street","park","bedroom","living_room","kitchen","class
 export interface PanelHead{name:string;x:number;y:number;mouthX:number;mouthY:number;visible:boolean}
 /** One mannequin in a shot, for the AI character pass: where it shows (white on black) and its OpenPose skeleton. */
 export interface PanelFigure{name:string;mask:string;pose:string;coverage:number;/** x0, y0, x1, y1 in pixels */box:[number,number,number,number]|null;joints?:Record<string,[number,number]>}
-export interface PanelEntry{index:number;/** stand-in figures alone (transparent), for the artist to draw over */mannequin?:string;lines:string|null;tone:string;flat:string;shot?:string;scene?:number;heads?:PanelHead[];line?:{speaker:string;text:string};style?:string;render?:string;
+export interface PanelEntry{index:number;/** stand-in figures alone (transparent), for the artist to draw over */mannequin?:string;lines:string|null;/** line art of the whole panel (black on transparent), no colour */inks?:string;/** the panel softly shaded, no cel bands: what the line art is inked from */shade?:string;tone:string;flat:string;shot?:string;scene?:number;heads?:PanelHead[];line?:{speaker:string;text:string};style?:string;render?:string;
  location?:string;timeOfDay?:string;figures?:PanelFigure[];
  /** krita.redraw: with mannequins, the characters the AI drew (transparent, the panel's size) */
  characters?:string;
  /** krita.redraw: the redrawn art (used by pages.compose instead of tone) and the Blender originals. */
  redraw?:string;redrawKeepLines?:boolean;blender?:{tone:string;lines:string|null}}
-type ShotOut={file:string;mannequin?:string;tone?:string;lines?:string|null;flat?:string;shot?:string;heads?:PanelHead[];line?:{speaker:string;text:string};style?:string;render?:string;figures?:PanelFigure[]};
+type ShotOut={file:string;mannequin?:string;inks?:string;shade?:string;tone?:string;lines?:string|null;flat?:string;shot?:string;heads?:PanelHead[];line?:{speaker:string;text:string};style?:string;render?:string;figures?:PanelFigure[]};
 async function appendPanels(context:DriverContext,shots:ShotOut[],where:{location?:string;timeOfDay?:string}={}){
  const dir=await ensureDir(path.join(context.workspace,"panels"));
  const manifest=path.join(dir,"panels.json");
  const cur=await exists(manifest)?await readJson<{status?:string;panels:PanelEntry[];errors?:string[]}>(manifest):{status:"succeeded",panels:[],errors:[]};
  let index=cur.panels.reduce((m,p)=>Math.max(m,p.index),0);
  for(const s of shots)cur.panels.push({index:++index,lines:s.lines??null,tone:s.tone||s.file,flat:s.flat||s.file,scene:context.stepIndex+1,
-  ...(s.shot?{shot:s.shot}:{}),...(s.mannequin?{mannequin:s.mannequin}:{}),...(s.heads?{heads:s.heads}:{}),...(s.line?{line:s.line}:{}),
+  ...(s.shot?{shot:s.shot}:{}),...(s.mannequin?{mannequin:s.mannequin}:{}),...(s.inks?{inks:s.inks}:{}),...(s.shade?{shade:s.shade}:{}),...(s.heads?{heads:s.heads}:{}),...(s.line?{line:s.line}:{}),
   ...(s.style?{style:s.style}:{}),...(s.render?{render:s.render}:{}),...(s.figures?.length?{figures:s.figures}:{}),...where});
  cur.status="succeeded";
  await writeJson(manifest,cur);

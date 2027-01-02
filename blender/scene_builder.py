@@ -595,6 +595,7 @@ def drawing_layers(scene, cam, base, placed, target, style, report, i, seed, moo
     except Exception as exc:
         report["warnings"].append(f"Shot {i}: figure contours failed ({exc})")
         inner = N.np.zeros(fig.shape[:2] + (1,), dtype=N.np.float32)
+    soft = fig[..., :3].copy()  # the figures' soft shading, before cel bands: their grooves ink as drawn lines
     if style:  # inked: hard cel bands and bold black lines, as the panels are drawn
         fig = N.np.dstack([N.cel_figure(fig[..., :3], fig[..., 3]), fig[..., 3:4]])
         inner = N.np.clip(inner / 0.8 * 1.2, 0, 1)
@@ -607,6 +608,18 @@ def drawing_layers(scene, cam, base, placed, target, style, report, i, seed, moo
     rgb = art if art.ndim == 3 else N.np.dstack([art] * 3)
     rgb = rgb * (1 - ink[..., 3:4])
     write_png(files["flat"], rgb * (1 - a) + fig[..., :3] * a)
+    try:  # line art of the whole panel (no colour): for the artist to colour, and the AI line-art redraw's guide.
+        # Inked from the soft render (the set's light and the figures' own shading), not the cel bands: a band's edge
+        # is a shape, a groove in the soft shading is a line the way an inker draws a muscle.
+        import ink_logic as IL
+        shade = lit * (1 - fig[..., 3:4]) + soft * fig[..., 3:4]
+        files["shade"] = str(base) + "-shade.png"
+        write_png(files["shade"], shade)
+        files["inks"] = str(base) + "-inks.png"
+        write_png(files["inks"], IL.ink_layer(IL.extract_ink(shade, **IL.SOFT)))
+    except Exception as exc:  # the colour layers above are still good
+        files.pop("inks", None)
+        report.setdefault("warnings", []).append(f"Shot {i}: line art failed ({exc}).")
     try:  # per figure: where it shows and its pose, for the AI to draw the character there
         files["figures"] = figure_layers(scene, cam, base, placed)
     except Exception as exc:  # the drawing layers above are still good

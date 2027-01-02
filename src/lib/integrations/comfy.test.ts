@@ -106,3 +106,10 @@ test("character workflow: one pass per figure, each over the last, a panel and a
  const bare=characterWorkflow({checkpoint:"a",pose:null,background:"s",width:64,height:64,steps:1,cfg:1,denoise:1,poseStrength:1,figures:[fig(1)],prefix:"x"});
  assert.equal(Object.values(bare).some(n=>n.class_type.startsWith("ControlNet")),false);
 });
+
+test("line-art prompt asks for clean inks and names only what the panel shows",async()=>{
+ const { lineartPrompt } = await import("./comfyPlan");
+ const p=lineartPrompt("manhwa",{shot:"medium",heads:[{name:"Kai",visible:true},{name:"Mara",visible:false}]},{Kai:"1boy, black hair",Mara:"1girl, red hair"});
+ assert.match(p.positive,/clean lineart/);assert.match(p.positive,/black hair/);assert.doesNotMatch(p.positive,/red hair/);
+ assert.match(p.negative,/messy lines/);
+});

@@ -7,8 +7,8 @@ import { dataRoot, ensureDir, exists, readJson, writeJson } from "../jobs/worksp
 import { runProcess, tail } from "./proc";
 import type { DriverContext } from "../jobs/worker";
 import { ComfyClient, pngSize } from "./comfyClient";
-import { characterWorkflow, figureCrop, figurePrompt, panelPrompt, pickModel, redrawQuality, redrawWorkflow, workingSize, type ComicMode, type FigurePass } from "./comfyPlan";
-import type { PanelEntry as JobPanel } from "./blenderDriver";
+import { characterWorkflow, figureCrop, figurePrompt, lineartPrompt, panelPrompt, pickModel, redrawQuality, redrawWorkflow, workingSize, type ComicMode, type FigurePass } from "./comfyPlan";
+import { runBlender, script, type PanelEntry as JobPanel } from "./blenderDriver";
 
 interface PanelEntry{index:number;mannequin?:string;lines:string|null;tone:string;flat:string;redraw?:string;characters?:string;blender?:{tone:string;lines:string|null}}
 async function panelLayers(context:DriverContext){
@@ -328,6 +328,50 @@ async function drawCharacters(context:DriverContext,doc:{panels:JobPanel[]},mani
 /** The same character gets the same seed in every panel, which keeps their drawing closer from panel to panel. */
 export function figureSeed(name:string){let h=2166136261;for(const ch of name.toLowerCase())h=Math.imul(h^ch.charCodeAt(0),16777619)>>>0;return h%1000000007;}
 
+/**
+ * The AI redraw that gives line art, not colour. Per panel: the model redraws the finished panel at a low strength,
+ * held to BlockStudio's own inks by the line-art ControlNet at full strength and told only what this panel shows
+ * (its shot, the characters in it, the place and time), so it sharpens and details the drawing instead of inventing
+ * a new one. The result is then inked (ink_extract.py): black line art on transparent and on white, for the artist
+ * to colour. The pages use the line art on white.
+ */
+async function redrawLineart(context:DriverContext,doc:{panels:JobPanel[]},manifest:string,client:ComfyClient,checkpoint:string,mode:ComicMode){
+ const settings=await readIntegrationSettings();const o=settings.krita.options||{};
+ const p=context.step.params||{};
+ const controlnet=pickModel(compatibleControlNets(await client.options("ControlNetLoader","control_net_name"),checkpoint),
+  String(o.redrawControlNet||"")||undefined,["lineart_anime","lineart","line_art","scribble","canny"]);
+ if(!controlnet)await context.log("No line-art ControlNet installed for "+checkpoint+": the redraw cannot be held to BlockStudio's lines, so it may drift from the panel. In Krita AI Diffusion's installer, tick the Line art control model.","warn");
+ const q=redrawQuality(context.job.plan.quality);
+ const long=Math.max(q.longSide,896);  // line art needs the detail
+ const denoise=Math.min(0.6,Math.max(0.2,Number(p.strength||o.redrawStrength)||0.42));
+ const cast:Record<string,string>={};
+ for(const c of (Array.isArray(p.characters)?p.characters:[]) as {name?:string;tags?:string}[])if(c.name&&c.tags)cast[c.name]=c.tags;
+ await context.log("Redrawing "+doc.panels.length+" panel(s) as line art in Krita's AI engine ("+client.base+"): "+checkpoint+(controlnet?" + "+controlnet:"")+", strength "+denoise+", "+q.steps+" steps at "+long+" px; then inked.");
+ const dir=await ensureDir(path.join(context.workspace,"panels","lineart"));
+ for(const [k,panel] of doc.panels.entries()){
+  if(await context.isCancelled())throw new Error("Cancelled.");
+  const source=panel.shade&&await exists(panel.shade)?panel.shade:panel.flat||panel.tone;  // the soft render: the model draws form, not cel shapes
+  const guide=panel.inks&&await exists(panel.inks)?panel.inks:panel.lines&&await exists(panel.lines)?panel.lines:null;
+  const size=await pngSize(source);const ws=workingSize(size.width,size.height,long);
+  const tag="bt-"+context.job.id.slice(0,8)+"-"+String(panel.index).padStart(2,"0")+"-ink";
+  const prompt=lineartPrompt(mode,panel,cast,String(o.redrawPrompt||""));
+  const wf=redrawWorkflow({checkpoint,controlnet,colourImage:await client.upload(source,tag+"-panel.png"),linesImage:controlnet&&guide?await client.upload(guide,tag+"-guide.png"):null,
+   positive:prompt.positive,negative:prompt.negative,width:ws.width,height:ws.height,outWidth:size.width,outHeight:size.height,seed:1000+panel.index,
+   steps:q.steps,cfg:7,denoise,lineStrength:controlnet&&guide?1.0:0,prefix:tag});
+  const started=Date.now();
+  const images=await client.wait(await client.queue(wf),{timeoutMs:45*60*1000,isCancelled:()=>context.isCancelled()});
+  const num=String(panel.index).padStart(2,"0");
+  const drawn=path.join(dir,"panel-"+num+"-drawn.png"),inks=path.join(dir,"panel-"+num+"-inks.png"),paper=path.join(dir,"panel-"+num+".png");
+  await client.download(images[images.length-1],drawn);
+  await runBlender(context,["--python",script("ink_extract.py"),"--",drawn,inks,paper],"line art",10*60*1000);
+  await context.log("Panel "+(k+1)+"/"+doc.panels.length+": line art in "+Math.round((Date.now()-started)/1000)+" s.");
+  doc.panels[k]={...panel,blender:{tone:panel.tone,lines:panel.lines},redraw:paper,inks};
+ }
+ await writeJson(manifest,doc);
+ await context.addOutputs("lineart",doc.panels.map(x=>x.inks).filter((x):x is string=>!!x));
+ await context.log("Line art for "+doc.panels.length+" panel(s): panels/lineart (panel-NN-inks.png on transparent, panel-NN.png on white); the pages use it.");
+}
+
 async function kritaRedraw(context:DriverContext){
  const settings=await readIntegrationSettings();const o=settings.krita.options||{};
  const p=context.step.params||{};
@@ -341,6 +385,8 @@ async function kritaRedraw(context:DriverContext){
  const checkpoint=pickModel(await client.options("CheckpointLoaderSimple","ckpt_name"),String(p.checkpoint||o.redrawCheckpoint||"")||undefined,
   ["anime","manhwa","manga","webtoon","anything","counterfeit","meina","illustrious","dreamshaper"]);
  if(!checkpoint)throw new Error("ComfyUI has no checkpoint installed. In Krita: AI Image Generation docker → Configure → Styles, or put a .safetensors model in ComfyUI/models/checkpoints.");
+ const lineart=String(p.output||o.redrawOutput||"lineart").toLowerCase()!=="colour";
+ if(lineart)return redrawLineart(context,doc,manifest,client,checkpoint,mode);
  if(p.draw==="characters"||doc.panels.some(x=>x.figures?.length))return drawCharacters(context,doc,manifest,client,checkpoint,mode);
  const controlnet=pickModel(compatibleControlNets(await client.options("ControlNetLoader","control_net_name"),checkpoint),
   String(o.redrawControlNet||"")||undefined,["lineart","line_art","scribble","canny"]);

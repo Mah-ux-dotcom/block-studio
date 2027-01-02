@@ -287,3 +287,13 @@ export function characterWorkflow(o: CharacterOptions): Graph {
  add("SaveImage", { images: [rgba, 0], filename_prefix: o.prefix + "-characters" });
  return w;
 }
+
+/**
+ * Line-art redraw prompt: the panel's own contents (shot, who is in it, where, when) with inking words, so the
+ * model redraws what is in this panel and nothing else, with clean linework to ink from.
+ */
+export function lineartPrompt(mode: ComicMode, panel: RedrawPanel, cast: Record<string, string>, extra = "") {
+ const p = panelPrompt(mode, panel, cast, extra);
+ return { positive: "crisp clean lineart, bold ink outlines, detailed linework, sharp contours, " + p.positive,
+  negative: p.negative + ", sketch, messy lines, blurry lines, watercolor, painterly, soft edges, extra people, extra limbs" };
+}

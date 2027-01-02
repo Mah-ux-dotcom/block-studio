@@ -42,6 +42,21 @@ def extract_ink(rgb, subject=None, dark=INK_DARK, edge=INK_EDGE, speck=INK_SPECK
     return nd.gaussian_filter(ink.astype(np.float32), 0.5 * k).clip(0, 1) * ink.max(initial=0)
 
 
+def smooth_strokes(coverage, k=1.0):
+    """Even, clean stroke edges (a jagged or small source gives ragged lines): blur, re-cut, antialias."""
+    c = nd.gaussian_filter(coverage.astype(np.float32), 1.1 * k)
+    c = np.clip((c - 0.28) / 0.18, 0, 1)
+    return c
+
+
+def ink_drawing(rgb, lift=0.5):
+    """Line art from a finished drawing (a manhwa panel): the darks lifted (gamma `lift`) so lines in black hair,
+    dark cloth and gloves show, the whole picture inked (a smooth backdrop has no lines to find), strokes smoothed."""
+    k = max(rgb.shape[:2]) / 1672.0
+    cov = extract_ink(np.clip(rgb, 0, 1) ** lift, subject=np.ones(rgb.shape[:2], bool))
+    return smooth_strokes(cov, max(k, 0.5))
+
+
 def ink_layer(coverage):
     """Black ink on transparent (RGBA 0..1)."""
     out = np.zeros(coverage.shape + (4,), np.float32)

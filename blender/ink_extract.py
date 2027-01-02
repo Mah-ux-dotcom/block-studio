@@ -1,4 +1,4 @@
-"""Blender script (or plain Python with numpy, scipy and Pillow): line art from a finished picture.
+"""Blender script (or plain Python with numpy, scipy and Pillow): line art from a finished drawing (ink_logic.ink_drawing).
 blender -b --python ink_extract.py -- in.png inks.png [paper.png]
 inks.png: black ink on transparent; paper.png: the same on white. Prints INK_STATUS=ok / failed."""
 import os
@@ -40,7 +40,7 @@ def write(path, arr):
 def main():
     args = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else sys.argv[1:]
     try:
-        cov = IL.extract_ink(read(args[0]))
+        cov = IL.ink_drawing(read(args[0]))
         write(args[1], IL.ink_layer(cov))
         if len(args) > 2:
             write(args[2], IL.ink_on_paper(cov))

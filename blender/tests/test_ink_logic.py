@@ -40,3 +40,14 @@ def test_layers_are_black_ink():
     cov = np.array([[0.0, 1.0]], np.float32)
     assert IL.ink_layer(cov)[0, 1, 3] == 1 and IL.ink_layer(cov)[0, 0, 3] == 0
     assert IL.ink_on_paper(cov)[0, 0, 0] == 1 and IL.ink_on_paper(cov)[0, 1, 0] == 0
+
+
+def test_drawing_ink_finds_lines_in_dark_cloth_on_a_dark_backdrop():
+    h, w = 1600, 1000
+    img = np.full((h, w, 3), 0.10, np.float32)          # near-black backdrop
+    img[300:1500, 300:700] = 0.16                        # dark trousers, barely lighter
+    img[300:1500, 498:503] = 0.05                        # a fold drawn in the trousers
+    cov = IL.ink_drawing(img) > 0.5
+    assert cov[900, 490:510].any()                       # the fold
+    assert cov[900, 285:315].any()                       # the trousers' edge
+    assert not cov[100:250, :].any()                     # the backdrop stays empty

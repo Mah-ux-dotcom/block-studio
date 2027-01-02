@@ -594,10 +594,14 @@ def drawing_layers(scene, cam, base, placed, target, style, report, i, seed):
     except Exception as exc:
         report["warnings"].append(f"Shot {i}: figure contours failed ({exc})")
         inner = N.np.zeros(fig.shape[:2] + (1,), dtype=N.np.float32)
-    edge = N.silhouette(fig[..., 3], 2.2 * max(cov.shape) / 1280)[..., None]
+    if style:  # inked: hard cel bands and bold black lines, as the panels are drawn
+        fig = N.np.dstack([N.cel_figure(fig[..., :3], fig[..., 3]), fig[..., 3:4]])
+        inner = N.np.clip(inner / 0.8 * 1.2, 0, 1)
+    edge = N.silhouette(fig[..., 3], (3.4 if style else 2.2) * max(cov.shape) / 1280)[..., None]
     a = N.np.maximum(fig[..., 3:4], edge)
     line = N.np.maximum(edge, inner)
-    fig = N.np.dstack([fig[..., :3] * (1 - line) + N.np.array([0.10, 0.12, 0.18], dtype=N.np.float32) * line, a])
+    ink_rgb = [0.04, 0.04, 0.06] if style else [0.10, 0.12, 0.18]
+    fig = N.np.dstack([fig[..., :3] * (1 - line) + N.np.array(ink_rgb, dtype=N.np.float32) * line, a])
     write_png(files["mannequin"], fig)
     rgb = art if art.ndim == 3 else N.np.dstack([art] * 3)
     rgb = rgb * (1 - ink[..., 3:4])

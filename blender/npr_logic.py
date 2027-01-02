@@ -261,3 +261,24 @@ def silhouette(mask, width):
     grown = blur(m, max(width * 0.6, 0.6))
     edge = np.clip((grown - 0.02) * 6, 0, 1) * np.clip((1 - m) + (1 - blur(m, 0.8)) * 2, 0, 1)
     return np.clip(edge, 0, 1)
+
+
+CEL_TONES = ((0.50, 0.29, 0.25), (0.78, 0.55, 0.45), (0.95, 0.80, 0.69))  # shadow, mid, light: skin, as a manhwa colourist flats it
+CEL_EDGES = (0.42, 0.80)  # where a figure's light splits, as shares of its own brightness range
+
+
+def cel_figure(rgb, alpha, tones=CEL_TONES, edges=CEL_EDGES, soft=0.015):
+    """A figure's soft render turned into hard cel bands (shadow / mid / light), the way a manhwa
+    colourist flats and shades a body. Brightness is measured against the figure's own range,
+    so a dim or bright shot still gets all three bands; the split is antialiased over `soft`."""
+    lum = blur(luminance(rgb), 1.2)
+    inside = alpha > 0.5
+    if not inside.any():
+        return rgb
+    lo, hi = np.percentile(lum[inside], 2), np.percentile(lum[inside], 98)
+    t = np.clip((lum - lo) / max(hi - lo, 1e-4), 0.0, 1.0)
+    dark, mid, light = (np.array(c, dtype=np.float32) for c in tones)
+    a = smoothstep(edges[0] - soft, edges[0] + soft, t)[..., None]
+    b = smoothstep(edges[1] - soft, edges[1] + soft, t)[..., None]
+    out = dark * (1 - a) + mid * a
+    return (out * (1 - b) + light * b).astype(np.float32)

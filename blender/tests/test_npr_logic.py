@@ -106,3 +106,14 @@ class NprTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+def test_cel_figure_makes_three_hard_bands():
+    import numpy as np
+    from npr_logic import cel_figure, CEL_TONES
+    ramp = np.tile(np.linspace(0.1, 0.9, 200, dtype=np.float32), (40, 1))
+    rgb = np.dstack([ramp] * 3)
+    out = cel_figure(rgb, np.ones((40, 200), np.float32))
+    levels = np.unique(np.round(out[20, 10:190:5, 0], 2))
+    assert all(np.isclose(levels, c[0], atol=0.006).any() for c in CEL_TONES)
+    assert len(levels) <= 5  # three tones, at most a pixel of antialiasing between them

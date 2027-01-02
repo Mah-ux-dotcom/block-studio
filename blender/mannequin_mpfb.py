@@ -103,7 +103,8 @@ CLAVICLE_DROP = 12.0  # degrees
 HEAD_SCALE = {"male": 0.925, "female": 0.965}  # about 8 heads tall, women 7.9
 PRESERVE_VOLUME = False
 JOINT_SMOOTH = 1.0  # corrective smooth strength at the joints
-MALE_NECK = [("neck/measure-neck-height-incr", 1.0), ("neck/neck-trans-up", 0.35)]
+MALE_NECK = [("neck/measure-neck-height-decr", 0.2), ("neck/neck-scale-horiz-incr", 0.35),  # short and thick, as drawn
+             ("head/head-scale-vert-incr", 0.9), ("head/head-scale-horiz-incr", 0.8), ("head/head-scale-depth-incr", 0.7)]  # a larger head
 # poses where one hand has its own shape, by the pose's side (R/L); mirror swaps them
 POSE_HANDS = {"point": {"R": "point"}, "hold_umbrella": {"R": "fist"}, "hang": {"R": "fist"}, "cuff": {"L": "fist"},
               "brood_turn": {"L": "relaxed"}, "smash_down": {"L": "relaxed"}, "slammed": {}, "knee_up": {"L": "pocket"}}
@@ -230,7 +231,7 @@ def build(name, height=1.7, gender="unspecified", age=25, index=0, build="averag
     mp.TargetService.reapply_macro_details(body)
     root = mp.LocationService.get_mpfb_data("targets")
     targets = list(sh["targets"])
-    if gender != "female":  # a manhwa man's neck: long and strong, clear of the trapezius
+    if gender != "female":  # a manhwa man's neck and head: a short, thick neck under a larger head
         neck = MALE_NECK
         if os.environ.get("BT_NECK"):  # tuning: the neck targets as JSON
             import json
